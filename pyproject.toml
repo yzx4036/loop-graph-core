@@ -7,6 +7,7 @@ name = "loop-graph-core"
 version = "0.1.0"
 description = "LangGraph 优先、零依赖可降级的 Python 迭代图框架：可恢复、可人审、可版本化。"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
 # 运行时零依赖：只用 Python 标准库；LangGraph 是可选加速/执行器。
 dependencies = []

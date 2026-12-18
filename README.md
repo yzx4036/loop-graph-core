@@ -65,3 +65,7 @@ pip install -e ".[dev,langgraph]"  # 可选：真正的 LangGraph 执行器
 
 `0.1.0`：LangGraph-first 框架 + 脚手架级能力（96 项测试全绿）。
 API 在 0.2 前可调整；下游迁移与 CI 矩阵见 [05-milestones](docs/design/05-milestones.md)。
+
+## 许可
+
+[MIT](LICENSE) © 2026 E_Ye
