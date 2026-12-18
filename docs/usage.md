@@ -1,0 +1,197 @@
+# 使用手册：loop-graph-core
+
+> 面向使用者的最短路径：安装 → 跑 demo → 在代码里用 → 接下游。
+> 设计与契约细节见 [design/](design/00-product.md)；两仓审计见 [audit/upstream-audit.md](audit/upstream-audit.md)。
+
+## 1. 安装
+
+```bash
+cd ~/_Proj/_LangGraphProj/loop-graph-core
+python3 -m venv .venv
+source .venv/bin/activate          # Windows：.venv\Scripts\Activate.ps1
+
+pip install -e ".[dev]"            # 零依赖基线
+pip install -e ".[dev,langgraph]"  # 可选：真正的 LangGraph 执行器
+```
+
+不装任何第三方运行时依赖也能跑（minigraph 引擎）。
+
+## 2. 跑最小 demo
+
+demo 是一个 `entry → work → gate` 的小图：`run` 停在人审门禁，`resume` 继续/驳回/恢复。
+
+```bash
+# 引擎：装了 LangGraph 就是 langgraph
+.venv/bin/python -m minimal_demo --home /tmp/lgc engine
+
+# 跑一次：停在门禁（awaiting_approval，exit 0）
+.venv/bin/python -m minimal_demo --home /tmp/lgc run --thread-id demo-1 --seed 42
+
+# 强制零依赖引擎
+.venv/bin/python -m minimal_demo --engine minigraph --home /tmp/lgc run --thread-id demo-mini --seed 42
+
+# 人审：通过 / 驳回
+.venv/bin/python -m minimal_demo --home /tmp/lgc resume demo-1 --approve
+.venv/bin/python -m minimal_demo --home /tmp/lgc resume demo-1 --reject "证据不足"
+
+# 制造失败 → 失败快照 → 恢复（entry 会清掉故障开关）
+.venv/bin/python -m minimal_demo --home /tmp/lgc-fail run --thread-id demo-2 --fail   # exit 1
+.venv/bin/python -m minimal_demo --home /tmp/lgc-fail resume demo-2 --recover
+
+# 查看线程 / 快照历史
+.venv/bin/python -m minimal_demo --home /tmp/lgc inspect demo-1
+.venv/bin/python -m minimal_demo --home /tmp/lgc inspect demo-1 --history
+```
+
+线程目录：`<home>/.loop-graph-core/threads/<thread_id>/`
+（`state.json`、`gate.json`、`entry.json`、`failure.json`、业务产物、`iterations/`、`.tmp/`）。
+
+## 3. 在代码里用
+
+### 3.1 组图并执行
+
+```python
+from pathlib import Path
+
+from loop_graph_core.clock import SystemClock
+from loop_graph_core.graph import END, GraphSpec, compile_graph, recursion_limit
+
+def start(state):
+    return {"count": 0}
+
+def bump(state):
+    return {"count": state["count"] + 1}
+
+def route(state):
+    return "bump" if state["count"] < 3 else END
+
+spec = GraphSpec(
+    entry="start",
+    nodes={"start": start, "bump": bump},
+    edges={"start": "bump"},
+    conditional_edges={"bump": route},
+)
+compiled = compile_graph(spec, max_steps=recursion_limit(3, 3))
+final = compiled.invoke({"thread_id": "t1"})
+print(compiled.engine, final["count"], final["events"])
+```
+
+### 3.2 会话（线程、门禁、失败、快照）
+
+```python
+from loop_graph_core.session import run_thread, resume_thread, inspect_thread
+
+final = run_thread(
+    spec, {"thread_id": "t1", "entry_mode": "run"},
+    home=Path("/tmp/lgc"), thread_id="t1", clock=SystemClock(), max_steps=44,
+)
+# 人审
+resume_thread(spec, "t1", home=Path("/tmp/lgc"), clock=SystemClock(),
+               decision="approve", max_steps=44)
+# 恢复
+resume_thread(spec, "t1", home=Path("/tmp/lgc"), clock=SystemClock(),
+               decision="recover", max_steps=44, recoverable_phases=("bump",))
+print(inspect_thread(Path("/tmp/lgc"), "t1", history=True))
+```
+
+### 3.3 state 校验与 reducer
+
+```python
+import operator
+from typing import Annotated, TypedDict
+
+from loop_graph_core.graph import extract_reducers, schema_keys
+
+class MyState(TypedDict, total=False):
+    status: str
+    events: list[str]
+    log: Annotated[list[str], operator.add]
+
+reducers = extract_reducers(MyState)   # {"log": operator.add}
+allowed = schema_keys(MyState)        # {"status", "events", "log"}
+compiled = compile_graph(
+    spec, max_steps=44, allowed_keys=allowed, reducers=reducers,
+    enums={"status": ("running", "done")}, limits={"events": 50},
+)
+```
+
+### 3.4 产物清单
+
+```python
+from loop_graph_core.artifacts import collect_artifacts, export_artifacts, write_manifest
+
+directory = Path("/tmp/lgc/.loop-graph-core/threads/t1")
+write_manifest(directory, collect_artifacts(directory))   # 提交点
+export_artifacts(directory, Path("/tmp/lgc-export"))
+```
+
+### 3.5 补丁安全落地
+
+```python
+from loop_graph_core.store import repo_lock_dir, thread_lock
+from loop_graph_core.toolkit import apply_patch, revert_patch
+
+with thread_lock(directory), thread_lock(repo_lock_dir(Path("/tmp/lgc"), repo)):
+    apply_patch(patch_text, repo, backup_root=directory / "backup",
+                declared_files=["src/x.py"], dry_run=True)          # 预览
+    apply_patch(patch_text, repo, backup_root=directory / "backup",
+                declared_files=["src/x.py"], dry_run=False, allow_write=True)
+    # revert_patch(repo, backup_root=directory / "backup", dry_run=False, allow_write=True)
+```
+
+### 3.6 LLM
+
+```python
+import os
+from loop_graph_core.llm import MockLLM, build_llm, complete_structured, load_config
+
+# 离线 mock
+llm = MockLLM({"review": {"default": {"verdict": "pass"}}})
+
+# 真实 provider（无 key 时仍默认 mock）
+llm = build_llm(load_config(os.environ))
+
+result = complete_structured(llm, "review", {"draft": "..."}, validate=my_validator)
+```
+
+## 4. 环境变量
+
+| 变量 | 缺省 | 作用 |
+|---|---|---|
+| `LOOP_ENGINE` | 自动 | `minigraph` / `langgraph` |
+| `LOOP_THREAD_LOCK_TIMEOUT` | `10` | 线程锁超时（秒） |
+| `LOOP_LLM_PROVIDER` | 有 key 时 openai-compatible，否则 mock | LLM provider |
+| `LOOP_LLM_BASE_URL` / `LOOP_LLM_API_KEY` / `LOOP_LLM_MODEL` | — | LLM 连接 |
+| `LOOP_LLM_TIMEOUT` / `LOOP_LLM_MAX_RETRIES` | `120` / `2` | 超时与瞬时错误重试 |
+
+## 5. 开发自检
+
+```bash
+.venv/bin/pytest -q
+.venv/bin/ruff check .
+```
+
+## 6. 排障
+
+| 现象 | 原因 / 处理 |
+|---|---|
+| `LockTimeoutError` | 另一个进程/线程持有同一线程锁；等它结束或调 `LOOP_THREAD_LOCK_TIMEOUT` |
+| `StateTooLargeError` | state 超过 256 KB；大产物落盘，state 存路径/摘要 |
+| `GraphSpecError` | 图引用不完整或同一节点双出边；按报错修正 |
+| `RecursionLimitError` | 环超出预算；调大 N/G 或检查死循环 |
+| `RuntimeError: langgraph 未安装` | 安装 `[langgraph]` extra 或 `LOOP_ENGINE=minigraph` |
+| `RecoverRefusedError` | 失败不可恢复、recover 次数超限或目标 phase 不在白名单 |
+| `ThreadConflictError` | 线程已存在；换 thread_id 或 `resume` |
+| `cannot apply patch` | 非 git 树缺系统 `patch`；按提示安装 |
+
+## 7. 文档地图
+
+```text
+docs/
+├── usage.md                  # 本文
+├── design/                   # 产品→需求→图→接口→架构→里程碑→脚手架→定案
+├── audit/upstream-audit.md   # bugfix-loop / game-design-workbench 全面审计
+├── extraction-notes.md       # 逐文件提取记录
+├── coding-result.md          # 交付记录与验收读数
+└── archive/                  # 0.0.1 的历史文档（已被本套取代）
+```

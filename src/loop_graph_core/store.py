@@ -1,0 +1,987 @@
+"""线程目录、state 原子写与线程锁（A-04），thread_id 生成（I-02），
+产物事务提交与路径守卫（A-05 / A-07），迭代快照与回滚（R-06 / D-04）。
+
+布局：`<home>/<app_dir>/threads/<thread_id>/`，`app_dir` 缺省为框架自己的
+`DEFAULT_APP_DIR`（`.loop-graph-core`）；下游可传自己的应用目录名
+（如 game-design-workbench 的 `.game-design-workbench`）。
+
+- `thread_id` 只允许单段安全名字（防 `../` 逃逸）；
+- `state.json` 先写同目录临时文件，再 `os.replace` 原子提交；
+- 线程锁 `.lock`：POSIX `fcntl.flock` / Windows `msvcrt.locking`，非阻塞轮询直到
+  `LOOP_THREAD_LOCK_TIMEOUT`（默认 10s）超时；同进程线程先过进程内 mutex；
+- 节点产物先写 `<thread>/.tmp/<node>-<pid>-<seq>/`，成功后全量提交、任一失败回滚
+  （`staged_artifacts`），失败保留暂存并抛 `ArtifactCommitError`；
+- 读写两侧共用 `safe_path`：拒绝绝对路径、空段、`.`/`..` 与符号链接；
+- 迭代快照 `iterations/<n>/{state,diff}.json` + `history.json` + `current.json`：
+  只追加、不可变、回滚不删除（D-04：快照只读，compare 纯读，rollback 持线程锁）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import itertools
+import json
+import math
+import os
+import random
+import re
+import shutil
+import tempfile
+import threading
+import time
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import timezone
+from pathlib import Path
+from typing import Any
+
+from .clock import Clock
+
+#: home 下的应用目录名（框架默认用自己的名字；下游可传自己的）。
+DEFAULT_APP_DIR = ".loop-graph-core"
+#: 应用目录下的线程子目录名。
+THREADS_DIRNAME = "threads"
+
+#: 缺省生成的 thread_id 前缀（下游可传自己的，如 GDW 的 `design`）。
+DEFAULT_THREAD_PREFIX = "loop"
+#: 生成式 thread_id 的合法前缀：小写字母开头，其余小写字母 / 数字。
+PREFIX_RE = re.compile(r"^[a-z][a-z0-9]*$")
+#: 显式指定的 thread_id：单段、首字符字母数字、总长 ≤64。
+EXPLICIT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+#: 4 位随机后缀的字母表（与生成式 id 的字符类一致）。
+_SUFFIX_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
+#: 时间戳格式：UTC 紧凑 ISO 8601。
+_TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
+
+#: 线程锁环境变量与默认超时（秒）。
+LOCK_TIMEOUT_ENV = "LOOP_THREAD_LOCK_TIMEOUT"
+DEFAULT_LOCK_TIMEOUT_S = 10.0
+#: 非阻塞轮询间隔。
+_LOCK_POLL_INTERVAL_S = 0.05
+#: 进程内互斥的最长等待：threading.Lock 的 timeout 过大时会溢出平台时间戳。
+_MAX_MUTEX_WAIT_S = 3600.0
+
+#: state 检查点文件名。
+STATE_FILE = "state.json"
+#: 失败快照文件名（NFR3，02-graph §7：只作诊断，恢复以 state 为准）。
+FAILURE_FILE = "failure.json"
+#: 线程锁文件名。
+LOCK_FILE = ".lock"
+#: state 序列化后的硬上限（02-graph §3 / NFR2）：超限直接失败，不静默截断。
+MAX_STATE_BYTES = 256 * 1024
+#: 节点产物暂存目录名（05 §7.1：`<thread>/.tmp/<node>-<pid>/`）。
+TMP_SUBDIR = ".tmp"
+#: 进程内暂存序号：与 pid 组合成唯一事务 id，避免同名覆盖失败现场。
+_STAGING_SEQUENCE = itertools.count(1)
+
+#: 迭代快照目录与索引文件名（R-06，02-graph §6）。
+ITERATIONS_SUBDIR = "iterations"
+#: 单轮快照的 diff 文件名（与上一快照逐顶层键比较）。
+DIFF_FILE = "diff.json"
+#: 快照索引：`history.json` 是摘要列表，`current.json` 是当前迭代指针。
+HISTORY_FILE = "history.json"
+CURRENT_FILE = "current.json"
+
+
+class StoreError(RuntimeError):
+    """存储层运行错误（目录 / 读写 / 锁环境变量非法）。"""
+
+
+class LockTimeoutError(StoreError):
+    """等待线程锁超时。"""
+
+
+class ThreadConflictError(StoreError):
+    """线程目录已存在且非空：拒绝在同一 thread_id 上重复 run（不返回旧结果）。"""
+
+
+class StateTooLargeError(StoreError):
+    """state 序列化后超过 `MAX_STATE_BYTES`：拒绝写入（不产生半成品）。"""
+
+
+class ThreadIdError(ValueError):
+    """thread_id 非法（格式不符或可能路径逃逸）。"""
+
+
+class UnsafePathError(ValueError):
+    """路径不合法或逃出允许根目录（绝对路径 / `..` / 符号链接）。"""
+
+
+@dataclass
+class ArtifactCommitError(RuntimeError):
+    """产物暂存提交失败；`dirty` 是暂存目录里未提交的文件名。
+
+    原异常挂在 `__cause__` 上，暂存目录保留以便排查 / 手工恢复。
+    注意不能 frozen：异常穿过 contextmanager 时会被回填 `__traceback__`，
+    frozen dataclass 会抛 FrozenInstanceError 掩盖原始错误。
+    """
+
+    dirty: tuple[str, ...]
+
+    def __str__(self) -> str:
+        return f"产物提交失败，未提交文件：{list(self.dirty)}"
+
+
+def validate_thread_id(thread_id: str) -> str:
+    """校验 thread_id 是安全的单段目录名，返回原值；非法抛 `ThreadIdError`。"""
+    if not isinstance(thread_id, str) or not EXPLICIT_ID_RE.fullmatch(thread_id):
+        raise ThreadIdError(
+            f"非法 thread_id：{thread_id!r}（须匹配 {EXPLICIT_ID_RE.pattern}，禁止路径分隔符）"
+        )
+    return thread_id
+
+
+def _validate_prefix(prefix: str) -> str:
+    """校验生成式 thread_id 前缀（小写字母开头，仅小写字母 / 数字）。"""
+    if not isinstance(prefix, str) or not PREFIX_RE.fullmatch(prefix):
+        raise ThreadIdError(f"非法 thread_id 前缀：{prefix!r}（须匹配 {PREFIX_RE.pattern}）")
+    return prefix
+
+
+def generated_thread_id_re(prefix: str) -> re.Pattern[str]:
+    """生成式 thread_id 的形状：`<prefix>-<UTC 时间戳>-<4 位后缀>`。
+
+    prefix 必须匹配 `^[a-z][a-z0-9]*$`，非法抛 `ThreadIdError`。
+    """
+    _validate_prefix(prefix)
+    return re.compile(rf"^{re.escape(prefix)}-\d{{8}}T\d{{6}}Z-[0-9a-z]{{4}}$")
+
+
+def new_thread_id(clock: Clock, rng: random.Random, *, prefix: str = DEFAULT_THREAD_PREFIX) -> str:
+    """生成缺省 thread_id：`<prefix>-<UTC 时间戳>-<4 位随机>`。
+
+    `prefix` 缺省 `loop`；clock 与 rng 都由调用方注入，保证同 seed 同 clock 可复现。
+    """
+    _validate_prefix(prefix)
+    timestamp = clock.now().astimezone(timezone.utc).strftime(_TIMESTAMP_FORMAT)
+    suffix = "".join(rng.choice(_SUFFIX_ALPHABET) for _ in range(4))
+    return f"{prefix}-{timestamp}-{suffix}"
+
+
+def threads_root(home: Path, app_dir: str = DEFAULT_APP_DIR) -> Path:
+    """线程根 `<home>/<app_dir>/threads`（纯路径拼接：不创建、不解析、不校验）。"""
+    return Path(home) / app_dir / THREADS_DIRNAME
+
+
+#: 仓库级锁目录名（同一仓库的 apply/revert 跨线程串行化）。
+LOCKS_DIRNAME = "locks"
+
+
+def repo_lock_dir(home: Path, repo: Path, *, app_dir: str = DEFAULT_APP_DIR) -> Path:
+    """同一仓库共享的锁目录：`<home>/<app_dir>/locks/repo-<sha256[:16]>`。
+
+    用法：``with thread_lock(repo_lock_dir(home, repo)):``。锁序恒为
+    **线程锁 → 仓库锁**（所有入口同一顺序，避免死锁）。
+    """
+    resolved = str(Path(repo).expanduser().resolve())
+    digest = hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:16]
+    return Path(home) / app_dir / LOCKS_DIRNAME / f"repo-{digest}"
+
+
+def thread_dir(home: Path, thread_id: str, app_dir: str = DEFAULT_APP_DIR) -> Path:
+    """线程目录 `<home>/<app_dir>/threads/<thread_id>/`。
+
+    `app_dir` 缺省 `.loop-graph-core`；下游传自己的应用目录名（如 `.game-design-workbench`）。
+    先校验 thread_id（拒绝 `../`、绝对路径等逃逸），再逐组件检查：
+    home 先 resolve（用户传入的 home 自身可以是链接）；其下的
+    `<app_dir>`、`threads` 与 `thread_id` 目录都不得是符号链接，
+    最终路径必须落在 resolved home 内。任何违规抛 `ThreadIdError`。
+    """
+    validate_thread_id(thread_id)
+    base = Path(home).resolve()
+    root = base
+    # app_dir 允许带 `/`（多段），与 threads 一起逐段检查链接。
+    for segment in f"{app_dir}/{THREADS_DIRNAME}".split("/"):
+        root = root / segment
+        if root.is_symlink():
+            raise ThreadIdError(f"线程根不得是符号链接：{root}")
+    directory = root / thread_id
+    if directory.is_symlink():
+        raise ThreadIdError(f"线程目录不得是符号链接：{directory}")
+    # 双保险：即使校验被绕过，也不允许落到 resolved home 之外。
+    resolved = directory.resolve()
+    if not resolved.is_relative_to(base):
+        raise ThreadIdError(f"thread_id 逃逸线程目录：{thread_id!r} -> {resolved}")
+    if resolved != directory:
+        # 中间组件是链接（上面的逐段检查之外再兜底一次）。
+        raise ThreadIdError(f"线程路径含符号链接：{thread_id!r} -> {resolved}")
+    return directory
+
+
+def _lock_timeout(timeout_s: float | None) -> float:
+    """解析超时：显式参数优先，否则读环境变量，默认 10s。
+
+    必须是**有限非负数**：NaN / ±inf / 负数一律 StoreError，
+    否则轮询截止时间会失效（NaN 比较恒假 → 无限轮询）。
+    """
+    if timeout_s is not None:
+        value = float(timeout_s)
+        source = "timeout_s 参数"
+    else:
+        raw = os.environ.get(LOCK_TIMEOUT_ENV)
+        if raw is None or raw == "":
+            return DEFAULT_LOCK_TIMEOUT_S
+        try:
+            value = float(raw)
+        except ValueError as exc:
+            raise StoreError(f"{LOCK_TIMEOUT_ENV} 非法：{raw!r}（需要秒数）") from exc
+        source = LOCK_TIMEOUT_ENV
+    if not math.isfinite(value) or value < 0:
+        raise StoreError(f"线程锁超时非法（{source}）：{value!r}（需有限非负数）")
+    return value
+
+
+def _try_acquire(fd: int) -> bool:
+    """尝试非阻塞加锁一次；成功 True，被别人占用 False。"""
+    if os.name == "nt":  # pragma: no cover - 本机是 POSIX，Windows 分支只保证可移植性
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        if os.fstat(fd).st_size == 0:
+            os.write(fd, b"\0")
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    else:
+        import fcntl
+
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        return True
+
+
+def _release(fd: int) -> None:
+    """释放锁（关闭 fd 也会释放，但显式解锁语义更清楚）。"""
+    if os.name == "nt":  # pragma: no cover - Windows 分支
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+#: 进程内互斥表：OS 咨询锁不能可靠地排除同进程的多个线程
+#: （flock 按打开文件描述计、msvcrt 按句柄计），因此每个锁路径先过一把进程内 mutex。
+_PROCESS_LOCKS: dict[str, threading.Lock] = {}
+_PROCESS_LOCKS_GUARD = threading.Lock()
+
+
+def _process_lock_for(path: Path) -> threading.Lock:
+    """同一锁文件路径对应同一把进程内 mutex（Windows 路径大小写不敏感）。"""
+    key = os.path.normcase(os.path.abspath(os.fspath(path)))
+    with _PROCESS_LOCKS_GUARD:
+        lock = _PROCESS_LOCKS.get(key)
+        if lock is None:
+            lock = _PROCESS_LOCKS[key] = threading.Lock()
+        return lock
+
+
+def _same_inode(fd: int, path: Path) -> bool:
+    """打开的 fd 是否仍指向 path 处的文件（等待期间锁文件可能被清理重建）。"""
+    try:
+        on_disk = os.stat(path)
+    except FileNotFoundError:
+        return False
+    held = os.fstat(fd)
+    return (on_disk.st_dev, on_disk.st_ino) == (held.st_dev, held.st_ino)
+
+
+def _acquire_lock_fd(lock_path: Path, timeout: float) -> int:
+    """打开并锁定锁文件，返回 fd；等待期间目录/文件被清理时重试。
+
+    与 bugfix-loop `runner._acquire_lock` 同口径：空线程目录的清理可能发生在我们
+    mkdir 与 open 之间，或在等待期间把锁文件 unlink 掉；两种情况都在同一截止时间内
+    重试，绝不产生两把互不相干的锁。
+    """
+    deadline = time.monotonic() + max(timeout, 0.0)
+    delay = _LOCK_POLL_INTERVAL_S
+    while True:
+        try:
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
+        except (FileNotFoundError, FileExistsError):
+            if time.monotonic() >= deadline:
+                raise LockTimeoutError(f"等待线程锁超时（{timeout}s）：{lock_path}") from None
+            time.sleep(min(delay, max(0.0, deadline - time.monotonic())))
+            delay = min(0.2, delay * 2)
+            continue
+        try:
+            while not _try_acquire(fd):
+                if time.monotonic() >= deadline:
+                    raise LockTimeoutError(f"等待线程锁超时（{timeout}s）：{lock_path}")
+                time.sleep(min(_LOCK_POLL_INTERVAL_S, max(0.0, deadline - time.monotonic())))
+            if _same_inode(fd, lock_path):
+                return fd
+        except BaseException:
+            os.close(fd)
+            raise
+        # 锁文件在等待期间被删除（空线程清理）：释放并重试新路径。
+        _release(fd)
+        os.close(fd)
+        if time.monotonic() >= deadline:
+            raise LockTimeoutError(f"等待线程锁超时（{timeout}s）：{lock_path}")
+
+
+def _remove_unused_thread_dir(lock_path: Path) -> None:
+    """块结束时若无 state 且目录里只剩锁文件，则清理目录（best-effort）。
+
+    清理发生在持锁期间：等待者通过 inode 复检发现锁文件已被换掉，重试新路径，
+    不会分裂成两把独立的锁。Windows 上被持有的锁文件无法删除，失败即放弃。
+    """
+    directory = lock_path.parent
+    try:
+        if (directory / STATE_FILE).exists():
+            return
+        if any(child.name != LOCK_FILE for child in directory.iterdir()):
+            return
+        try:
+            lock_path.unlink()
+        except OSError:
+            return
+        directory.rmdir()
+    except OSError:
+        pass
+
+
+@contextmanager
+def thread_lock(
+    directory: Path,
+    timeout_s: float | None = None,
+    *,
+    cleanup_if_unused: bool = False,
+) -> Iterator[None]:
+    """对线程目录加排他锁（`<thread_dir>/.lock`），超时抛 `LockTimeoutError`。
+
+    先取进程内 mutex（排除同进程线程），再轮询 OS 锁（排除其它进程）；
+    非阻塞轮询（间隔 50ms）换取跨平台统一的可控超时；退出上下文即释放。
+    `cleanup_if_unused=True` 时，块结束若线程目录仍无 state，则清理空目录。
+    """
+    timeout = _lock_timeout(timeout_s)
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    lock_path = directory / LOCK_FILE
+
+    mutex = _process_lock_for(lock_path)
+    if not mutex.acquire(timeout=min(timeout, _MAX_MUTEX_WAIT_S)):
+        raise LockTimeoutError(f"等待线程锁超时（{timeout}s）：{lock_path}")
+    try:
+        deadline = time.monotonic() + max(timeout, 0.0)
+        fd = _acquire_lock_fd(lock_path, timeout=max(0.0, deadline - time.monotonic()))
+        try:
+            yield
+        finally:
+            # 清理必须在仍持有 OS 锁时进行：否则别的进程可能已拿到锁，
+            # 我们会把它的锁文件删掉，导致同一线程出现两把互不相干的锁。
+            if cleanup_if_unused:
+                _remove_unused_thread_dir(lock_path)
+            _release(fd)
+            os.close(fd)
+    finally:
+        mutex.release()
+
+
+def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | None = None) -> None:
+    """原子写 `state.json`：同目录临时文件 → fsync → `os.replace`。
+
+    R-12 体积守卫：序列化后按 UTF-8 字节数计，超过上限（缺省 `MAX_STATE_BYTES`
+    = 256 KB，可经 `max_bytes` 收紧/放宽）抛 `StateTooLargeError`，不写临时文件、
+    不 `os.replace`，旧 `state.json` 保持不变。其余失败同样清理临时文件、保留旧文件。
+    """
+    directory = Path(directory)
+    payload = json.dumps(dict(state), ensure_ascii=False, indent=2) + "\n"
+    size = len(payload.encode("utf-8"))
+    limit = MAX_STATE_BYTES if max_bytes is None else max_bytes
+    if size > limit:
+        raise StateTooLargeError(f"state 体积超上限：{size} 字节 > {limit} 字节，拒绝写入")
+
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / STATE_FILE
+
+    fd, tmp_name = tempfile.mkstemp(prefix=".state-", suffix=".tmp", dir=directory)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, target)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def load_state(directory: Path) -> dict[str, Any]:
+    """读回 `state.json`；不存在或不是合法 JSON 对象时抛 `StoreError`。"""
+    path = Path(directory) / STATE_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise StoreError(f"state.json 不存在：{path}") from exc
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise StoreError(f"state.json 不是合法 JSON：{path}") from exc
+    if not isinstance(data, dict):
+        raise StoreError(f"state.json 顶层必须是对象：{path}")
+    return data
+
+
+def safe_path(root: Path, relative: str) -> Path:
+    """把相对路径规范化解析到 `root` 内（读写两侧共用，A-07）。
+
+    拒绝：非字符串 / 空串、绝对路径、空段与 `.` / `..` 段、解析后逃出根目录、
+    以及任何符号链接组件（即使指向内部也不写穿链接）。
+    返回 `resolve()` 后的绝对路径；路径不必已存在。
+    """
+    if not isinstance(relative, str) or not relative:
+        raise UnsafePathError(f"路径必须是非空字符串：{relative!r}")
+    if Path(relative).is_absolute():
+        raise UnsafePathError(f"禁止绝对路径：{relative!r}")
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise UnsafePathError(f"路径必须是规范化的相对路径（禁止空段 / . / ..）：{relative!r}")
+
+    base = Path(root).resolve()
+    candidate = base.joinpath(*parts)
+    try:
+        resolved = candidate.resolve()
+    except (OSError, RuntimeError) as exc:  # 符号链接环等
+        raise UnsafePathError(f"路径无法解析：{relative!r}（{exc}）") from exc
+    if not resolved.is_relative_to(base):
+        raise UnsafePathError(f"路径逃出根目录：{relative!r} -> {resolved}")
+    if resolved != candidate:
+        # 存在符号链接组件：读取不跟随，写入更不得穿越。
+        raise UnsafePathError(f"不允许符号链接：{relative!r} -> {resolved}")
+    return resolved
+
+
+def _staging_entries(staging: Path) -> tuple[list[str], list[str]]:
+    """遍历暂存目录（绝不跟随链接）：返回（普通文件, 不可接受条目）。
+
+    不可接受条目 = 符号链接 / 设备 / FIFO 等非普通文件；子目录递归进入，
+    但目录本身是链接时只登记为不可接受，不进入。
+    """
+    files: list[str] = []
+    unsafe: list[str] = []
+    pending: list[tuple[Path, str]] = [(staging, "")]
+    while pending:
+        directory, prefix = pending.pop()
+        for entry in os.scandir(directory):
+            name = f"{prefix}{entry.name}"
+            if entry.is_symlink():
+                unsafe.append(name)
+            elif entry.is_dir(follow_symlinks=False):
+                pending.append((Path(entry.path), f"{name}/"))
+            elif entry.is_file(follow_symlinks=False):
+                files.append(name)
+            else:
+                unsafe.append(name)
+    return sorted(files), sorted(unsafe)
+
+
+def _staging_names(staging: Path) -> tuple[str, ...]:
+    """暂存目录里的全部非目录条目名（不跟随链接）。"""
+    files, unsafe = _staging_entries(staging)
+    return tuple(sorted(files + unsafe))
+
+
+def _rollback(
+    targets: Mapping[str, Path],
+    staging: Path,
+    moved: list[str],
+    backups: Mapping[str, Path],
+) -> None:
+    """提交失败的回滚：已提交的新文件移回暂存，再恢复被备份的旧目标。
+
+    回滚自身失败不掩盖原始错误（残留由 `ArtifactCommitError` 与保留的暂存目录暴露）。
+    """
+    for name in reversed(moved):
+        try:
+            os.replace(targets[name], staging / name)
+        except OSError:
+            pass
+    for name, backup in backups.items():
+        try:
+            os.replace(backup, targets[name])
+        except OSError:
+            pass
+
+
+@contextmanager
+def staged_artifacts(directory: Path, node: str) -> Iterator[Path]:
+    """节点产物事务：yield 唯一暂存目录，退出时全量提交或回滚保留。
+
+    - 暂存目录 `<thread>/.tmp/<node>-<pid>-<seq>/`：进程内递增序号保证唯一，
+      同名已存在时**拒绝**（绝不删除先前失败留下的现场）；
+    - 路径链（含 `.tmp`）先过 `safe_path`：符号链接一律拒绝，绝不跟随；
+    - 正常退出：逐项 `lstat` 只接受普通文件（符号链接 / 其他类型 → 失败），
+      目标名经 `safe_path` 校验，备份既有目标后逐个 `os.replace`；任一失败
+      回滚到提交前状态（恢复备份），`ArtifactCommitError.dirty` 列出全部暂存文件；
+    - 节点异常：保留暂存目录，抛 `ArtifactCommitError(dirty=...)`，原异常挂在
+      `__cause__`；正式目录不出现该暂存里的任何文件。
+    """
+    target_dir = Path(directory)
+    if not isinstance(node, str) or not node or node in (".", "..") or "/" in node or "\\" in node:
+        raise UnsafePathError(f"非法节点名：{node!r}")
+
+    staging_name = f"{node}-{os.getpid()}-{next(_STAGING_SEQUENCE)}"
+    # 路径链（含 .tmp）先规范化：.tmp 是符号链接（指向外部或内部）时直接拒绝。
+    staging = safe_path(target_dir, f"{TMP_SUBDIR}/{staging_name}")
+    if staging.exists():
+        raise StoreError(f"暂存目录已存在，拒绝覆盖失败现场：{staging}")
+    tmp_root = target_dir / TMP_SUBDIR
+    if tmp_root.exists() and not tmp_root.is_dir():
+        raise StoreError(f"暂存根不是目录：{tmp_root}")
+    staging.mkdir(parents=True)
+
+    try:
+        yield staging
+    except Exception as exc:
+        raise ArtifactCommitError(_staging_names(staging)) from exc
+
+    files, unsafe = _staging_entries(staging)
+    if unsafe:
+        # 源侧符号链接 / 特殊文件：不提交、不移入正式目录，暂存保留。
+        raise ArtifactCommitError(tuple(sorted(files + unsafe)))
+
+    # 先整体校验目标名，再动手移动。
+    targets: dict[str, Path] = {}
+    try:
+        for name in files:
+            if "/" in name:
+                raise UnsafePathError(f"产物名必须是单段文件名：{name!r}")
+            targets[name] = safe_path(target_dir, name)
+    except UnsafePathError as exc:
+        raise ArtifactCommitError(tuple(files)) from exc
+
+    backups: dict[str, Path] = {}
+    moved: list[str] = []
+    try:
+        for name in files:
+            if targets[name].exists():
+                backup_root = staging / ".backup"
+                backup_root.mkdir(exist_ok=True)
+                os.replace(targets[name], backup_root / name)
+                backups[name] = backup_root / name
+        for name in files:
+            os.replace(staging / name, targets[name])
+            moved.append(name)
+    except OSError as exc:
+        _rollback(targets, staging, moved, backups)
+        raise ArtifactCommitError(tuple(files)) from exc
+
+    try:
+        shutil.rmtree(staging)
+    except OSError as exc:
+        raise StoreError(f"暂存目录清理失败：{staging}（{exc}）") from exc
+    if staging.exists():
+        raise StoreError(f"暂存目录清理失败：{staging}")
+    try:
+        tmp_root.rmdir()
+    except OSError:
+        # 还有其他暂存（并发线程 / 先前失败遗留）：保留父目录。
+        pass
+
+
+def save_json_atomic(directory: Path, name: str, data: Any) -> Path:
+    """原子写线程目录下的 JSON 文件：同目录临时文件 → fsync → `os.replace`。
+
+    用于 `artifacts.json` 这类提交点文件：中途失败时旧文件保持完整、新文件不出现，
+    临时文件会被清理。返回目标路径。
+    """
+    target = safe_path(directory, name)
+    payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}-", suffix=".tmp", dir=target.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, target)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return target
+
+
+def save_failure(directory: Path, failure: Mapping[str, Any]) -> Path:
+    """原子写 `failure.json`（与 `save_json_atomic` 同一实现）：返回目标路径。
+
+    失败快照只是诊断：恢复以 `state.json` 为准（02-graph §7），因此写入失败
+    不得掩盖原始错误，调用方负责吞掉异常。
+    """
+    return save_json_atomic(directory, FAILURE_FILE, failure)
+
+
+def load_failure(directory: Path) -> dict[str, Any] | None:
+    """读回 `failure.json`：不存在返回 None；损坏抛 `StoreError`。"""
+    path = Path(directory) / FAILURE_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise StoreError(f"failure.json 不是合法 JSON：{path}") from exc
+    if not isinstance(data, dict):
+        raise StoreError(f"failure.json 顶层必须是对象：{path}")
+    return data
+
+
+# --- 迭代快照与回滚（R-06 / D-04，02-graph §6）---------------------------------
+
+
+def iterations_dir(directory: Path) -> Path:
+    """线程的快照根 `<thread>/iterations/`（不创建目录）。"""
+    return Path(directory) / ITERATIONS_SUBDIR
+
+
+def _snapshot_root(directory: Path) -> Path:
+    """快照根；它是符号链接时拒绝（与 `safe_path` 同一安全口径，不写穿链接）。"""
+    root = iterations_dir(directory)
+    if root.is_symlink():
+        raise StoreError(f"快照根不得是符号链接：{root}")
+    return root
+
+
+#: 快照事务日志与暂存目录前缀：多文件提交先写暂存目录与日志，发布后再登记索引。
+PENDING_FILE = ".pending.json"
+STAGING_PREFIX = ".staging-"
+#: 进程内暂存序号（与 pid 组合成唯一名）。
+_SNAPSHOT_SEQUENCE = itertools.count(1)
+
+
+def _read_json_regular(path: Path, label: str, *, default: Any) -> Any:
+    """只读普通 JSON 文件：符号链接 / 目录 / 设备一律拒绝；不存在返回 default。
+
+    快照元数据（current / history / 事务日志 / 快照 state）共用：绝不跟随链接，
+    也就不会把链接目标的内容读出来回显。
+    """
+    if path.is_symlink():
+        raise StoreError(f"{label} 不得是符号链接：{path}")
+    if not path.exists():
+        return default
+    if not path.is_file():
+        raise StoreError(f"{label} 必须是普通文件：{path}")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise StoreError(f"{label} 读取失败：{path}（{exc}）") from exc
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise StoreError(f"{label} 不是合法 JSON：{path}") from exc
+
+
+def _read_pending(root: Path) -> dict[str, Any] | None:
+    """读快照事务日志；不存在返回 None（损坏 / 非对象 / 链接 → StoreError）。"""
+    data = _read_json_regular(root / PENDING_FILE, "快照事务日志", default=None)
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise StoreError(f"快照事务日志必须是对象：{root / PENDING_FILE}")
+    return data
+
+
+def _cleanup_staging(root: Path) -> None:
+    """清理中断事务留下的暂存目录（链接只删除链接本身，不碰目标）。"""
+    try:
+        entries = list(root.iterdir())
+    except (FileNotFoundError, OSError):
+        return
+    for entry in entries:
+        if not entry.name.startswith(STAGING_PREFIX):
+            continue
+        if entry.is_symlink() or not entry.is_dir():
+            entry.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def finish_pending(directory: Path) -> None:
+    """完成上一笔中断的快照 / 回滚事务（持锁写方调用；幂等）。
+
+    事务日志存在时：快照目录已发布 → 补写 history/current（回滚则补写 state/current）；
+    未发布 → 撤销日志。日志保证没有半成品：`<n>/state.json` + `diff.json` 在暂存目录
+    里写全后才整体改名，读者看到的 `<n>` 永远是完整的。
+    """
+    directory = Path(directory)
+    root = _snapshot_root(directory)
+    pending = _read_pending(root)
+    if pending is None:
+        _cleanup_staging(root)
+        return
+    op = pending.get("op")
+    n = pending.get("n")
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise StoreError(f"快照事务日志非法（n）：{root / PENDING_FILE}")
+    snapshot_dir = root / str(n)
+    if snapshot_dir.is_symlink() or not snapshot_dir.is_dir():
+        # 快照未发布：history/current 从未被该事务修改，撤销即可。
+        (root / PENDING_FILE).unlink(missing_ok=True)
+        _cleanup_staging(root)
+        return
+    if op == "snapshot":
+        history = pending.get("history")
+        if not isinstance(history, list) or any(not isinstance(item, dict) for item in history):
+            raise StoreError(f"快照事务日志非法（history）：{root / PENDING_FILE}")
+        save_json_atomic(root, HISTORY_FILE, history)
+        save_json_atomic(root, CURRENT_FILE, {"n": n})
+    elif op == "rollback":
+        restored = dict(load_snapshot(directory, n))
+        restored["status"] = "awaiting_approval"
+        save_state(directory, restored)
+        save_json_atomic(root, CURRENT_FILE, {"n": n})
+    else:
+        raise StoreError(f"快照事务日志非法（op）：{op!r}")
+    (root / PENDING_FILE).unlink(missing_ok=True)
+    _cleanup_staging(root)
+
+
+def list_snapshots(directory: Path) -> list[int]:
+    """已存在的快照编号（升序）。
+
+    只认 `iterations/<n>/` 这样以数字命名的真实目录（不跟随符号链接）；
+    目录不存在视为空列表。
+    """
+    root = _snapshot_root(directory)
+    try:
+        entries = list(root.iterdir())
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise StoreError(f"快照目录读取失败：{root}（{exc}）") from exc
+    numbers: list[int] = []
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        if entry.name.isdigit():
+            number = int(entry.name)
+            if number >= 1 and (entry / STATE_FILE).is_file():
+                numbers.append(number)
+    return sorted(numbers)
+
+
+def current_snapshot(directory: Path) -> int | None:
+    """当前迭代指针；不存在返回 None。
+
+    有未完成事务时按事务日志给出逻辑视图（快照已发布 → 指向 n），否则读
+    `iterations/current.json`。指针只由持锁写方更新；损坏 / 链接即 `StoreError`。
+    """
+    root = _snapshot_root(directory)
+    pending = _read_pending(root)
+    if pending is not None:
+        n = pending.get("n")
+        if (
+            isinstance(n, int)
+            and not isinstance(n, bool)
+            and n >= 1
+            and not (root / str(n)).is_symlink()
+            and (root / str(n)).is_dir()
+        ):
+            return n
+    data = _read_json_regular(root / CURRENT_FILE, "current.json", default=None)
+    if data is None:
+        return None
+    value = data.get("n") if isinstance(data, Mapping) else None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise StoreError(f"current.json 非法（需要 {{\"n\": 正整数}}）：{root / CURRENT_FILE}")
+    return value
+
+
+def load_snapshot(directory: Path, n: int) -> dict[str, Any]:
+    """读第 n 轮快照 `iterations/<n>/state.json`；不存在 / 损坏 / 链接抛 `StoreError`。"""
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise StoreError(f"非法快照编号：{n!r}（需要正整数）")
+    snapshot_dir = _snapshot_root(directory) / str(n)
+    if snapshot_dir.is_symlink():
+        raise StoreError(f"快照目录不得是符号链接：{snapshot_dir}")
+    if not snapshot_dir.is_dir():
+        raise StoreError(f"快照不存在：{snapshot_dir}")
+    state_path = snapshot_dir / STATE_FILE
+    data = _read_json_regular(state_path, "快照 state.json", default=None)
+    if data is None:
+        raise StoreError(f"快照 state.json 不存在：{state_path}")
+    if not isinstance(data, dict):
+        raise StoreError(f"快照 state.json 顶层必须是对象：{state_path}")
+    return data
+
+
+def load_history(directory: Path) -> list[dict[str, Any]]:
+    """读迭代摘要列表；不存在返回空列表，损坏 / 链接抛错。
+
+    有未完成快照事务且快照已发布时，返回事务日志里的完整索引（读者无需等写方恢复）。
+    """
+    root = _snapshot_root(directory)
+    pending = _read_pending(root)
+    if pending is not None and pending.get("op") == "snapshot":
+        n = pending.get("n")
+        history = pending.get("history")
+        if (
+            isinstance(n, int)
+            and not isinstance(n, bool)
+            and n >= 1
+            and not (root / str(n)).is_symlink()
+            and (root / str(n)).is_dir()
+            and isinstance(history, list)
+            and all(isinstance(item, dict) for item in history)
+        ):
+            return history
+    data = _read_json_regular(root / HISTORY_FILE, "history.json", default=[])
+    if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+        raise StoreError(f"history.json 必须是对象列表：{root / HISTORY_FILE}")
+    return data
+
+
+#: 缺失键哨兵：区分「键不存在」（diff 记 null）与「键存在且值为 null」。
+_MISSING = object()
+
+
+def _canonical(value: Any) -> str:
+    """值的规范化 JSON 文本：键排序、紧凑分隔，用于逐键判等。"""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def diff_states(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """逐顶层键比较两个 state：`{key: {"from": 旧值|null, "to": 新值|null}}`。
+
+    - 值用规范化 JSON 字符串判等（dict 键顺序不同不算变化）；
+    - 新增键 from=null、删除键 to=null；
+    - 键存在且值为 null 与键缺失都用 null 表示（与 02-graph 的快照口径一致）。
+    """
+    changed: dict[str, dict[str, Any]] = {}
+    for key in sorted(set(before) | set(after)):
+        old = before.get(key, _MISSING)
+        new = after.get(key, _MISSING)
+        if old is not _MISSING and new is not _MISSING and _canonical(old) == _canonical(new):
+            continue
+        changed[key] = {
+            "from": None if old is _MISSING else old,
+            "to": None if new is _MISSING else new,
+        }
+    return changed
+
+
+def save_snapshot(
+    directory: Path,
+    state: Mapping[str, Any],
+    *,
+    clock: Clock,
+    meta: Mapping[str, Any] | None = None,
+) -> int:
+    """追加一轮快照并返回编号 n（= 已有最大 + 1）。
+
+    `meta` 是下游自定义的摘要字段（如 `review_attempts` / `verdict`），并入
+    `history.json` 的条目；`n` / `phase` / `timestamp` 由框架维护，meta 不得覆盖。
+
+    调用方必须持有线程锁（run/resume/node 都在锁内调用）。可恢复提交：
+
+    1. 先把 `state.json` + `diff.json` 写进 `iterations/.staging-<pid>-<seq>/`；
+    2. 写事务日志 `.pending.json`（含 n、完整 history、current）；
+    3. 暂存目录整体改名成 `iterations/<n>/`（单步原子发布）；
+    4. 最后写 `history.json` 与 `current.json`，删除日志。
+
+    任一步失败：`<n>` 要么不存在、要么是完整快照；读者按事务日志看到一致的
+    history/current 视图；下一次写方由 `finish_pending` 补完登记。快照一经发布
+    不再修改（不可变，rollback 也不删除）。
+    """
+    directory = Path(directory)
+    root = _snapshot_root(directory)
+    finish_pending(directory)
+    numbers = list_snapshots(directory)
+    n = numbers[-1] + 1 if numbers else 1
+    staging = root / f"{STAGING_PREFIX}{os.getpid()}-{next(_SNAPSHOT_SEQUENCE)}"
+    try:
+        staging.mkdir(parents=True)
+    except OSError as exc:
+        raise StoreError(f"快照暂存目录创建失败：{staging}（{exc}）") from exc
+
+    try:
+        payload = dict(state)
+        save_json_atomic(staging, STATE_FILE, payload)
+        previous = load_snapshot(directory, n - 1) if n > 1 else {}
+        save_json_atomic(staging, DIFF_FILE, diff_states(previous, payload))
+        history = load_history(directory)
+        history.append(
+            {
+                **(dict(meta) if meta else {}),
+                "n": n,
+                "phase": payload.get("phase"),
+                "timestamp": clock.now().isoformat(),
+            }
+        )
+        save_json_atomic(root, PENDING_FILE, {"op": "snapshot", "n": n, "history": history})
+        os.replace(staging, root / str(n))
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        # 未发布：撤销事务日志（history/current 从未被本事务修改），编号可复用。
+        if not (root / str(n)).exists():
+            (root / PENDING_FILE).unlink(missing_ok=True)
+        raise
+
+    # 已发布：登记索引。失败时日志保留，读者与下一次写方都能恢复出完整视图。
+    save_json_atomic(root, HISTORY_FILE, history)
+    save_json_atomic(root, CURRENT_FILE, {"n": n})
+    (root / PENDING_FILE).unlink(missing_ok=True)
+    return n
+
+
+def compare_snapshots(directory: Path, from_n: int, to_n: int) -> dict[str, dict[str, Any]]:
+    """对比两轮快照的顶层键差异（纯读，不加锁）。"""
+    return diff_states(load_snapshot(directory, from_n), load_snapshot(directory, to_n))
+
+
+def restore_snapshot(directory: Path, n: int) -> dict[str, Any]:
+    """回滚到第 n 轮快照：恢复 state 并把 `status` 置为 `awaiting_approval`。
+
+    调用方必须持有线程锁。可恢复提交：先写回滚事务日志，再写线程 `state.json`
+    与 `current.json`，最后删日志；中途失败时读者按日志看到「已回滚到 n」的逻辑
+    视图，下一次写方由 `finish_pending` 补完。不删除任何快照。
+    """
+    directory = Path(directory)
+    root = _snapshot_root(directory)
+    finish_pending(directory)
+    restored = dict(load_snapshot(directory, n))
+    restored["status"] = "awaiting_approval"
+    save_json_atomic(root, PENDING_FILE, {"op": "rollback", "n": n})
+    save_state(directory, restored)
+    save_json_atomic(root, CURRENT_FILE, {"n": n})
+    (root / PENDING_FILE).unlink(missing_ok=True)
+    return restored
+
+
+def load_effective_state(directory: Path) -> dict[str, Any]:
+    """读线程 state 的逻辑视图（纯读）：未完成回滚事务时以目标快照为准。
+
+    `restore_snapshot` 的 state/current 两次写入之间可能中断；读者不应看到
+    「state 已回滚而 current 仍旧」的撕裂视图，因此按事务日志返回快照 n 的内容
+    （status 置 awaiting_approval）。没有事务时等价于 `load_state`。
+    """
+    directory = Path(directory)
+    root = _snapshot_root(directory)
+    pending = _read_pending(root)
+    if pending is not None and pending.get("op") == "rollback":
+        n = pending.get("n")
+        if (
+            isinstance(n, int)
+            and not isinstance(n, bool)
+            and n >= 1
+            and not (root / str(n)).is_symlink()
+            and (root / str(n)).is_dir()
+        ):
+            state = dict(load_snapshot(directory, n))
+            state["status"] = "awaiting_approval"
+            return state
+    return load_state(directory)

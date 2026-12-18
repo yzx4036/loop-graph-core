@@ -1,0 +1,63 @@
+# design-freeze：定案、遗留项与门禁读数
+
+> 目标：冻结 0.1.0 的架构决策，记录未收口项与验证读数；后续变更必须先改本文件。
+> 日期：2026-12-18 · 版本：0.1.0
+
+## 1. 定案
+
+| # | 决策 | 结论 | 依据 |
+|---|---|---|---|
+| D1 | 引擎策略 | **LangGraph 为执行器，state 语义归框架**；minigraph 为零依赖基准与降级 | 两仓分歧（BFL LangGraph 优先 / GDW No-Go）的根因是语义外包；适配器 + parity 测试同时满足两边 |
+| D2 | 合并语义 | 缺省整键覆盖；`reducers` 可注入；TypedDict 的 `Annotated` 可提取 | BFL 用 reducer、GDW 用浅合并，都是下游需要 |
+| D3 | 未知 state 键 | 拒绝（`allowed_keys`） | GDW 拒绝、LangGraph 静默丢弃；丢弃会造成隐性数据丢失 |
+| D4 | 线程锁 | 进程内 mutex → OS 咨询锁 → inode 复检 | BFL 已发现同进程线程不被 OS 锁排除 |
+| D5 | 失败现场 | state 为准，`failure.json` 只作诊断；两引擎都附 `exc.state` | GDW 的判读；LangGraph 原生不携带 |
+| D6 | 补丁工具链 | 进入框架 `toolkit`，与线程 state 解耦 | BFL 的通用机制；下游落地补丁都要它 |
+| D7 | 环境变量前缀 | 参数化，缺省 `LOOP_LLM`；引擎 `LOOP_ENGINE`；锁 `LOOP_THREAD_LOCK_TIMEOUT` | 去掉 GDW/BFL 的仓名硬编码 |
+| D8 | 图规格 | `GraphSpec` 是单一真源，两引擎都从它编译 | 避免两套图声明漂移 |
+| D9 | 门禁 | `gate → END` 静态边；审批在下一个进程；recover 目标由 `state["recover_phase"]` 注入 | GDW 的跨进程机制，不依赖 checkpointer |
+| D10 | 引擎缺省 | 装了 LangGraph 就默认用它 | BFL 的「LangGraph project first」；GDW 的 No-Go 被 D1 取代 |
+| D11 | 包形态 | `src` layout；`minimal_demo` 作为独立示例包随 editable 安装 | 现状 |
+
+## 2. 已知差异（不是缺陷，但必须记录）
+
+| # | 差异 | 影响 | 处理 |
+|---|---|---|---|
+| K1 | LangGraph 会在节点异常 message 后附加任务上下文 | stderr 文案不同 | 异常类型与 `exc.state` 一致；文档化（02 §4.3） |
+| K2 | LangGraph 原生支持多通道/并行 reducer，本适配器只用单通道 | 不能用并行分支写不同键 | 换取 parity 与可移植性；未来重评估见遗留项 |
+| K3 | `events` 不接受调用方 reducer | 下游不能自定义 events 合并 | 引擎拥有记账权；文档化 |
+| K4 | 补丁落地依赖系统 `patch`（非 git 树） | 无 patch 的环境只能预览解析 | fail closed + 平台化安装提示 |
+
+## 3. 遗留项（下一迭代）
+
+| # | 项 | 说明 | 入口 |
+|---|---|---|---|
+| O1 | 下游迁移 | GDW 与 BFL 改为依赖本框架，既有测试全绿 | `05-milestones` M2 |
+| O2 | LangGraph 原生能力 | checkpointer / interrupt / 并行分支的 parity 契约需重新设计 | M3 |
+| O3 | LLM 流式 | transport 目前一次性响应 | M3 |
+| O4 | CI 矩阵 | Linux/macOS/Windows × Python 3.10/3.12/3.14；有/无 langgraph | M3 |
+| O5 | API 冻结 | 0.2 前收口公开 API 与弃用策略 | M3 |
+| O6 | 包发布 | 是否发布到索引、CHANGELOG、版本策略 | M3 |
+| O7 | `Runtime` 扩展 | 是否需要 `Runtime.rng` / `Runtime.llm` 字段（当前由下游 partial 注入） | M2 迁移反馈 |
+| O8 | 补丁 verify | 「测试先红后绿」的验证语义留在下游；是否提供通用 verify 助手 | M2 迁移反馈 |
+
+## 4. 门禁读数（0.1.0）
+
+| # | 命令 | 读数 |
+|---|---|---|
+| 1 | `.venv/bin/pytest -q` | `96 passed` |
+| 2 | `.venv/bin/ruff check .` | `All checks passed!` |
+| 3 | `.venv/bin/python -m minimal_demo --home /tmp/lgc engine` | `{"engine": "langgraph"}`（本机已装 langgraph 1.3.4） |
+| 4 | `run --engine minigraph --thread-id demo-minigraph --seed 42` | `awaiting_approval`；`work#1=0.639427` |
+| 5 | `run --engine langgraph --thread-id demo-langgraph --seed 42` | 同 #4（终态、events 一致） |
+| 6 | `run --fail` → `resume --recover` | exit 1（`failure.json` recoverable）→ `awaiting_approval` |
+| 7 | `resume --reject` → `resume --approve` | `gate_rejections=1` → `done`；history 3 轮 |
+
+环境：macOS（darwin），Python 3.14.6，pytest 9.2.0，ruff 0.17.8，langgraph 1.3.4。
+
+## 5. 变更纪律
+
+1. 任何契约变更（合并、校验、异常、退出码、JSON 字段、环境变量）必须先改本文件与 `01-requirements`。
+2. 语义变更必须有 parity 测试与迁移说明。
+3. 新增可选参数不得改变旧调用行为。
+4. 文档与代码不一致时：代码为准，并立即修文档（文档缺陷按 bug 处理）。

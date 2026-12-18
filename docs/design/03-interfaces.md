@@ -1,0 +1,218 @@
+# 03 接口：Python API、CLI 契约与 JSON 形状
+
+> 目标：下游只依赖本文件描述的接口。签名以 `src/loop_graph_core/**` 为准，
+> 本文件与代码不一致时以代码为准并视为文档缺陷。
+> 版本策略：0.1.0 阶段 API 可调整；破坏性变更必须进 `design-freeze` 与 CHANGELOG。
+
+## 1. Python API（按模块）
+
+### 1.1 `loop_graph_core.graph`
+
+```python
+from loop_graph_core.graph import (
+    END, GraphSpec, GraphSpecError,                # 图规格
+    compile_graph, resolve_engine, ENGINES, ENGINE_ENV, HAS_LANGGRAPH,
+    CompiledGraph,                                 # .engine / .invoke(state, config=None)
+    RecursionLimitError, run_graph,                # minigraph 直接入口
+    StateValidationError, validate_state, merge_state,
+    extract_reducers, schema_keys,                 # TypedDict 辅助
+    longest_path, recursion_limit,                 # 预算
+)
+
+compiled = compile_graph(
+    spec,
+    max_steps=recursion_limit(3, 3),
+    engine=None,             # None = 按 LOOP_ENGINE / 是否安装自动选择
+    limits={"events": 50},
+    enums={"status": ("running", "done")},
+    allowed_keys={"status", "events", "phase"},
+    reducers=extract_reducers(MyState),
+)
+final = compiled.invoke(initial_state, config={"recursion_limit": 44})
+```
+
+`GraphSpec(entry, nodes, edges={}, conditional_edges={})`；节点签名
+`NodeFn(state) -> Mapping | None`，路由签名 `RouterFn(state) -> str`。
+
+### 1.2 `loop_graph_core.store`
+
+```python
+from loop_graph_core.store import (
+    DEFAULT_APP_DIR, thread_dir, threads_root, repo_lock_dir, new_thread_id,
+    thread_lock, save_state, load_state, safe_path, staged_artifacts, save_json_atomic,
+    save_failure, load_failure, save_snapshot, load_history, current_snapshot,
+    list_snapshots, compare_snapshots, restore_snapshot, load_effective_state,
+    finish_pending, diff_states,
+    StoreError, LockTimeoutError, ThreadConflictError, StateTooLargeError,
+    ThreadIdError, UnsafePathError, ArtifactCommitError,
+)
+
+directory = thread_dir(home, "thread-1")                # 缺省 app_dir=".loop-graph-core"
+with thread_lock(directory, timeout_s=None, cleanup_if_unused=False):
+    save_state(directory, state, max_bytes=None)       # 原子写 + 体积守卫
+    save_snapshot(directory, state, clock=clock, meta={"status": state["status"]})
+```
+
+### 1.3 `loop_graph_core.session`
+
+```python
+from loop_graph_core.session import (
+    run_thread, resume_thread, inspect_thread, project,
+    invoke_thread, persistable_state, failure_record, classify_failure,
+    SessionError, ThreadNotFoundError, ThreadStateError, RecoverRefusedError,
+    RESULT_FIELDS, MAX_RECOVER_COUNT,
+)
+
+final = run_thread(
+    spec, initial_state,
+    home=home, thread_id="t1", clock=clock, max_steps=44,
+    engine=None, limits=None, enums=None, allowed_keys=None, reducers=None,
+    auto_approve=False, auto_approve_cap=4,
+    business_errors=(),                # 下游的业务失败类型：只落 state，不写 failure.json
+    snapshot_meta=lambda state: {"status": state.get("status")},
+)
+final = resume_thread(spec, "t1", home=home, clock=clock,
+                      decision="approve",      # approve | reject | recover
+                      note="", max_steps=44,
+                      recoverable_phases=("work", "gate"), max_recover=2)
+summary = inspect_thread(home, "t1", history=True)
+```
+
+### 1.4 `loop_graph_core.gate` / `runtime` / `interaction` / `cli`
+
+```python
+from loop_graph_core.gate import entry_node, gate_node, gate_payload, write_json, ENTRY_MODES
+from loop_graph_core.runtime import Runtime                # Runtime(home, clock, interaction, app_dir=".loop-graph-core")
+from loop_graph_core.interaction import Interaction, ConsoleInteraction, NonInteractiveInteraction
+from loop_graph_core.cli import Parser, emit_json, runtime_error, thread_id_arg, EXIT_RUNTIME_ERROR
+```
+
+### 1.5 `loop_graph_core.llm`
+
+```python
+from loop_graph_core.llm import (
+    # 结构化协议（节点只依赖它）
+    LLM, MockLLM, complete_structured, NodeOutputError,
+    LLMConfig, LLMConfigError, load_config, build_llm, env_names,
+    # 文本 transport
+    ChatLLM, OpenAICompatLLM, AnthropicLLM, MockChatLLM, StructuredChatAdapter,
+    chat_from_env, parse_json_object, load_env,
+    LLMError, LLMTransientError, LLMPermanentError, LLMResponseError,
+    post_json_with_retry, backoff_delay, classify_status,
+)
+```
+
+### 1.6 `loop_graph_core.artifacts` / `testing` / `toolkit`
+
+```python
+from loop_graph_core.artifacts import (
+    ARTIFACTS_FILE, collect_artifacts, write_manifest, export_artifacts,
+    resolve_artifact, ArtifactPathError,
+)
+from loop_graph_core.testing import (
+    FakeInteraction, find_nondeterminism_violations, scan_nondeterminism,
+)
+from loop_graph_core.toolkit import (
+    run_cmd, safe_repo_path, read_text, grep_repo, extract_keywords, repo_sandbox,
+    parse_patch, patch_real_path, patch_target_paths, check_rel_path,
+    find_patch, patch_unavailable_reason,
+    apply_patch, revert_patch, PatchResult, PatchApplyError, PatchEntry,
+)
+```
+
+## 2. CLI 契约（下游 CLI 照此实现）
+
+参考实现：`examples/minimal_demo`。
+
+```text
+<prog> [--home DIR] [--engine minigraph|langgraph] <command> [...]
+
+run      [--thread-id ID] [--seed N] [--fail]
+resume   THREAD_ID (--approve | --reject REASON | --recover)
+inspect  THREAD_ID [--history]
+engine
+```
+
+规则：
+
+| 项 | 契约 |
+|---|---|
+| stdout | 成功时**恰好一个 JSON**（两空格缩进、中文不转义） |
+| stderr | 人类可读的错误 / 提示；成功时可以为空 |
+| 退出码 | 只有 `0`（执行到终态或门禁）与 `1`（运行/用法错误） |
+| `--home` | 状态根目录，写在子命令之前 |
+| 线程冲突 | 已存在非空线程目录 → 拒绝（换 thread_id 或 resume） |
+| `awaiting_approval` | 不是失败：exit 0，用 `resume` 继续 |
+
+## 3. JSON 形状
+
+### 3.1 `state.json`
+
+任意 JSON 对象（下游 schema）。框架维护 `phase`（字符串）与 `events`（字符串列表）；
+`_` 开头的键不会落盘。
+
+### 3.2 `failure.json`
+
+```json
+{
+  "phase": "work",
+  "error": "node_error",
+  "recoverable": true,
+  "recover_count": 0,
+  "traceback": "Traceback (most recent call last): ... (脱敏, ≤4000 字符)",
+  "dirty_artifacts": [],
+  "timestamp": "2026-12-18T03:00:00+00:00"
+}
+```
+
+### 3.3 `gate.json`
+
+```json
+{
+  "reason": "prototype_package",
+  "decision": "none | approved | rejected",
+  "note": "",
+  "evidence_gap": true,
+  "timestamp": "2026-12-18T03:00:00+00:00"
+}
+```
+
+### 3.4 快照索引（`iterations/history.json` 的单条）
+
+```json
+{ "status": "awaiting_approval", "n": 1, "phase": "gate", "timestamp": "..." }
+```
+
+`n / phase / timestamp` 由框架维护；`status` 等来自下游 `save_snapshot(meta=...)`。
+`iterations/current.json` 是 `{"n": 1}`。
+
+### 3.5 `artifacts.json`
+
+`{ "相对路径": "相对路径", ... }`：线程目录内的真实普通文件（排除 state/.lock/failure/清单自身、
+`iterations/`、`.tmp/`、隐藏文件与符号链接）。
+
+### 3.6 result 投影
+
+`project(state, fields)`：按字段表取值，缺失键显式 `null`。
+缺省 `RESULT_FIELDS = ("status", "thread_id", "phase")`；下游传自己的字段表即可。
+
+## 4. 环境变量
+
+| 变量 | 缺省 | 作用 |
+|---|---|---|
+| `LOOP_ENGINE` | 自动 | 强制 `minigraph` / `langgraph` |
+| `LOOP_THREAD_LOCK_TIMEOUT` | `10` | 线程锁超时（秒） |
+| `LOOP_LLM_PROVIDER` | 有 key 时 openai-compatible，否则 mock | provider |
+| `LOOP_LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI 兼容端点 |
+| `LOOP_LLM_API_KEY` | — | 密钥（也可用 `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`） |
+| `LOOP_LLM_MODEL` | provider 缺省 | 模型名 |
+| `LOOP_LLM_TIMEOUT` | `120` | 单次请求超时（秒） |
+| `LOOP_LLM_MAX_RETRIES` | `2` | 瞬时错误重试次数 |
+
+LLM 变量前缀可参数化：`load_config(env, prefix="GDW_LLM")`。
+
+## 5. 兼容策略
+
+- `0.x`：API 可调整；每个破坏性变更必须同时更新本文件、`design-freeze` 与 CHANGELOG（若有）。
+- 语义变更（合并、校验、异常、退出码）必须有 parity 测试。
+- 新增可选参数不得改变旧调用的行为。

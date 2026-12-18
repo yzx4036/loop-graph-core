@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "loop-graph-core"
+version = "0.1.0"
+description = "LangGraph 优先、零依赖可降级的 Python 迭代图框架：可恢复、可人审、可版本化。"
+readme = "README.md"
+requires-python = ">=3.10"
+# 运行时零依赖：只用 Python 标准库；LangGraph 是可选加速/执行器。
+dependencies = []
+
+[project.optional-dependencies]
+# 真正的 LangGraph 执行器（未安装时自动降级 minigraph）。
+langgraph = ["langgraph>=1.3,<2"]
+dev = ["pytest", "jsonschema", "ruff"]
+
+[tool.setuptools]
+# src layout；examples/minimal_demo 作为独立包安装，供 `python -m minimal_demo` 运行。
+package-dir = { "" = "src", "minimal_demo" = "examples/minimal_demo" }
+
+[tool.setuptools.packages.find]
+where = ["src", "examples"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
