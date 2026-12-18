@@ -235,12 +235,15 @@ def _lock_timeout(timeout_s: float | None) -> float:
 
 def _try_acquire(fd: int) -> bool:
     """尝试非阻塞加锁一次；成功 True，被别人占用 False。"""
-    if os.name == "nt":  # pragma: no cover - 本机是 POSIX，Windows 分支只保证可移植性
+    if os.name == "nt":  # pragma: no cover - 本机是 POSIX，Windows 分支由 CI 真跑
         import msvcrt
 
         os.lseek(fd, 0, os.SEEK_SET)
         if os.fstat(fd).st_size == 0:
             os.write(fd, b"\0")
+            # 写入会移动文件指针：msvcrt 从当前位置开始锁，必须回到 0，
+            # 否则解锁（从 0 开始）会对不上而抛 PermissionError。
+            os.lseek(fd, 0, os.SEEK_SET)
         try:
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         except OSError:
@@ -258,7 +261,7 @@ def _try_acquire(fd: int) -> bool:
 
 def _release(fd: int) -> None:
     """释放锁（关闭 fd 也会释放，但显式解锁语义更清楚）。"""
-    if os.name == "nt":  # pragma: no cover - Windows 分支
+    if os.name == "nt":  # pragma: no cover - Windows 分支由 CI 真跑
         import msvcrt
 
         os.lseek(fd, 0, os.SEEK_SET)
