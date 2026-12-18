@@ -44,10 +44,16 @@ def test_snapshot_meta_is_injected(tmp_path):
 
 
 def test_thread_lock_cleanup_if_unused(tmp_path):
+    import os
+
     directory = tmp_path / "thread"
     with thread_lock(directory, cleanup_if_unused=True):
         assert directory.is_dir()
-    assert not directory.exists()
+    if os.name == "nt":
+        # Windows：被持有的锁文件无法删除，清理是 best-effort（可留只含 .lock 的目录）。
+        assert not directory.exists() or [p.name for p in directory.iterdir()] == [".lock"]
+    else:
+        assert not directory.exists()
 
 
 def test_thread_lock_keeps_used_directory(tmp_path):
