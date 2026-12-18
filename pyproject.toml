@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "loop-graph-core"
-version = "0.1.0"
+version = "0.1.1"
 description = "LangGraph 优先、零依赖可降级的 Python 迭代图框架：可恢复、可人审、可版本化。"
 readme = "README.md"
 license = { text = "MIT" }
