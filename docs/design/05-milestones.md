@@ -78,6 +78,8 @@
 
 - 0.2 API 冻结：`design-freeze` 的遗留项收口；
 - CI 矩阵（Linux/macOS/Windows × Python 3.10/3.12/3.14；有/无 langgraph）；
+  **框架仓的 CI 已落地**（`.github/workflows/ci.yml`：lint + 9 组零依赖矩阵 + langgraph job）；
+- 下游 CI 的安装方式：框架仓是私仓时，下游需 checkout + token（或改为公开仓按 git URL 安装）；
 - 发布到包索引（可选）、CHANGELOG、版本策略；
 - 第三个下游脚手架验证（用 `06-scaffold-guide` 从零起一个项目）。
 
