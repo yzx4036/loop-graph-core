@@ -1,104 +1,111 @@
-# 05 里程碑：从提取到脚手架
+# 05 里程碑与迭代队列
 
-> 目标：把框架的演进拆成可独立验收的里程碑，每个里程碑都有出口判据与真实读数。
-> 状态：M0/M1 已完成；M2/M3 是后续计划（不在 0.1.0 承诺内）。
+> 目标：把框架的演进拆成可独立验收的迭代，每个迭代有票、依赖、出口判据与真实读数。
+> 状态：M0/M1 已完成；迭代队列（重排于 2026-12-19）待执行。
+> 排序规则：C0 阻断 → 口径票 → 宽面重构 → 依赖它的功能 → 工程收尾；
+> 排序轴取「最长外部周期」，不按依赖串行位置。
 
 ## M0 立项与首次提取（v0.0.1，已完成）
 
 **范围**：从 GDW 提取 clock/store/spec/state/minigraph/gate/interaction/cli/llm/runtime，
 最小 demo（entry → work → gate），双下游审计矩阵立项。
 
-**出口判据**：
+**出口读数**：`pytest` 10 passed；`ruff` 全绿；demo run → gate（exit 0）→ approve（done）→ reject（计数 +1）。
 
-```bash
-.venv/bin/pytest -q      # 10 passed
-.venv/bin/ruff check .   # All checks passed
-```
+## M1 LangGraph-first 反哺（v0.1.0，已完成）
 
-**读数**：`10 passed`；demo run → gate（exit 0）→ approve（done）→ reject（计数 +1）。
+**范围**：引擎解析 + LangGraph 适配器、双引擎 parity、reducer/未知键、会话编排、锁加固、
+LLM transport、补丁工具链、产物清单、测试基座、三锻文档全套。
 
-## M1 LangGraph-first 反哺（v0.1.0，本轮完成）
-
-**范围**：
-
-- 引擎解析与 LangGraph 适配器（单通道 + 包装器），双引擎 parity 测试；
-- reducer / 未知键校验；
-- 会话编排（run/resume/recover/失败快照/自动审批/私有键）；
-- 锁加固（进程内互斥、inode 复检、空闲清理、仓库级锁）；
-- LLM 真实 transport（两类 provider、错误分类、重试）；
-- 补丁工具链（解析、路径守卫、沙箱、备份/回滚）；
-- 产物清单/导出、确定性守卫与测试基座；
-- 文档体系（产品/需求/图/接口/架构/里程碑/脚手架/定案 + 使用手册 + 审计）。
-
-**出口判据**：
-
-```bash
-.venv/bin/pytest -q        # 96 passed
-.venv/bin/ruff check .     # All checks passed
-.venv/bin/python -m minimal_demo --home /tmp/lgc engine
-# {"engine": "langgraph"}（已安装 langgraph）
-```
-
-**读数**：
+**出口读数**：
 
 | # | 命令 | 读数 |
 |---|---|---|
-| 1 | `pytest -q` | `96 passed` |
-| 2 | `ruff check .` | `All checks passed!` |
-| 3 | `minimal_demo engine` | `{"engine": "langgraph"}` |
-| 4 | `run --engine minigraph --seed 42` | `awaiting_approval`，`work#1=0.639427` |
-| 5 | `run --engine langgraph --seed 42` | 同上（终态与 events 一致） |
-| 6 | `run --fail` → `resume --recover` | exit 1（failure.json 可恢复）→ awaiting_approval |
-| 7 | `resume --reject` → `resume --approve` | gate_rejections 1 → done；history 3 轮 |
+| 1 | `pytest -q` | 96 passed |
+| 2 | `ruff check .` | All checks passed |
+| 3 | `minimal_demo engine` | `{"engine": "langgraph"}`（装了 langgraph） |
+| 4 | 双引擎 run 同 seed | 终态 / events / work_value 一致 |
+| 5 | `run --fail` → `resume --recover` | exit 1 → awaiting_approval |
+| 6 | GitHub Actions | 11/11 job 绿（lint + 9 组零依赖矩阵 + LangGraph job） |
 
-## M2 下游迁移（计划）
+## 迭代队列（M2+ 重排）
 
-**范围**：把 GDW 与 BFL 改为依赖本框架：
+> 本仓暂无 GitHub 里程碑 / 台账：票号 T1…T14 仅在本文件内有效。
+> 每迭代 2–3 票（同文件面可 4 票）；批间门：前一迭代出口判据全绿才开下一迭代。
 
-1. GDW：`store/clock/llm/spec/state/minigraph/gate` 换成框架导入，保留业务节点；
-   以 GDW 既有测试套件为回归网；`GDW_ENGINE` 语义由下游 CLI 决定。
-2. BFL：`runner/tools/llm/runtime` 换成本框架的 session/toolkit/llm；
-   保留补丁 verify 的业务语义；既有引擎 parity 测试保留。
-3. 每仓迁移分阶段、可回退；不改变各自 CLI 契约。
+### 迭代 1 · 发布解锁（C0，3 票）
 
-**出口判据**：
+| 票 | 内容 | 依赖 | 出口 |
+|---|---|---|---|
+| T1 | 框架 `v0.1.0` tag + GitHub Release（wheel/sdist 资产） | — | `gh release view v0.1.0` 有资产 |
+| T2 | GDW CI 改为安装框架（钉 tag 或 git URL） | T1 | GDW 两项 CI must_fix 转绿 |
+| T3 | GDW v0.8 提交并 push | T2 | GDW CI 全绿 |
 
-```bash
-# 每个下游仓
-<下游既有测试命令>     # 全绿
-<下游 CLI 冒烟>        # 与迁移前逐字段一致（result JSON / 退出码）
-```
+**排序理由**：GDW 的 CI 红是「当场能看见的坏」（C0），且发布链是当前最长的外部周期；
+先启动它，后续迭代的编码可与之并行。
 
-**风险**：两仓语义漂移（state 键、退出码、环境变量前缀）→ 用 parity 场景与
-「迁移前后同一命令读数对照」缓解。
+### 迭代 2 · 契约口径（3 票，决策为主）
 
-## M3 发布与生态（计划）
+| 票 | 内容 | 依赖 | 出口 |
+|---|---|---|---|
+| T4 | `Runtime` 是否内置 `rng` / `llm` 字段（O7） | — | 决策写入 `design-freeze` |
+| T5 | 通用补丁 verify 助手评估（O8） | — | Go/No-Go + 理由 |
+| T6 | 0.2 API 清单 + 弃用策略草案（CHANGELOG 起步） | — | 清单入库，待迁移反馈定稿 |
 
-**范围**：
+**排序理由**：口径票会变成后续每张票的判定标准；T4/T5 直接影响 BFL 迁移的接口选择，
+必须在宽面迁移前拍板。
 
-- 0.2 API 冻结：`design-freeze` 的遗留项收口；
-- CI 矩阵（Linux/macOS/Windows × Python 3.10/3.12/3.14；有/无 langgraph）；
-  **框架仓的 CI 已落地**（`.github/workflows/ci.yml`：lint + 9 组零依赖矩阵 + langgraph job）；
-- 下游 CI 的安装方式：框架仓已公开（MIT，2026-12-18），下游可直接
-  `pip install git+https://github.com/yzx4036/loop-graph-core`（建议钉 tag/commit）；
-- 发布到包索引（可选）、CHANGELOG、版本策略；
-- 第三个下游脚手架验证（用 `06-scaffold-guide` 从零起一个项目）。
+### 迭代 3 · BFL 迁移（宽面重构，3 票同文件面）
 
-**出口判据**：
+| 票 | 内容 | 依赖 | 出口 |
+|---|---|---|---|
+| T7a | BFL 存储 / 锁 / 会话迁到 `store` + `session` | T4 | BFL 存储类测试绿 |
+| T7b | BFL 补丁工具链迁到 `toolkit` | T5 | BFL apply/revert 测试绿 |
+| T7c | BFL LLM transport 迁到 `llm`（前缀参数化） | T6 | BFL 离线测试绿 |
 
-```bash
-# 在每个矩阵组合
-pytest -q && ruff check .
-# 无 langgraph 的环境
-LOOP_ENGINE=minigraph pytest -q
-# 第三个下游
-<脚手架项目的 pytest>   # 全绿，且没有复制 store/gate/cli/llm/session
-```
+**合并理由**：三票共改同一批文件（`runner.py` / `tools.py` / `llm.py`），拆开会在同一批文件上二次触碰。
+**出口**：BFL 既有测试全绿 + 双引擎 parity + CLI 读数逐字段对照旧版。
 
-## 里程碑依赖
+### 迭代 4 · API 冻结 + LangGraph 能力决策（2 票）
+
+| 票 | 内容 | 依赖 | 出口 |
+|---|---|---|---|
+| T8 | 0.2 API 冻结定稿（含弃用策略与 CHANGELOG） | T7a–c | `03-interfaces` 与代码一致 |
+| T9 | LangGraph 原生能力（checkpointer / interrupt / 并行）parity 重评估 | T8 | Go（出设计文档）或 No-Go |
+
+**排序理由**：冻结必须吸收迁移反馈；原生能力涉及通道模型，须在冻结口径下评估。
+
+### 迭代 5 · 能力扩展（2 票）
+
+| 票 | 内容 | 依赖 | 出口 |
+|---|---|---|---|
+| T10 | LLM 流式输出（若 T9 Go，则并入原生能力适配） | T8 / T9 | 有测试的流式接口 |
+| T11 | 第三个下游脚手架验证（照 `06-scaffold-guide` 从零起项目） | T8 | 全绿且未复制框架代码 |
+
+### 迭代 6 · 工程收尾（3 票）
+
+| 票 | 内容 | 依赖 | 出口 |
+|---|---|---|---|
+| T12 | CI 硬化：action 版本（Node 20 弃用）、覆盖率读数 | — | 无弃用告警，覆盖率入库 |
+| T13 | 包索引发布（可选） | T8 | 可重复的发布命令 |
+| T14 | 文档全量同步（`coding-result` / `design-freeze` / README） | 全部 | 文档与代码零漂移 |
+
+## 依赖图（无环）
 
 ```text
-M0 ──► M1 ──► M2 ──► M3
-              │
-              └─ 下游迁移反馈 → design-freeze 遗留项 → M3
+T1 ─► T2 ─► T3
+T4 ─► T7a ─┐
+T5 ─► T7b ─┼─► T8 ─► T9 ─► T10
+T6 ─► T7c ─┘     └─► T11
+                  └─► T13
+T12（独立）         T14（全部之后）
 ```
+
+## 依赖声明复核（重排时逐条查过）
+
+| 检查 | 结论 |
+|---|---|
+| 自指 | 无 |
+| 指向前置链之外的平台 | 无（T2 只需公开仓，已具备） |
+| 同义反复 / 已交付 | 无 |
+| 可并行 | T1 链 与 迭代 2 的决策可并行；T12 全程独立 |
