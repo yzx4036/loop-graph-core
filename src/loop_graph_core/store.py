@@ -370,7 +370,6 @@ def thread_lock(
     """
     timeout = _lock_timeout(timeout_s)
     directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
     lock_path = directory / LOCK_FILE
 
     mutex = _process_lock_for(lock_path)

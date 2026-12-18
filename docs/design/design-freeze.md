@@ -41,6 +41,26 @@
 | O7 | `Runtime` 扩展 | 是否需要 `Runtime.rng` / `Runtime.llm` 字段（当前由下游 partial 注入） | M2 迁移反馈 |
 | O8 | 补丁 verify | 「测试先红后绿」的验证语义留在下游；是否提供通用 verify 助手 | M2 迁移反馈 |
 
+## 3-B. 迭代 2 口径（T4/T5/T6 · 待小贤哥统一确认）
+
+> 无人值守推进时的默认拍板；确认后从「待确认」改为定案。
+
+| # | 决策 | 结论 | 理由 |
+|---|---|---|---|
+| T4 | `Runtime` 是否内置 `rng` / `llm` | **不加**：Runtime 保持宿主接口（home/clock/interaction/app_dir），业务依赖用 `partial`/闭包注入 | 框架不定义下游的 LLM 协议与随机策略；BFL/GDW 现有注入方式已够用 |
+| T5 | 通用补丁 verify 助手 | **不做**：「测试先红后绿」依赖 `test_cmd` 与业务判定；`toolkit` 已提供沙箱/落地/解析 | 通用化会把业务判定带进框架；下游 30 行即可组合 |
+| T6 | 0.2 API 分层 | 见 §3-C | 先分层，冻结在 BFL 迁移反馈之后 |
+
+## 3-C. API 稳定度分层（T6 草案）
+
+| 层 | 模块 / 符号 | 承诺 |
+|---|---|---|
+| **稳定（0.x 内尽量不动）** | `graph`：`GraphSpec`/`END`/`compile_graph`/`run_graph`/`merge_state`/`validate_state`/`recursion_limit`；`store`：线程路径/锁/state/快照；`session`：`run_thread`/`resume_thread`/`inspect_thread`；`gate`：`entry_node`/`gate_node`/`gate_payload`；`clock`；`cli` | 破坏性变更需一个 minor 版本公告 + 迁移说明 |
+| **实验（可能调整）** | `llm` transport（`ChatLLM`/provider/错误类）；`toolkit`（patch/apply）；`artifacts`；`testing` | 可随时调整；测试与文档同步 |
+| **内部** | `_` 前缀；`graph.langgraph_engine` 的内部包装器；`graph.minigraph_engine` 的记账细节 | 无承诺 |
+
+**弃用策略**：0.x 内不静默删除；先在本文件与 CHANGELOG 记录，再保留至少一个 minor 版本。语义变更必须有 parity 测试。
+
 ## 4. 门禁读数（0.1.0）
 
 | # | 命令 | 读数 |
