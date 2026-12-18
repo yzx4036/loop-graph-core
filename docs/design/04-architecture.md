@@ -133,6 +133,7 @@ GraphSpec ──compile_graph──► minigraph：run_graph（语义基准）
 | [04-architecture](04-architecture.md) | 本文：分层、模块表、适配、并发、安全、测试 |
 | [05-milestones](05-milestones.md) | 里程碑与出口读数 |
 | [06-scaffold-guide](06-scaffold-guide.md) | 下游从零启动指南 |
+| [07-langgraph-native](07-langgraph-native.md) | LangGraph 原生能力评估（checkpointer/interrupt/并行/流式） |
 | [design-freeze](design-freeze.md) | 定案、遗留项、门禁读数 |
 | [usage](../usage.md) | 安装、demo、库用法、排障 |
 | [upstream-audit](../audit/upstream-audit.md) | 两仓审计与反哺矩阵 |

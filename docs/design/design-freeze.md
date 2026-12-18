@@ -81,3 +81,23 @@
 2. 语义变更必须有 parity 测试与迁移说明。
 3. 新增可选参数不得改变旧调用行为。
 4. 文档与代码不一致时：代码为准，并立即修文档（文档缺陷按 bug 处理）。
+
+## 6. 无人值守推进记录（2026-12-19）
+
+> 小贤哥指令：全自动推进所有迭代，严重决策点先忽略，最后统一反馈。
+
+| 事项 | 结果 |
+|---|---|
+| 框架发布 | `v0.1.0` tag + GitHub Release（wheel/sdist） |
+| GDW 迁移收口 | v0.8 已推送；CI 改为公开仓安装 + 双引擎矩阵 |
+| GDW CI 既有红 | 编码断言 `file -I` 在 runner 上全量失败（v0.7 起即红）；已加诊断并暴露 stderr，待下一轮 CI 读数 |
+| BFL 迁移 | LLM 层已迁移（`37e89ea`）；工具链/runner 因上游并发开发推迟；图装配因 `phase` 语义冲突推迟 |
+| 口径决策 | T4「Runtime 不加 rng/llm」、T5「不做通用 verify」= 默认拍板，**待确认** |
+| 原生能力 | interrupt / 并行 0.2 No-Go；checkpointer 不单独引入（`07-langgraph-native.md`） |
+| 包索引发布 | 阻塞：无索引凭据 |
+| CI 硬化 | 两仓 action 升到 `checkout@v7` / `setup-python@v7` |
+
+**BFL 图装配的待决问题**：BFL 用 `state["phase"]` 作为入口控制（fix/finalize/rework），
+而本框架引擎把 `phase` 作为记账键（当前节点名）。迁移需二选一：BFL 改字段名，或框架支持
+可配置记账键（`phase_key` / `events_key`）。这是 API 决策，留待统一确认。
+

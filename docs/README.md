@@ -15,6 +15,7 @@
 | [04-architecture](design/04-architecture.md) | 分层、模块表、依赖方向、并发/安全、测试策略 | 维护者 |
 | [05-milestones](design/05-milestones.md) | M0/M1 完成读数；M2/M3 计划 | 项目负责人 |
 | [06-scaffold-guide](design/06-scaffold-guide.md) | 下游从零启动（含可复制代码） | 下游开发者 |
+| [07-langgraph-native](design/07-langgraph-native.md) | LangGraph 原生能力评估（checkpointer/interrupt/并行/流式） | 维护者 |
 | [design-freeze](design/design-freeze.md) | 定案、已知差异、遗留项、门禁读数 | 所有人 |
 
 ## 其他
