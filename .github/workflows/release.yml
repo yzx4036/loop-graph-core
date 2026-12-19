@@ -1,0 +1,50 @@
+name: Release
+
+# 只在版本 tag 上发布（例如 v0.1.2）。构建并校验 sdist/wheel 后，
+# 通过 PyPI Trusted Publishing（OIDC）发布，不保存任何 API token。
+#
+# 一次性配置（PyPI 侧，由项目所有者完成）：
+#   1. PyPI → Your projects → loop-graph-core → Publishing → Add a trusted publisher
+#   2. Publisher: GitHub Actions
+#      Owner: yzx4036   Repository: loop-graph-core
+#      Workflow: release.yml   Environment: pypi
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install build
+      - run: python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: publish to PyPI (trusted publishing)
+    needs: build
+    runs-on: ubuntu-latest
+    # 在 PyPI 配置好 trusted publisher 之前，这个 job 会失败；tag 发布前先确认。
+    environment: pypi
+    permissions:
+      id-token: write # OIDC token for PyPI
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          # 已存在的同版本文件不覆盖：重复发布必须显式升版本。
+          skip-existing: true

@@ -117,7 +117,7 @@ T12（独立）         T14（全部之后）
 | 1 | T1 | ✅ 完成 | tag `v0.1.0` + Release（wheel/sdist 资产） |
 | 1 | T2 | ✅ 完成 | GDW CI 从公开仓 tag 安装框架 + 双引擎矩阵（`df39d04`） |
 | 1 | T3 | ✅ 完成 | GDW v0.8 推送（`546c08b`） |
-| 2 | T4/T5 | ⏸ 默认拍板待确认 | `design-freeze` §3-B：Runtime 不加 rng/llm；不做通用 verify |
+| 2 | T4/T5 | ✅ 定案 | `design-freeze` §3-B：Runtime 不加 rng/llm；不做通用 verify（将来若做走中性 probe） |
 | 2 | T6 | ✅ 草案 | `design-freeze` §3-C：API 三层稳定度 + 弃用策略 |
 | 3 | T7a/T7b | ⏸ 推迟 | BFL 上游并发开发；图装配与 `phase` 语义待决策 |
 | 3 | T7c | ✅ 完成 | BFL LLM 层迁移（`37e89ea`） |
@@ -126,6 +126,6 @@ T12（独立）         T14（全部之后）
 | 5 | T10 | ⏸ 推迟 | transport 流式（O3）留待下一迭代 |
 | 5 | T11 | ⏸ 推迟 | 第三下游脚手架验证依赖冻结后的 API |
 | 6 | T12 | ✅ 完成 | action 升到 checkout@v7 / setup-python@v7（两仓） |
-| 6 | T13 | 🚫 阻塞 | 包索引发布缺凭据（需小贤哥提供） |
+| 6 | T13 | 🚧 待外部配置 | `.github/workflows/release.yml` 已就位（Trusted Publishing）；需 PyPI 侧配置 publisher |
 | 6 | T14 | ✅ 完成 | 本轮文档回填 |
 

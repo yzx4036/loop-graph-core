@@ -41,15 +41,19 @@
 | O7 | `Runtime` 扩展 | 是否需要 `Runtime.rng` / `Runtime.llm` 字段（当前由下游 partial 注入） | M2 迁移反馈 |
 | O8 | 补丁 verify | 「测试先红后绿」的验证语义留在下游；是否提供通用 verify 助手 | M2 迁移反馈 |
 
-## 3-B. 迭代 2 口径（T4/T5/T6 · 待小贤哥统一确认）
+## 3-B. 迭代 2 口径（T4/T5/T6 · 已定案 2026-12-19）
 
-> 无人值守推进时的默认拍板；确认后从「待确认」改为定案。
+> 拍板原则（小贤哥）：**框架性简约、偏底层**才灵活——框架只提供机制，不押注业务工作流；
+> 不为单个下游增加长期旋钮。四项决策的完整选项分析见本轮会话记录。
 
 | # | 决策 | 结论 | 理由 |
 |---|---|---|---|
-| T4 | `Runtime` 是否内置 `rng` / `llm` | **不加**：Runtime 保持宿主接口（home/clock/interaction/app_dir），业务依赖用 `partial`/闭包注入 | 框架不定义下游的 LLM 协议与随机策略；BFL/GDW 现有注入方式已够用 |
-| T5 | 通用补丁 verify 助手 | **不做**：「测试先红后绿」依赖 `test_cmd` 与业务判定；`toolkit` 已提供沙箱/落地/解析 | 通用化会把业务判定带进框架；下游 30 行即可组合 |
+| T4 | `Runtime` 是否内置 `rng` / `llm` | **不加**：Runtime 保持宿主接口（home/clock/interaction/app_dir），业务依赖用 `partial`/闭包注入 | 框架不定义下游的 LLM 协议与随机策略；RNG 按每次 invoke 构造比挂在长期 Runtime 上更安全 |
+| T5 | 通用补丁 verify 助手 | **不做**：「测试先红后绿」依赖 `test_cmd` 与业务判定；`toolkit` 已提供沙箱/解析/落地三件机制 | 带判决的验证是业务；若将来有需求，形态应是中性的 `probe_patch`（只给 before/after 读数，不给结论） |
 | T6 | 0.2 API 分层 | 见 §3-C | 先分层，冻结在 BFL 迁移反馈之后 |
+| BFL `phase` 冲突 | BFL 改用独立控制字段（如 `mode`） | **BFL 改字段名**，框架不支持可配置 `phase_key`/`events_key` | `phase` 是框架的公共记账契约；为单个下游加永久旋钮违背简约原则。旧 state 用兼容读取过渡 |
+| LangGraph 原生能力 | interrupt / checkpointer / 并行 | **0.2 No-Go**（`07-langgraph-native.md`） | interrupt 需 checkpointer 且与现有门禁协议重复；并行需要改规格模型与确定性 reducer 契约；下游当前无需求 |
+| 包发布 | PyPI 凭据 | **走 Trusted Publishing**（OIDC，不存 token）；`.github/workflows/release.yml` 已就位，待 PyPI 侧配置 | 标准安装、extras 正常、无长期密钥 |
 
 ## 3-C. API 稳定度分层（T6 草案）
 
