@@ -3,6 +3,14 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.2.1 - 2026-12-19
+
+### Fixed
+
+- CLI 在非 UTF-8 控制台（Windows CI 的 cp1252）上输出中文时抛 `UnicodeEncodeError`：
+  `emit_json` / `runtime_error` 现在先把 stdout/stderr 切到 UTF-8。
+- 下游测试与 CLI 契约统一按 UTF-8 解码子进程输出。
+
 ## 0.2.0 - 2026-12-19
 
 API 冻结版本（分层与弃用策略见 `design-freeze` §3-C）。
