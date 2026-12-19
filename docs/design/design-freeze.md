@@ -37,7 +37,7 @@
 | O3 | LLM 流式 | transport 目前一次性响应 | M3 |
 | O4 | CI 矩阵 | Linux/macOS/Windows × Python 3.10/3.12/3.14；有/无 langgraph | M3 |
 | O5 | API 冻结 | 0.2 前收口公开 API 与弃用策略 | M3 |
-| O6 | 包发布 | 是否发布到索引、CHANGELOG、版本策略 | M3 |
+| O6 | 包发布 | 已定：**暂不发布到索引**；CHANGELOG 与版本策略已落地（启用方式见 §3-B） | 已收口 |
 | O7 | `Runtime` 扩展 | 是否需要 `Runtime.rng` / `Runtime.llm` 字段（当前由下游 partial 注入） | M2 迁移反馈 |
 | O8 | 补丁 verify | 「测试先红后绿」的验证语义留在下游；是否提供通用 verify 助手 | M2 迁移反馈 |
 
@@ -53,7 +53,7 @@
 | T6 | 0.2 API 分层 | 见 §3-C | 先分层，冻结在 BFL 迁移反馈之后 |
 | BFL `phase` 冲突 | BFL 改用独立控制字段（如 `mode`） | **BFL 改字段名**，框架不支持可配置 `phase_key`/`events_key` | `phase` 是框架的公共记账契约；为单个下游加永久旋钮违背简约原则。旧 state 用兼容读取过渡 |
 | LangGraph 原生能力 | interrupt / checkpointer / 并行 | **0.2 No-Go**（`07-langgraph-native.md`） | interrupt 需 checkpointer 且与现有门禁协议重复；并行需要改规格模型与确定性 reducer 契约；下游当前无需求 |
-| 包发布 | PyPI 凭据 | **走 Trusted Publishing**（OIDC，不存 token）；`.github/workflows/release.yml` 已就位，待 PyPI 侧配置 | 标准安装、extras 正常、无长期密钥 |
+| 包发布 | PyPI 凭据 | **暂不发布**（2026-12-19 确认）：下游用 git tag / Release wheel 安装；`.github/workflows/release.yml` 保留，PyPI 配好 trusted publisher 后把仓库变量 `PYPI_TRUSTED_PUBLISHING` 置 `true` 即可启用 | 无外部依赖即可用；需要标准安装时再启用 |
 
 ## 3-C. API 稳定度分层（T6 草案）
 

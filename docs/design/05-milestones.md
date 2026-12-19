@@ -127,6 +127,6 @@ T12（独立）         T14（全部之后）
 | 5 | T10 | ✅ 完成 | `llm.stream()`（SSE、首块前重试、读取上限、脱敏）；28 项 LLM 测试 |
 | 5 | T11 | ✅ 完成 | `examples/review_loop`：只写业务节点，自定义 app_dir，双引擎通过 |
 | 6 | T12 | ✅ 完成 | action 升到 checkout@v7 / setup-python@v7（两仓） |
-| 6 | T13 | 🚧 待外部配置 | `.github/workflows/release.yml` 已就位（Trusted Publishing）；需 PyPI 侧配置 publisher |
+| 6 | T13 | ⏭ 暂不发布（won't-do） | 2026-12-19 确认：下游用 git tag / Release wheel；`release.yml` 保留，配好 publisher 并置 `PYPI_TRUSTED_PUBLISHING=true` 即可启用 |
 | 6 | T14 | ✅ 完成 | 本轮文档回填 |
 
