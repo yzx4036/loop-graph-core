@@ -1,5 +1,8 @@
 # 编码结果（0.1.0：LangGraph-first 反哺）
 
+> 本文件记录 0.1.0 轮的交付；**0.2.x 的最新读数以 [design-freeze](design/design-freeze.md) §4 为准**
+> （115 passed、双引擎 parity、CI 全绿）。
+
 > 仓库：`/Users/zxy/_Proj/_LangGraphProj/loop-graph-core` · 包名 `loop_graph_core` · 版本 0.1.0
 > 环境：macOS（darwin），venv Python 3.14.6，pytest 9.2.0，ruff 0.17.8，langgraph 1.3.4
 > 逐文件适配记录见 `docs/extraction-notes.md` §4；上游审计见 `docs/audit/upstream-audit.md`。
