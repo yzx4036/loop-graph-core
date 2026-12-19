@@ -95,7 +95,7 @@
 | 框架发布 | `v0.1.0` tag + GitHub Release（wheel/sdist） |
 | GDW 迁移收口 | v0.8 已推送；CI 改为公开仓安装 + 双引擎矩阵 |
 | GDW CI 既有红 | 编码断言 `file -I` 在 runner 上全量失败（v0.7 起即红）；已加诊断并暴露 stderr，待下一轮 CI 读数 |
-| BFL 迁移 | LLM 层已迁移（`37e89ea`）；工具链/runner 因上游并发开发推迟；图装配因 `phase` 语义冲突推迟 |
+| BFL 迁移 | LLM 层已迁移（`37e89ea`）；图装配在 `feature/graph-mode-field` 完成（`phase`→`mode` + GraphSpec/compile_graph，双引擎 190 tests OK，待合并）；工具链/runner 因上游并发开发推迟 |
 | 口径决策 | T4「Runtime 不加 rng/llm」、T5「不做通用 verify」= 默认拍板，**待确认** |
 | 原生能力 | interrupt / 并行 0.2 No-Go；checkpointer 不单独引入（`07-langgraph-native.md`） |
 | 包索引发布 | 阻塞：无索引凭据 |
