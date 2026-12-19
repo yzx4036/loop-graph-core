@@ -121,7 +121,7 @@ T12（独立）         T14（全部之后）
 | 2 | T6 | ✅ 草案 | `design-freeze` §3-C：API 三层稳定度 + 弃用策略 |
 | 3 | T7a/T7b | ⏸ 推迟 | BFL 上游并发开发；工具链/runner 迁移待上游稳定 |
 | 3 | T7c | ✅ 完成 | BFL LLM 层迁移（`37e89ea`） |
-| 3 | 图装配 | ✅ 分支完成待合并 | BFL `feature/graph-mode-field`：`phase`→`mode`、GraphSpec/compile_graph、删除本地 minigraph；双引擎 190 tests OK |
+| 3 | 图装配 | ✅ 已合并 | BFL main `747a831`：`phase`→`mode`、GraphSpec/compile_graph、删除本地 minigraph；双引擎 190 tests OK，CI 9/9 |
 | 4 | T8 | ✅ 定稿 | 0.2 API 冻结（`design-freeze` §3-C），随 v0.2.0 发布 |
 | 4 | T9 | ✅ 完成 | `07-langgraph-native.md`：interrupt/并行 No-Go，checkpointer 依赖 interrupt |
 | 5 | T10 | ✅ 完成 | `llm.stream()`（SSE、首块前重试、读取上限、脱敏）；28 项 LLM 测试 |
