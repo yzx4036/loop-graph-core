@@ -35,7 +35,9 @@ jobs:
     name: publish to PyPI (trusted publishing)
     needs: build
     runs-on: ubuntu-latest
-    # 在 PyPI 配置好 trusted publisher 之前，这个 job 会失败；tag 发布前先确认。
+    # PyPI 侧配好 trusted publisher 后，把仓库变量 PYPI_TRUSTED_PUBLISHING 设为 true；
+    # 在此之前跳过而不报红（tag 仍会产出 build 产物）。
+    if: ${{ vars.PYPI_TRUSTED_PUBLISHING == 'true' }}
     environment: pypi
     permissions:
       id-token: write # OIDC token for PyPI
