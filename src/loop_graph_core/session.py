@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import json
-import re
 import traceback
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
@@ -32,6 +31,7 @@ from .graph.minigraph_engine import RecursionLimitError
 from .graph.spec import GraphSpec
 from .graph.state import StateValidationError
 from .llm import NodeOutputError
+from .redact import redact_secrets
 from .store import (
     DEFAULT_APP_DIR,
     LOCK_FILE,
@@ -61,12 +61,6 @@ MAX_RECOVER_COUNT = 2
 
 #: 写进 failure.json 的 traceback 上限（字符）。
 MAX_TRACEBACK = 4000
-
-#: 密钥脱敏：Bearer token 与 key=value / key: value 形式的凭据。
-_SECRET_PATTERNS = (
-    re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"),
-    re.compile(r"(?i)((?:api[_-]?key|access[_-]?key|token|secret|password)\s*[:=]\s*)[^\s,;'\"）)]+"),
-)
 
 
 class SessionError(RuntimeError):
@@ -118,11 +112,7 @@ def classify_failure(
 
 def redact_traceback(text: str, *, limit: int = MAX_TRACEBACK) -> str:
     """密钥脱敏并限长：failure.json 是可能被分享的诊断文件，不得泄漏凭据。"""
-    for pattern in _SECRET_PATTERNS:
-        text = pattern.sub(lambda match: match.group(1) + "***", text)
-    if len(text) > limit:
-        text = text[:limit] + "…"
-    return text
+    return redact_secrets(text, limit=limit)
 
 
 def _dirty_of(exc: BaseException) -> list[str]:

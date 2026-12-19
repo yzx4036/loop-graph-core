@@ -98,8 +98,13 @@ from loop_graph_core.llm import (
     ChatLLM, OpenAICompatLLM, AnthropicLLM, MockChatLLM, StructuredChatAdapter,
     chat_from_env, parse_json_object, load_env,
     LLMError, LLMTransientError, LLMPermanentError, LLMResponseError,
+    StreamingChatLLM, iter_sse,
     post_json_with_retry, backoff_delay, classify_status,
 )
+
+# 流式（transport 层；非 SSE 响应整体产出一次）
+for chunk in OpenAICompatLLM(base_url, api_key, model).stream(system, user):
+    ...
 ```
 
 ### 1.6 `loop_graph_core.artifacts` / `testing` / `toolkit`
@@ -122,7 +127,7 @@ from loop_graph_core.toolkit import (
 
 ## 2. CLI 契约（下游 CLI 照此实现）
 
-参考实现：`examples/minimal_demo`。
+参考实现：`examples/minimal_demo`（最小）与 `examples/review_loop`（第三个下游：自定义 `app_dir`、reject 回环、无 LLM 依赖）。
 
 ```text
 <prog> [--home DIR] [--engine minigraph|langgraph] <command> [...]

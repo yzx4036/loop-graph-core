@@ -1,7 +1,7 @@
 # 04 架构：分层、模块、依赖、并发与测试
 
 > 目标：说明框架如何分层、模块职责、依赖方向（无环）、并发与错误语义、测试策略。
-> 版本 0.1.0 · 源码合计 4596 行（`find src/loop_graph_core -name '*.py' | xargs wc -l`）。
+> 版本 0.2.0 · 源码合计 4844 行（`find src/loop_graph_core -name '*.py' | xargs wc -l`）。
 
 ## 1. 分层
 
@@ -38,7 +38,7 @@
 | 模块 | 行数 | 职责 | 来源 |
 |---|---:|---|---|
 | `clock.py` | 51 | `Clock` 协议、`SystemClock`、`FixedClock`、`seeded_rng` | GDW 原样 |
-| `store.py` | 987 | 线程目录、原子写、体积守卫、线程锁（进程内互斥 + OS 锁）、路径守卫、工件事务、失败/快照/history/compare/rollback、仓库级锁目录 | GDW 提取 + BFL 锁加固 |
+| `store.py` | 989 | 线程目录、原子写、体积守卫、线程锁（进程内互斥 + OS 锁）、路径守卫、工件事务、失败/快照/history/compare/rollback、仓库级锁目录 | GDW 提取 + BFL 锁加固 |
 | `graph/spec.py` | 82 | `GraphSpec`、`END`、构造期校验、预算公式 | GDW 子集 |
 | `graph/state.py` | 122 | `merge_state`（reducer）、`validate_state`（未知键/上限/枚举）、`extract_reducers`、`schema_keys` | GDW 机制化 + BFL reducer |
 | `graph/minigraph_engine.py` | 108 | 顺序执行、条件边/环、phase/events、异常现场 | GDW + 参数化 |
@@ -49,8 +49,9 @@
 | `interaction.py` | 52 | `Interaction` 协议、控制台/非交互适配器 | GDW |
 | `runtime.py` | 28 | `Runtime(home, clock, interaction, app_dir)` | 新增 |
 | `cli.py` | 58 | `Parser`（退出码 1）、`emit_json(out=)`、`runtime_error`、`thread_id_arg` | GDW + BFL |
-| `llm.py` | 668 | 结构化协议、`MockLLM`、校验重问、真实 transport（OpenAI 兼容 / Anthropic）、错误分类与重试、`.env`、前缀参数化 | GDW + BFL |
-| `session.py` | 448 | run/resume/recover、失败分类与 `failure.json`、快照、私有键落盘、inspect、result 投影 | GDW 机制化 + BFL 冲突拒绝 |
+| `llm.py` | 900 | 结构化协议、`MockLLM`、校验重问、真实 transport（OpenAI 兼容 / Anthropic）、错误分类与重试、`.env`、前缀参数化 | GDW + BFL |
+| `session.py` | 439 | run/resume/recover、失败分类与 `failure.json`、快照、私有键落盘、inspect、result 投影 | GDW 机制化 + BFL 冲突拒绝 |
+| `redact.py` | 24 | 诊断文本的密钥脱敏（llm 与 session 共用） | 新增 |
 | `artifacts.py` | 117 | 产物扫描/清单/导出/路径解析 | GDW finalize/common |
 | `testing.py` | 128 | 确定性 AST 守卫、`FakeInteraction` | GDW tests |
 | `toolkit/process.py` | 47 | `run_cmd` | BFL |
@@ -111,7 +112,7 @@ GraphSpec ──compile_graph──► minigraph：run_graph（语义基准）
 |---|---|---:|
 | `tests/test_engine_parity.py` | 双引擎 trace / 终态 / 异常 / 副作用 / reducer / 上限 | 15 |
 | `tests/test_session.py` | run/resume/recover/失败快照/冲突/自动审批/私有键/app_dir | 15 |
-| `tests/test_llm_transport.py` | 重试分类、`Retry-After`、两类 provider、结构化适配、前缀 | 12 |
+| `tests/test_llm_transport.py` | 重试分类、`Retry-After`、两类 provider、流式与断流边界、读取上限、脱敏 | 28 |
 | `tests/test_toolkit_patch.py` | 解析、`-p1` 语义、落地/回滚、安全拒绝 | 15 |
 | `tests/test_artifacts.py` | 清单排除项、导出、逃逸 | 4 |
 | `tests/test_store_robustness.py` | 体积上限、快照元数据、空闲清理、仓库锁 | 6 |
@@ -119,7 +120,7 @@ GraphSpec ──compile_graph──► minigraph：run_graph（语义基准）
 | `tests/test_demo_e2e.py` | demo 六条 CLI 路径（含双引擎与 recover） | 6 |
 | `tests/test_extracted_smoke.py` | store 原子写/锁、条件边/自环、上限、app_dir/前缀 | 6 |
 
-合计 96 项（`pytest -q` → `96 passed`）。离线（未装 langgraph）时 parity 只跑 minigraph，
+合计 115 项（`pytest -q` → `115 passed`）。离线（未装 langgraph）时 parity 只跑 minigraph，
 其余测试不受影响。
 
 ## 8. 文档地图
@@ -144,5 +145,5 @@ GraphSpec ──compile_graph──► minigraph：run_graph（语义基准）
 |---|---|
 | 下游迁移 | GDW（测试回归网）与 BFL 迁移到本框架，各自既有测试全绿 |
 | LangGraph 原生能力 | checkpointer / interrupt / 并行分支的适配需重新设计 parity 契约 |
-| LLM 流式输出 | 当前 transport 是一次性响应 |
+| LLM 流式输出 | 已提供 `stream()`（SSE，首块前可重试）；结构化协议仍是一次性调用 |
 | 多语言 / 多平台 CI | 建议矩阵：Linux/macOS/Windows × Python 3.10/3.12/3.14 |

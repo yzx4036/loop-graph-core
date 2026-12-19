@@ -43,6 +43,14 @@ demo 是一个 `entry → work → gate` 的小图：`run` 停在人审门禁，
 .venv/bin/python -m minimal_demo --home /tmp/lgc inspect demo-1 --history
 ```
 
+第三个下游（内容评审循环，自定义 app_dir，无 LLM 依赖）：
+
+```bash
+.venv/bin/python -m review_loop --home /tmp/rl run --thread-id r1 --topic 架构评审
+.venv/bin/python -m review_loop --home /tmp/rl resume r1 --approve
+.venv/bin/python -m review_loop --home /tmp/rl inspect r1 --history
+```
+
 线程目录：`<home>/.loop-graph-core/threads/<thread_id>/`
 （`state.json`、`gate.json`、`entry.json`、`failure.json`、业务产物、`iterations/`、`.tmp/`）。
 
@@ -152,6 +160,10 @@ llm = MockLLM({"review": {"default": {"verdict": "pass"}}})
 llm = build_llm(load_config(os.environ))
 
 result = complete_structured(llm, "review", {"draft": "..."}, validate=my_validator)
+
+# 流式（transport 层）：SSE 逐块产出；非 SSE 响应整体产出一次
+for chunk in llm.stream(system, user):
+    ...
 ```
 
 ## 4. 环境变量

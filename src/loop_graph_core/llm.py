@@ -32,10 +32,12 @@ import re
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
+
+from .redact import redact_secrets
 
 T = TypeVar("T")
 
@@ -56,6 +58,9 @@ _PERMANENT_STATUSES = frozenset({400, 401, 403, 404, 422})
 
 #: 间接层：测试可替换 sleep，避免真的等待。
 _sleep = time.sleep
+
+#: 单次响应的读取上限（SSE 与整体读取都算）：恶意/失控服务端不得吃光内存。
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
 #: Anthropic 官方端点。
 ANTHROPIC_BASE_URL = "https://api.anthropic.com"
@@ -320,18 +325,29 @@ def _annotate(exc: LLMError, provider: str, attempt: int) -> None:
         exc.attempts = attempt
 
 
-def post_json_with_retry(
+def _read_limited(response: Any, limit: int | None = None) -> bytes:
+    """读取响应体，超过上限即 `LLMResponseError`（绝不无限读）。"""
+    cap = MAX_RESPONSE_BYTES if limit is None else limit
+    data = response.read(cap + 1)
+    if len(data) > cap:
+        raise LLMResponseError(f"response exceeds the {cap}-byte limit")
+    return data
+
+
+def _open_with_retry(
     request: urllib.request.Request,
     timeout: float,
     *,
     provider: str,
-    decoder: Callable[[bytes], str],
     max_retries: int | None = None,
-) -> str:
-    """发送请求并解码响应；瞬时错误按指数退避重试。
+    consume: Callable[[Any], Any] | None = None,
+) -> tuple[Any, int]:
+    """打开请求并可选地读取；瞬时错误按指数退避重试。返回 `(结果, attempts)`。
 
-    只重试 `LLMTransientError`（超时 / 连接重置 / 429 / 5xx，次数取参数或
-    `*_MAX_RETRIES`，缺省 2）；永久错误（400/401/403/404/422）与畸形响应立即失败。
+    `consume` 在重试循环内执行：连接在读完响应体之前断掉时按瞬时错误重试
+    （与重试前「urlopen + read 在同一个 try 里」的既有行为一致）。
+    只重试可重试失败（超时 / 连接重置 / 429 / 5xx，次数取参数或 `*_MAX_RETRIES`，
+    缺省 2）；永久错误（400/401/403/404/422）立即失败。
     """
     retries = llm_max_retries() if max_retries is None else max(0, int(max_retries))
     timeout = finite_timeout(timeout)
@@ -339,18 +355,23 @@ def post_json_with_retry(
     while True:
         attempt += 1
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                raw = response.read()
+            response = urllib.request.urlopen(request, timeout=timeout)
+            if consume is None:
+                return response, attempt
+            with response:
+                return consume(response), attempt
         except urllib.error.HTTPError as exc:
             status = exc.code
             try:
-                body = exc.read()  # HTTPError 是文件对象：先读再关
+                body = exc.read(4096)  # HTTPError 是文件对象：先读再关；只留诊断所需
             except Exception:  # noqa: BLE001 - body 仅作诊断
                 body = b""
             retry_after = (exc.headers or {}).get("Retry-After")
             exc.close()
             error_cls = classify_status(status)
-            detail = body[:300].decode("utf-8", "replace") or str(exc.reason)
+            detail = redact_secrets(
+                body[:300].decode("utf-8", "replace") or str(exc.reason), limit=300
+            )
             message = f"{provider}: HTTP {status}: {detail}"
             if error_cls is LLMPermanentError or attempt > retries:
                 raise error_cls(message, provider=provider, status=status, attempts=attempt) from None
@@ -372,12 +393,186 @@ def post_json_with_retry(
         except LLMError as exc:
             _annotate(exc, provider, attempt)
             raise
-        else:
-            try:
-                return decoder(raw)
-            except LLMResponseError as exc:
-                _annotate(exc, provider, attempt)
-                raise
+
+
+def post_json_with_retry(
+    request: urllib.request.Request,
+    timeout: float,
+    *,
+    provider: str,
+    decoder: Callable[[bytes], str],
+    max_retries: int | None = None,
+) -> str:
+    """发送请求并解码响应；瞬时错误按指数退避重试。
+
+    只重试 `LLMTransientError`（超时 / 连接重置 / 429 / 5xx）；永久错误与畸形响应
+    立即失败（解码失败不重试：同一响应重放也不会变对）。
+    """
+    raw, attempts = _open_with_retry(
+        request,
+        timeout,
+        provider=provider,
+        max_retries=max_retries,
+        consume=_read_limited,
+    )
+    try:
+        return decoder(raw)
+    except LLMResponseError as exc:
+        _annotate(exc, provider, attempts)
+        raise
+
+
+class StreamingChatLLM(Protocol):
+    """可选的流式 transport：逐块产出文本（非流式 provider 只产出一块）。"""
+
+    def stream(self, system: str, user: str, *, json_mode: bool = False) -> Iterator[str]: ...
+
+
+def iter_sse(response: Any) -> Iterator[tuple[str | None, str]]:
+    """把 SSE 响应解析成 `(event, data)`，按规范在事件边界分发。
+
+    - 空行 = 一个事件结束：同一事件的多行 `data:` 用 `\n` 拼接（SSE 规范）；
+    - 注释行（`:` 开头，常用于心跳）忽略；
+    - `event:` 字段只在同事件的 data 行之前生效；没有 data 的事件不产出。
+    """
+    event: str | None = None
+    data: list[str] = []
+    for raw in response:
+        line = raw.decode("utf-8", "replace").rstrip("\r\n")
+        if not line:
+            if data:
+                yield event, "\n".join(data)
+            event, data = None, []
+            continue
+        if line.startswith(":"):
+            continue
+        field, _, value = line.partition(":")
+        value = value.lstrip(" ")
+        if field == "event":
+            event = value
+        elif field == "data":
+            data.append(value)
+    if data:
+        yield event, "\n".join(data)
+
+
+class _CountingLines:
+    """逐行透传并累计字节数：超过上限即 `LLMResponseError`。"""
+
+    def __init__(self, lines: Any, limit: int | None = None) -> None:
+        self._lines = lines
+        self._limit = MAX_RESPONSE_BYTES if limit is None else limit
+        self._total = 0
+
+    def __iter__(self) -> Iterator[bytes]:
+        for line in self._lines:
+            self._total += len(line)
+            if self._total > self._limit:
+                raise LLMResponseError(f"stream exceeds the {self._limit}-byte limit")
+            yield line
+
+
+def _iter_stream(
+    response: Any,
+    *,
+    decode_chunk: Callable[[str | None, str], str | None],
+    decode_whole: Callable[[bytes], str],
+) -> Iterator[str]:
+    """按 Content-Type 分流：SSE 逐块解码；普通响应整体解码后产出一次。"""
+    content_type = str(response.headers.get("Content-Type") or "")
+    if "text/event-stream" not in content_type.lower():
+        text = decode_whole(_read_limited(response))
+        if text:
+            yield text
+        return
+    for event, data in iter_sse(_CountingLines(response)):
+        if data == "[DONE]":
+            return
+        if not data:
+            continue
+        chunk = decode_chunk(event, data)
+        if chunk:
+            yield chunk
+
+
+def _stream_with_retry(
+    request: urllib.request.Request,
+    timeout: float,
+    *,
+    provider: str,
+    decode_chunk: Callable[[str | None, str], str | None],
+    decode_whole: Callable[[bytes], str],
+    max_retries: int | None = None,
+) -> Iterator[str]:
+    """流式请求：只在**首个输出块之前**重试；一旦产出过内容，断流不再重试。
+
+    重试会重放整个请求：首块之后重试可能造成重复输出，因此禁止。
+    开流与首块前的断流共用同一重试预算（`*_MAX_RETRIES`，缺省 2）。
+    """
+    retries = llm_max_retries() if max_retries is None else max(0, int(max_retries))
+    attempt = 0
+    while True:
+        attempt += 1
+        yielded = False
+        try:
+            response, _ = _open_with_retry(request, timeout, provider=provider, max_retries=0)
+            with response:
+                for chunk in _iter_stream(
+                    response, decode_chunk=decode_chunk, decode_whole=decode_whole
+                ):
+                    yielded = True
+                    yield chunk
+            return
+        except (
+            LLMTransientError,
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            http.client.HTTPException,
+        ) as exc:
+            if yielded or attempt > retries:
+                raise LLMTransientError(
+                    f"{provider}: stream failed after {attempt} attempt(s): {exc}",
+                    provider=provider,
+                    attempts=attempt,
+                ) from exc
+            _sleep(backoff_delay(attempt))
+        except LLMResponseError as exc:
+            _annotate(exc, provider, attempt)
+            raise
+
+
+def _decode_openai_stream(data: str) -> str | None:
+    """OpenAI 兼容流式块：`choices[0].delta.content`。"""
+    try:
+        payload = json.loads(data)
+    except json.JSONDecodeError as exc:
+        raise LLMResponseError(f"openai-compatible: stream chunk is not JSON: {exc}") from exc
+    try:
+        delta = payload["choices"][0].get("delta") or {}
+    except (KeyError, IndexError, TypeError) as exc:
+        raise LLMResponseError(
+            "openai-compatible: stream chunk is missing choices[0].delta"
+        ) from exc
+    content = delta.get("content")
+    return content if isinstance(content, str) else None
+
+
+def _decode_anthropic_stream(event: str | None, data: str) -> str | None:
+    """Anthropic 流式事件：`content_block_delta.delta.text`。"""
+    try:
+        payload = json.loads(data)
+    except json.JSONDecodeError as exc:
+        raise LLMResponseError(f"anthropic: stream chunk is not JSON: {exc}") from exc
+    kind = payload.get("type") or event
+    if kind == "content_block_delta":
+        delta = payload.get("delta") or {}
+        text = delta.get("text")
+        return text if isinstance(text, str) else None
+    if kind == "error":
+        message = (payload.get("error") or {}).get("message", "stream error")
+        raise LLMResponseError(f"anthropic: {message}")
+    return None
 
 
 def _decode_openai(raw: bytes) -> str:
@@ -440,7 +635,9 @@ class OpenAICompatLLM:
         # None = 由 post_json_with_retry 按环境变量解析（缺省前缀 LOOP_LLM）。
         self.max_retries = max_retries
 
-    def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
+    def _request(
+        self, system: str, user: str, *, json_mode: bool, stream: bool
+    ) -> urllib.request.Request:
         body: dict[str, Any] = {
             "model": self.model,
             "messages": [
@@ -451,7 +648,9 @@ class OpenAICompatLLM:
         }
         if json_mode:
             body["response_format"] = {"type": "json_object"}
-        request = urllib.request.Request(
+        if stream:
+            body["stream"] = True
+        return urllib.request.Request(
             f"{self.base_url}/chat/completions",
             data=json.dumps(body).encode("utf-8"),
             headers={
@@ -460,11 +659,24 @@ class OpenAICompatLLM:
             },
             method="POST",
         )
+
+    def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
         return post_json_with_retry(
-            request,
+            self._request(system, user, json_mode=json_mode, stream=False),
             self.timeout,
             provider=self.name,
             decoder=_decode_openai,
+            max_retries=self.max_retries,
+        )
+
+    def stream(self, system: str, user: str, *, json_mode: bool = False) -> Iterator[str]:
+        """流式版本：SSE 逐块产出；非 SSE 响应整体产出一次。"""
+        yield from _stream_with_retry(
+            self._request(system, user, json_mode=json_mode, stream=True),
+            self.timeout,
+            provider=self.name,
+            decode_chunk=lambda _event, data: _decode_openai_stream(data),
+            decode_whole=_decode_openai,
             max_retries=self.max_retries,
         )
 
@@ -488,15 +700,16 @@ class AnthropicLLM:
         self.base_url = base_url.rstrip("/")
         self.max_retries = max_retries
 
-    def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
-        del json_mode  # Messages API 没有 response_format；JSON 由提示词约束
-        body = {
+    def _request(self, system: str, user: str, *, stream: bool) -> urllib.request.Request:
+        body: dict[str, Any] = {
             "model": self.model,
             "max_tokens": 4096,
             "system": system,
             "messages": [{"role": "user", "content": user}],
         }
-        request = urllib.request.Request(
+        if stream:
+            body["stream"] = True
+        return urllib.request.Request(
             f"{self.base_url}/v1/messages",
             data=json.dumps(body).encode("utf-8"),
             headers={
@@ -506,11 +719,26 @@ class AnthropicLLM:
             },
             method="POST",
         )
+
+    def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
+        del json_mode  # Messages API 没有 response_format；JSON 由提示词约束
         return post_json_with_retry(
-            request,
+            self._request(system, user, stream=False),
             self.timeout,
             provider=self.name,
             decoder=_decode_anthropic,
+            max_retries=self.max_retries,
+        )
+
+    def stream(self, system: str, user: str, *, json_mode: bool = False) -> Iterator[str]:
+        """流式版本：SSE 事件逐块产出；非 SSE 响应整体产出一次。"""
+        del json_mode
+        yield from _stream_with_retry(
+            self._request(system, user, stream=True),
+            self.timeout,
+            provider=self.name,
+            decode_chunk=_decode_anthropic_stream,
+            decode_whole=_decode_anthropic,
             max_retries=self.max_retries,
         )
 
@@ -534,6 +762,10 @@ class MockChatLLM:
         if isinstance(payload, str):
             return payload
         return json.dumps(payload, ensure_ascii=False)
+
+    def stream(self, system: str, user: str, *, json_mode: bool = False) -> Iterator[str]:
+        """非流式 provider 的流式形态：整体作为一块产出。"""
+        yield self.complete(system, user, json_mode=json_mode)
 
 
 def tag_of(system: str) -> str:

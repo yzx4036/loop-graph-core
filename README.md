@@ -14,7 +14,7 @@ LangGraph 优先、零依赖可降级的 **Python 迭代图框架**：
   （trace、终态、异常类型、失败现场、reducer、逐步校验）。
 - **线程即状态**：原子写、体积守卫、跨进程锁、迭代快照 / diff / compare / rollback。
 - **会话编排**：run / resume（approve / reject / recover）、失败快照、自动审批、结果投影。
-- **LLM 接入**：结构化协议 + mock + 真实 transport（OpenAI 兼容 / Anthropic），错误分类与重试。
+- **LLM 接入**：结构化协议 + mock + 真实 transport（OpenAI 兼容 / Anthropic），错误分类与重试、流式输出。
 - **补丁工具链**：unified diff 解析、`-p1` 路径守卫、隔离沙箱、备份清单与安全回滚。
 - **测试基座**：确定性 AST 守卫、交互 fake。
 
@@ -42,7 +42,7 @@ pip install -e ".[dev,langgraph]"  # 可选：真正的 LangGraph 执行器
 ## 开发自检
 
 ```bash
-.venv/bin/pytest -q      # 96 passed
+.venv/bin/pytest -q      # 115 passed
 .venv/bin/ruff check .   # All checks passed
 ```
 
@@ -63,7 +63,7 @@ pip install -e ".[dev,langgraph]"  # 可选：真正的 LangGraph 执行器
 
 ## 状态
 
-`0.1.0`：LangGraph-first 框架 + 脚手架级能力（96 项测试全绿）。
+`0.2.0`：LangGraph-first 框架 + 脚手架级能力（115 项测试全绿，API 冻结）。
 API 在 0.2 前可调整；下游迁移与 CI 矩阵见 [05-milestones](docs/design/05-milestones.md)。
 
 ## 许可

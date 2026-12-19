@@ -1,7 +1,7 @@
 # design-freeze：定案、遗留项与门禁读数
 
 > 目标：冻结 0.1.0 的架构决策，记录未收口项与验证读数；后续变更必须先改本文件。
-> 日期：2026-12-18 · 版本：0.1.0
+> 日期：2026-12-19 · 版本：0.2.0
 
 ## 1. 定案
 
@@ -65,17 +65,20 @@
 
 **弃用策略**：0.x 内不静默删除；先在本文件与 CHANGELOG 记录，再保留至少一个 minor 版本。语义变更必须有 parity 测试。
 
-## 4. 门禁读数（0.1.0）
+## 4. 门禁读数（0.2.0）
 
 | # | 命令 | 读数 |
 |---|---|---|
-| 1 | `.venv/bin/pytest -q` | `96 passed` |
+| 1 | `.venv/bin/pytest -q` | `115 passed` |
 | 2 | `.venv/bin/ruff check .` | `All checks passed!` |
 | 3 | `.venv/bin/python -m minimal_demo --home /tmp/lgc engine` | `{"engine": "langgraph"}`（本机已装 langgraph 1.3.4） |
 | 4 | `run --engine minigraph --thread-id demo-minigraph --seed 42` | `awaiting_approval`；`work#1=0.639427` |
 | 5 | `run --engine langgraph --thread-id demo-langgraph --seed 42` | 同 #4（终态、events 一致） |
 | 6 | `run --fail` → `resume --recover` | exit 1（`failure.json` recoverable）→ `awaiting_approval` |
 | 7 | `resume --reject` → `resume --approve` | `gate_rejections=1` → `done`；history 3 轮 |
+| 8 | `python -m review_loop --home /tmp/rl run --thread-id r1` | `awaiting_approval`；`attempts=2`；自定义 app_dir `.review-loop` |
+| 9 | `python -m review_loop resume r1 --approve` | `status=done` |
+| 10 | Codex 对抗审查（T10/T11 diff） | 首轮 `adjust`（5 must_fix）→ 定向复核再 3 must_fix → 全部闭合 |
 
 环境：macOS（darwin），Python 3.14.6，pytest 9.2.0，ruff 0.17.8，langgraph 1.3.4。
 

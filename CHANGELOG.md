@@ -3,6 +3,27 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.2.0 - 2026-12-19
+
+API 冻结版本（分层与弃用策略见 `design-freeze` §3-C）。
+
+### Added
+
+- **LLM 流式 transport**：`OpenAICompatLLM.stream()` / `AnthropicLLM.stream()` /
+  `MockChatLLM.stream()`。SSE 按事件边界解析（多行 `data:`、注释心跳、CRLF、`[DONE]`）；
+  **首个输出块之前可重试，首个块之后绝不重放请求**；非 SSE 响应整体产出一次。
+- **读取上限与脱敏**：单次响应 16 MB 上限；上游错误文本经 `redact_secrets` 脱敏；
+  新增 `loop_graph_core.redact` 共享模块。
+- **第三下游示例** `examples/review_loop`：自定义 `app_dir`、reject 回环、无 LLM 依赖，
+  证明框架可作为启动脚手架。
+- `GraphSpec` 支持 `reducers`（含 TypedDict `Annotated` 提取）与 `allowed_keys` 未知键校验。
+
+### Changed
+
+- 流式与断流边界、读取上限、空事件等由 28 项 LLM 测试覆盖；全套 115 项。
+- bugfix-loop 图装配迁移到 `GraphSpec` + `compile_graph`（`feature/graph-mode-field` 分支，
+  入口控制字段 `phase` 改名 `mode`）。
+
 ## 0.1.1 - 2026-12-19
 
 ### Fixed
