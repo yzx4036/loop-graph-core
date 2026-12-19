@@ -11,6 +11,9 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # 配置好 PyPI trusted publisher 后可手动触发（无需新 tag）：
+  #   gh workflow run release.yml --ref main
+  workflow_dispatch:
 
 permissions:
   contents: read
