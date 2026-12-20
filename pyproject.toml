@@ -16,7 +16,7 @@ dependencies = []
 # 真正的 LangGraph 执行器（未安装时自动降级 minigraph）。
 # langgraph>=1.3 要求 Python>=3.11：3.10 上 extra 为空，自动走 minigraph。
 langgraph = ["langgraph>=1.3,<2; python_version >= '3.11'"]
-dev = ["pytest", "jsonschema", "ruff"]
+dev = ["pytest", "pytest-cov", "jsonschema", "ruff"]
 
 [tool.setuptools]
 # src layout；examples/* 作为独立包安装，供 `python -m minimal_demo` / `python -m review_loop` 运行。
@@ -27,6 +27,14 @@ where = ["src", "examples"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["loop_graph_core"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
 
 [tool.ruff]
 target-version = "py310"

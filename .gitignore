@@ -7,6 +7,9 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+.coverage
+coverage.xml
+htmlcov/
 
 # 线程目录（demo / 下游运行产物）
 .loop-graph-core/
