@@ -132,6 +132,21 @@ def test_parse_skips_header_and_blank_lines(tmp_path):
     assert [item.integration for item in list_integrations(_env(script))] == ["OpenCode Go"]
 
 
+def test_backend_appends_auth_list_subcommand(tmp_path):
+    """内置后端必须在 OPENCODE_BIN 之后追加 `auth list`：裸 `opencode` 会进 TUI。"""
+    argv_file = tmp_path / "argv.txt"
+    script = tmp_path / "fake-opencode.py"
+    script.write_text(
+        "import sys\n"
+        f"open({str(argv_file)!r}, 'w', encoding='utf-8').write(' '.join(sys.argv[1:]))\n"
+        "sys.stdout.write('Foo               Foo                         stored\\n')\n",
+        encoding="utf-8",
+    )
+    items = list_integrations(_env(script))
+    assert argv_file.read_text(encoding="utf-8") == "auth list"
+    assert [item.integration for item in items] == ["Foo"]
+
+
 def test_duplicate_provider_prefers_stored(tmp_path):
     script = _make_cli(
         tmp_path,
@@ -301,6 +316,61 @@ def _run_with_watchdog(action, *, limit: float = 15.0):
     return outcome["result"]
 
 
+def _make_spawning_cli(
+    tmp_path: Path, *, stdout: str, exit_code: int | None = 0, hold_s: float = 10.0
+) -> tuple[Path, Path]:
+    """fake CLI：先写输出，再派生一个继承 stdout、存活 hold_s 秒的孙进程，然后退出。
+
+    返回 (CLI 脚本, 孙进程 pid 文件)。`exit_code=None` 表示不显式退出（正常跑完）。
+    """
+    pid_file = tmp_path / "holder.pid"
+    holder = tmp_path / "holder.py"
+    holder.write_text(
+        "import os, time\n"
+        f"open({str(pid_file)!r}, 'w', encoding='utf-8').write(str(os.getpid()))\n"
+        f"time.sleep({hold_s!r})\n",
+        encoding="utf-8",
+    )
+    lines = [
+        "import subprocess, sys",
+        f"sys.stdout.write({stdout!r})",
+        "sys.stdout.flush()",
+        f"subprocess.Popen([sys.executable, {str(holder)!r}])",
+    ]
+    if exit_code is not None:
+        lines.append(f"sys.exit({exit_code!r})")
+    script = tmp_path / "fake-opencode.py"
+    script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return script, pid_file
+
+
+def _kill_pid(pid: int) -> None:
+    """测试收尾：杀掉孙进程（库在成功路径上不会动它）。"""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False)
+    else:
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass
+
+
+@pytest.mark.parametrize("exit_code", [0, None], ids=["immediate-exit", "normal-exit"])
+def test_surviving_grandchild_does_not_block_list(tmp_path, exit_code):
+    """孙进程继承 stdout 并存活时，已写完输出的 CLI 退出后必须立刻返回并解析表格。
+
+    旧实现走管道：孙进程持有写端，communicate 等不到 EOF，只能挂到超时
+    （这里超时 10s，看门狗 5s 会把它抓出来）。
+    """
+    script, pid_file = _make_spawning_cli(
+        tmp_path, stdout=_table("OpenCode Go       OpenCode Go                 stored"), exit_code=exit_code
+    )
+    env = _env(script, LOOP_PROVIDER_LOGIN_TIMEOUT="10")
+    items = _run_with_watchdog(lambda: list_integrations(env), limit=5.0)
+    assert [(item.integration, item.source) for item in items] == [("OpenCode Go", "stored")]
+    _kill_pid(_wait_for_pid(pid_file))
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows 进程树清理")
 @pytest.mark.parametrize("scenario", ["taskkill-timeout", "taskkill-nonzero", "child-already-exited"])
 @pytest.mark.parametrize("api", ["status", "list"])
@@ -348,8 +418,12 @@ def test_timeout_cleanup_is_bounded(tmp_path, monkeypatch, scenario, api):
     if api == "status":
         result = _run_with_watchdog(lambda: provider_login_status("x", env))
         assert result.logged_in is False
-        assert result.error is not None
-        assert "超时" in result.error
+        if scenario == "child-already-exited":
+            # 文件捕获：直接子进程已正常退出，不再等管道 EOF，所以不需要超时。
+            assert result.error is None
+        else:
+            assert result.error is not None
+            assert "超时" in result.error
     else:
         assert _run_with_watchdog(lambda: list_integrations(env)) == []
 

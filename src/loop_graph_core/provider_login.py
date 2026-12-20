@@ -20,8 +20,11 @@ stdout 原文永不进入错误信息。
 
 CLI 调用：`OPENCODE_BIN`（默认 `opencode`）可含参数，按调用方 `env` 的
 `PATH` / `PATHEXT` 解析；Windows 上 `.cmd/.bat` 经 `COMSPEC`、`.ps1` 经
-PowerShell；超时（`LOOP_PROVIDER_LOGIN_TIMEOUT`，默认 10 秒）会终止整棵
-进程树，并在有界宽限期内回收管道，不遗留运行中的 CLI，也不会无限阻塞。
+PowerShell。输出捕获到临时文件而不是管道：孙进程会继承管道写端，直接子
+进程退出后读取仍等不到 EOF（Windows 上会永久挂住）；文件没有这个概念，
+直接子进程退出即可读回。超时（`LOOP_PROVIDER_LOGIN_TIMEOUT`，默认 10 秒）
+会终止整棵进程树，并在有界宽限期内回收，不遗留运行中的 CLI，也不会无限
+阻塞。
 """
 
 from __future__ import annotations
@@ -33,11 +36,12 @@ import shlex
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import IO, Protocol
 
 from .redact import redact_secrets
 
@@ -159,7 +163,8 @@ class OpenCodeAuthBackend:
     name = "opencode"
 
     def list_integrations(self, env: Mapping[str, str]) -> list[Integration]:
-        command = _opencode_command(env)
+        # 子命令必须显式追加：裸 `opencode` 会启动交互式 TUI，永远等不到退出。
+        command = [*_opencode_command(env), "auth", "list"]
         output = _run_auth_list(command, env)
         return _parse_auth_list(output, backend=self.name)
 
@@ -445,38 +450,55 @@ def _terminate_tree(process: subprocess.Popen[str]) -> None:
     _reap_bounded(process)
 
 
+def _read_capture(stream: IO[str]) -> str:
+    """读回捕获文件：从头开始，读当前已落盘的内容。"""
+    stream.seek(0)
+    return stream.read()
+
+
 def _run_auth_list(command: Sequence[str], env: Mapping[str, str]) -> str:
-    """跑一次 auth list；失败抛 `LoginBackendError`（受控说明），成功返回 stdout。"""
+    """跑一次 auth list；失败抛 `LoginBackendError`（受控说明），成功返回 stdout。
+
+    stdout/stderr 捕获到临时文件而不是管道：孙进程会继承管道写端，直接子进程
+    退出后读取等不到 EOF（Windows 上会永久挂住）；文件没有这个概念，直接子进程
+    退出即可读回。超时仍走 `_terminate_tree`（有界进程树清理）。
+    """
     timeout = _timeout_seconds(env)
     options: dict[str, object] = {}
     if os.name != "nt":
         # 独立会话：超时可整组 kill，连孙进程一起清理。
         options["start_new_session"] = True
-    process = subprocess.Popen(
-        command,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env,
-        **options,
-    )
-    try:
-        stdout, stderr = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _terminate_tree(process)
-        raise LoginBackendError(
-            f"`opencode auth list` 超时（{timeout:g}s）：CLI 无响应，可调大 {TIMEOUT_ENV}。"
-        ) from None
+    with (
+        tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as out_file,
+        tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err_file,
+    ):
+        process = subprocess.Popen(
+            command,
+            stdout=out_file,
+            stderr=err_file,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            **options,
+        )
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _terminate_tree(process)
+            raise LoginBackendError(
+                f"`opencode auth list` 超时（{timeout:g}s）：CLI 无响应，可调大 {TIMEOUT_ENV}。"
+            ) from None
+        stdout = _read_capture(out_file)
+        stderr = _read_capture(err_file)
     if process.returncode != 0:
-        excerpt = _stderr_excerpt(stderr or "")
+        excerpt = _stderr_excerpt(stderr)
         detail = f"：{excerpt}" if excerpt else ""
         raise LoginBackendError(
             f"`opencode auth list` 失败（退出码 {process.returncode}）{detail}；"
             "请运行 `opencode auth login` 或检查安装。"
         )
-    return stdout or ""
+    return stdout
 
 
 def _parse_auth_list(output: str, *, backend: str) -> list[Integration]:
