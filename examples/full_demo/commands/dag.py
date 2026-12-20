@@ -19,15 +19,19 @@ from typing import Any
 
 from loop_graph_core.cli import emit_json
 from loop_graph_core.graph import build_graph as build_dag_graph
+from loop_graph_core.graph import compile_graph
 from loop_graph_core.graph.dag import (
     DagError,
     DagNode,
     DagSpec,
     NodeRegistry,
     PredicateRegistry,
+    dag_from_state,
+    dag_to_state,
 )
 from loop_graph_core.graph.spec import NodeFn
 from loop_graph_core.session import inspect_thread, project, run_thread
+from loop_graph_core.store import load_state, thread_dir
 
 from ..common import APP_DIR, SubParsers, add_thread_arg, runtime
 
@@ -189,6 +193,140 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_metadata(_args: argparse.Namespace) -> int:
+    """演示自由 metadata 经 dict 与 DAG state 往返后仍可供 inspect 读取。"""
+    dag = load_dag(DAGS_DIR / PREDICATE_SPEC)
+    source_metadata = {
+        **dict(dag.metadata),
+        "extension": {"owner": "dag-metadata-demo", "labels": ["custom", "inspectable"]},
+    }
+    enriched = DagSpec.from_dict({**dag.to_dict(), "metadata": source_metadata})
+    serialized = enriched.to_dict()
+    restored = DagSpec.from_dict(serialized)
+    state = dag_to_state(restored)
+    from_state = dag_from_state(state)
+    emit_json(
+        {
+            "round_trip": from_state.to_dict() == serialized,
+            "metadata": from_state.metadata,
+            "state_dag_metadata": state["dag"]["metadata"],
+        }
+    )
+    return 0
+
+
+def _cmd_predicate(args: argparse.Namespace) -> int:
+    """新增判定与 needs_fix 产生路由差异：两条记录判 ok，但自定义判定转入 fix。"""
+    source = load_dag(DAGS_DIR / PREDICATE_SPEC).to_dict()
+    source["nodes"][0]["params"]["items"] = ["alpha", "beta"]
+    source["transitions"][0]["when"] = "has_multiple_items"
+    dag = DagSpec.from_dict(source)
+    predicates = demo_predicates()
+
+    def has_multiple_items(state: Mapping[str, Any]) -> bool:
+        return len(state.get("items", ())) >= 2
+
+    predicates.register("has_multiple_items", has_multiple_items)
+    graph = build_dag_graph(dag, demo_registry(), predicates=predicates)
+    final = compile_graph(graph, max_steps=MAX_STEPS, engine=args.engine).invoke({"items": [], "notes": []})
+    if final.get("verdict") != "ok" or final.get("events") != ["collect", "judge", "fix", "report"]:
+        raise RuntimeError(f"自定义 predicate 未优先路由到 fix：{final}")
+    emit_json(
+        {
+            "registered": list(predicates.names()),
+            "custom_predicate": "has_multiple_items",
+            "judge_verdict": final.get("verdict"),
+            "item_count": len(source["nodes"][0]["params"]["items"]),
+            "events": final.get("events", []),
+            "verdict": final.get("verdict"),
+            "report": final.get("report"),
+        }
+    )
+    return 0
+
+
+def _cmd_state(args: argparse.Namespace) -> int:
+    """从线程 state 读回 DAG 规格，再从初始输入重放并比较关键结果。"""
+    dag = load_dag(args.spec)
+    graph = build_dag_graph(dag, demo_registry(), predicates=demo_predicates())
+    initial: dict[str, Any] = {
+        "thread_id": args.thread_id,
+        **dag_to_state(dag),
+        "items": [],
+        "notes": [],
+    }
+    final = run_thread(
+        graph,
+        initial,
+        home=args.home,
+        thread_id=args.thread_id,
+        clock=runtime(args).clock,
+        max_steps=MAX_STEPS,
+        engine=args.engine,
+        reducers=DAG_REDUCERS,
+        app_dir=APP_DIR,
+    )
+    persisted = load_state(thread_dir(args.home, args.thread_id, APP_DIR))
+    restored = dag_from_state(persisted)
+    replay = compile_graph(
+        build_dag_graph(restored, demo_registry(), predicates=demo_predicates()),
+        max_steps=MAX_STEPS,
+        engine=args.engine,
+    ).invoke({"items": [], "notes": []})
+    first_events = final.get("events", [])
+    persisted_events = persisted.get("events", [])
+    replay_events = replay.get("events", [])
+    first_report = final.get("report")
+    persisted_report = persisted.get("report")
+    replay_report = replay.get("report")
+    if (
+        first_events != persisted_events
+        or persisted_events != replay_events
+        or first_report != persisted_report
+        or persisted_report != replay_report
+    ):
+        raise RuntimeError(
+            "DAG 首次执行 / 落盘 / 重放不一致："
+            f"events={first_events!r}/{persisted_events!r}/{replay_events!r} "
+            f"report={first_report!r}/{persisted_report!r}/{replay_report!r}"
+        )
+    emit_json(
+        {
+            "thread_id": args.thread_id,
+            "state_round_trip": restored.to_dict() == dag.to_dict(),
+            "events": replay_events,
+            "first_events": first_events,
+            "persisted_events": persisted_events,
+            "report": replay_report,
+            "first_report": first_report,
+            "persisted_report": persisted_report,
+        }
+    )
+    return 0
+
+
+def _cmd_invalid(args: argparse.Namespace) -> int:
+    """构造指定非法 DAG 并触发框架校验错误（CLI 统一退出码 1）。"""
+    base: dict[str, Any] = {
+        "entry": "start",
+        "nodes": [
+            {"id": "start", "type": "collect", "params": {}},
+            {"id": "end", "type": "report", "params": {}},
+        ],
+        "edges": [["start", "end"]],
+    }
+    if args.kind == "cycle":
+        base["edges"] = [["start", "end"], ["end", "start"]]
+    elif args.kind == "dangling":
+        base["edges"] = [["start", "missing"]]
+    else:
+        base["nodes"][0]["type"] = "unknown-task-node"
+    dag = DagSpec.from_dict(base)
+    build_dag_graph(dag, demo_registry(), predicates=demo_predicates())
+    emit_json({"valid": True, "kind": args.kind})
+    return 0
+
+
 def register(subparsers: SubParsers) -> None:
     group = subparsers.add_parser("dag", help="per-task DAG：校验 / 运行 / 查看 JSON 规格")
     sub = group.add_subparsers(dest="dag_command", required=True)
@@ -208,3 +346,19 @@ def register(subparsers: SubParsers) -> None:
     add_thread_arg(inspect_p)
     inspect_p.add_argument("--history", action="store_true")
     inspect_p.set_defaults(func=_cmd_inspect, needs_home=True)
+
+    metadata = sub.add_parser("metadata", help="验证自由元数据 dict / DAG state 往返")
+    metadata.set_defaults(func=_cmd_metadata)
+
+    predicate = sub.add_parser("predicate", help="演示扩展 PredicateRegistry 命名判定")
+    predicate.set_defaults(func=_cmd_predicate)
+
+    state = sub.add_parser("state", help="从线程 state 读回 DAG 并重放")
+    state.add_argument("--spec", type=Path, default=DAGS_DIR / "happy_path.json")
+    add_thread_arg(state, positional=False, required=True)
+    state.add_argument("--home", type=Path, default=argparse.SUPPRESS)
+    state.set_defaults(func=_cmd_state, needs_home=True)
+
+    invalid = sub.add_parser("invalid", help="构造非法 DAG 并展示错误退出")
+    invalid.add_argument("--kind", choices=("cycle", "dangling", "unknown-type"), default="cycle")
+    invalid.set_defaults(func=_cmd_invalid)

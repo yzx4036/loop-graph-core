@@ -87,7 +87,8 @@ def test_help_lists_subcommand_groups():
     assert "dap" in debug_help and "cdp" in debug_help and "迭代 14 未实现" in debug_help
     store_help = run_cli("store", "--help").stdout
     assert all(name in store_help for name in ("snapshot", "history", "diff", "rollback", "lock", "size"))
-    assert "迭代 13 未实现" in proc.stdout
+    agent_help = run_cli("agent", "--help").stdout
+    assert "run" in agent_help
     assert "迭代 14 未实现" in proc.stdout
     assert "迭代 15 未实现" in proc.stdout
     assert "未实现" in proc.stdout
@@ -521,6 +522,76 @@ def test_graph_parity_comparison_branch_is_independent_of_langgraph(monkeypatch,
     assert [(engine, seed) for engine, seed, _, _ in calls] == [("minigraph", 73)]
 
 
+# --- agent：工具循环 / 预算 / 截断归档 / 异常继续 -------------------------------
+
+
+def test_agent_run_calls_two_tools_and_reducer_appends_history(tmp_path):
+    """mock LLM 连续调用 echo / add 后收敛；第二次 invoke 通过 reducer 追加历史。"""
+    proc = run_demo(tmp_path / "home", "agent", "run")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["final_answer"] == "工具结果已汇总：42"
+    assert payload["prior_history_count"] == 2
+    assert payload["history_count"] == 4
+    assert payload["append_only"] is True
+    assert payload["history"][:2] == payload["prior_history"]
+    assert payload["history"][2:] == payload["appended_history"]
+    assert payload["prior_history"] != payload["appended_history"]
+    assert [item["tool"] for item in payload["prior_history"]] == ["echo", "add"]
+    assert [item["tool"] for item in payload["appended_history"]] == ["echo", "add"]
+    assert payload["prior_history"][0]["arguments"]["text"] == "mock hello round 1"
+    assert payload["appended_history"][0]["arguments"]["text"] == "mock hello round 2"
+    assert payload["appended_history"][1]["result"] == "42"
+
+
+def test_agent_budget_exceeded_is_explicit_error(tmp_path):
+    """预算超限退出码 1，诊断带 ToolLoopLimitError、最后一步与步数原因。"""
+    proc = run_demo(tmp_path / "home", "agent", "run", "--budget-exceeded")
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    diagnostic = json.loads(proc.stderr)
+    assert diagnostic["error_type"] == "ToolLoopLimitError"
+    assert diagnostic["last_step"] == 2
+    assert "步数上限" in diagnostic["error"]
+    assert len(diagnostic["records"]) == 2
+
+
+def test_agent_long_result_is_truncated_and_archived(tmp_path):
+    """长工具输出在 history 中截断，archive 文件保留完整原文。"""
+    home = tmp_path / "home"
+    proc = run_demo(home, "agent", "run", "--long-result")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    echo = payload["history"][0]
+    assert "[truncated" in echo["result"]
+    assert len(payload["archive_paths"]) == 1
+    archive = Path(payload["archive_paths"][0])
+    assert archive.is_file()
+    full_text = archive.read_text(encoding="utf-8")
+    expected_full = "LONG:" + "完整归档内容。" * 80
+    assert full_text == expected_full
+    assert echo["result"] == (
+        expected_full[:36]
+        + f"…[truncated {len(expected_full) - 48} chars]…"
+        + expected_full[-12:]
+    )
+
+
+def test_agent_tool_error_is_observation_and_loop_continues(tmp_path):
+    """工具异常记入 observation 后继续调用 add 并给出终答。"""
+    proc = run_demo(tmp_path / "home", "agent", "run", "--tool-error")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["history"][0]["tool"] == "echo"
+    assert payload["history"][0]["error"].startswith("ValueError")
+    assert payload["history"][0]["result"] == ""
+    assert payload["tool_error_observed"] is True
+    assert payload["history"][1]["tool"] == "add"
+    assert payload["history"][1]["result"] == "42"
+    assert payload["final_answer"] == "工具结果已汇总：42"
+    assert payload["history_count"] == 2
+
+
 # --- store：快照 / diff / rollback / 并发锁 / 体积守卫 --------------------------
 
 
@@ -844,6 +915,107 @@ def test_predicate_spec_via_cli(tmp_path: Path):
     }
 
 
+def test_dag_metadata_round_trips_through_dict_and_state():
+    """metadata 嵌套字段经 to_dict/from_dict 与 DAG state 往返且可读。"""
+    proc = run_cli("dag", "metadata")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["round_trip"] is True
+    expected = {"owner": "dag-metadata-demo", "labels": ["custom", "inspectable"]}
+    assert payload["metadata"]["extension"] == expected
+    assert payload["state_dag_metadata"]["extension"] == expected
+
+
+def test_dag_predicate_registry_extension_runs_custom_named_predicate():
+    """新增命名判定注册后可被 DAG when 转移解析并驱动执行。"""
+    proc = run_cli("dag", "predicate")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert "has_multiple_items" in payload["registered"]
+    assert payload["custom_predicate"] == "has_multiple_items"
+    assert payload["judge_verdict"] == "ok"
+    assert payload["item_count"] == 2
+    assert payload["events"] == ["collect", "judge", "fix", "report"]
+    assert payload["report"] == "1 项，fix×1"
+
+
+@pytest.mark.parametrize(
+    ("spec_name", "expected_events", "expected_report"),
+    [
+        ("happy_path.json", ["collect", "judge", "report"], "1 项，fix×0"),
+        ("fix_path.json", ["collect", "judge", "fix", "report"], "1 项，fix×1"),
+    ],
+)
+def test_dag_state_round_trip_and_replay(
+    tmp_path: Path, spec_name: str, expected_events: list[str], expected_report: str
+):
+    """happy / fix 路径的首次执行、落盘状态与反序列化重放三者读数一致。"""
+    home = tmp_path / "home"
+    thread_id = f"dag-state-replay-{spec_name.removesuffix('.json')}"
+    proc = run_demo(
+        home,
+        "dag",
+        "state",
+        "--spec",
+        str(DAGS_DIR / spec_name),
+        "--thread-id",
+        thread_id,
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["state_round_trip"] is True
+    assert payload["events"] == expected_events
+    assert payload["first_events"] == payload["persisted_events"] == expected_events
+    assert payload["first_report"] == payload["persisted_report"] == payload["report"] == expected_report
+    state = load_state(thread_dir(home, thread_id, app_dir=APP_DIR))
+    assert state["dag"]["entry"] == "collect"
+    assert state["events"] == expected_events
+    assert state["report"] == expected_report
+
+
+@pytest.mark.parametrize("corrupt_key", ["report", "events"])
+def test_dag_state_detects_corrupt_persisted_readback(tmp_path: Path, monkeypatch, corrupt_key: str):
+    """模拟持久化读回字段损坏，state 命令必须拒绝报告重放成功。"""
+    from full_demo.commands import dag
+
+    home = tmp_path / "home"
+    original_load_state = dag.load_state
+
+    def corrupted(directory):
+        state = original_load_state(directory)
+        if corrupt_key == "report":
+            state["report"] = "corrupted report"
+        else:
+            state["events"] = ["collect", "report"]
+        return state
+
+    monkeypatch.setattr(dag, "load_state", corrupted)
+    args = argparse.Namespace(
+        home=home,
+        engine=None,
+        spec=DAGS_DIR / "happy_path.json",
+        thread_id=f"dag-corrupt-{corrupt_key}",
+    )
+    with pytest.raises(RuntimeError, match="首次执行 / 落盘 / 重放不一致"):
+        dag._cmd_state(args)
+
+
+@pytest.mark.parametrize(
+    ("kind", "message"),
+    [
+        ("cycle", "必须无环"),
+        ("dangling", "指向未知节点"),
+        ("unknown-type", "未知节点类型"),
+    ],
+)
+def test_dag_invalid_extension_examples_fail_clearly(kind: str, message: str):
+    """环、悬空边、未知节点类型均退出 1，stdout 为空并给出具体原因。"""
+    proc = run_cli("dag", "invalid", "--kind", kind)
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    assert message in proc.stderr
+
+
 # --- demo 总剧本 -------------------------------------------------------------
 
 #: 总剧本的步骤清单（顺序敏感）：与 full_demo.commands.demo.steps() 同步。
@@ -872,6 +1044,10 @@ DEMO_STEPS = [
     "session inspect",
     "session run --fail",
     "session resume --recover",
+    "agent run",
+    "agent run --budget-exceeded",
+    "agent run --long-result",
+    "agent run --tool-error",
     "dag validate happy_path.json",
     "dag validate fix_path.json",
     "dag validate predicate_path.json",
@@ -879,6 +1055,10 @@ DEMO_STEPS = [
     "dag run fix_path.json",
     "dag run predicate_path.json",
     "dag inspect",
+    "dag metadata",
+    "dag predicate",
+    "dag state",
+    "dag invalid",
     "review run",
     "review resume --approve",
     "review inspect",
@@ -898,7 +1078,7 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert payload["ok"] is True
     assert "failed_step" not in payload
     assert [step["step"] for step in payload["steps"]] == DEMO_STEPS
-    assert len(payload["steps"]) == len(DEMO_STEPS) == 38
+    assert len(payload["steps"]) == len(DEMO_STEPS) == 46
 
     readings = {step["step"]: step for step in payload["steps"]}
     assert readings["graph engine"]["engine"] in ("minigraph", "langgraph")
@@ -909,6 +1089,16 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert readings["graph run --fail"]["failure_phase"] == "work"
     assert readings["graph run --fail"]["recoverable"] is True
     assert readings["graph parity"]["status"] in ("ok", "skipped")
+    assert readings["agent run"]["history_count"] == 4
+    assert readings["agent run"]["prior_history_count"] == 2
+    assert readings["agent run"]["append_only"] is True
+    assert readings["agent run"]["final_answer"] == "工具结果已汇总：42"
+    assert readings["agent run --budget-exceeded"]["error_type"] == "ToolLoopLimitError"
+    assert readings["agent run --budget-exceeded"]["last_step"] == 2
+    assert readings["agent run --long-result"]["truncated"] is True
+    assert readings["agent run --long-result"]["archive_exists"] is True
+    assert readings["agent run --tool-error"]["history_count"] == 2
+    assert readings["agent run --tool-error"]["final_answer"] == "工具结果已汇总：42"
     assert readings["store seed"]["state"] == "awaiting_approval"
     assert readings["store snapshot"]["snapshot"] == 2
     assert readings["store mutate"]["work_runs"] == 2
@@ -947,6 +1137,16 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert readings["dag run fix_path.json"]["events"] == ["collect", "judge", "fix", "report"]
     assert readings["dag run predicate_path.json"]["events"] == ["collect", "judge", "fix", "report"]
     assert readings["dag inspect"]["verdict"] == "ok"
+    assert readings["dag metadata"]["round_trip"] is True
+    assert readings["dag metadata"]["extension"]["owner"] == "dag-metadata-demo"
+    assert readings["dag predicate"]["custom_predicate"] == "has_multiple_items"
+    assert readings["dag predicate"]["judge_verdict"] == "ok"
+    assert readings["dag predicate"]["item_count"] == 2
+    assert readings["dag predicate"]["events"] == ["collect", "judge", "fix", "report"]
+    assert readings["dag state"]["state_round_trip"] is True
+    assert readings["dag state"]["events"] == ["collect", "judge", "report"]
+    assert readings["dag invalid"]["status"] == "expected-error"
+    assert "必须无环" in readings["dag invalid"]["error"]
     assert readings["review run"]["attempts"] == readings["review inspect"]["attempts"] == 2
     assert readings["review inspect"]["state"] == "done"
     assert readings["provider list"]["integrations"] == 4
@@ -960,12 +1160,16 @@ def test_demo_script_covers_all_subcommands(tmp_path):
         "graph run --fail",
         "store size",
         "session run --fail",
+        "agent run --budget-exceeded",
+        "dag invalid",
         "provider require opencode",
     ]
     assert {
         statuses["graph run --fail"],
+        statuses["agent run --budget-exceeded"],
         statuses["store size"],
         statuses["session run --fail"],
+        statuses["dag invalid"],
         statuses["provider require opencode"],
     } == {"expected-error"}
 
@@ -1080,6 +1284,12 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
         ("graph", "engine"): ("test_session_engine_switch_keeps_results", "test_demo_script_covers_all_subcommands"),
         ("graph", "run"): ("test_graph_run_append_reducer_and_gate", "test_graph_run_fail_exposes_failure_snapshot"),
         ("graph", "parity"): ("test_graph_parity_compares_engines_or_reports_skip",),
+        ("agent", "run"): (
+            "test_agent_run_calls_two_tools_and_reducer_appends_history",
+            "test_agent_budget_exceeded_is_explicit_error",
+            "test_agent_long_result_is_truncated_and_archived",
+            "test_agent_tool_error_is_observation_and_loop_continues",
+        ),
         ("store", "snapshot"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "history"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "diff"): ("test_store_snapshot_diff_rollback_history",),
@@ -1095,6 +1305,10 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
         ("dag", "validate"): ("test_validate_example_specs", "test_validate_predicate_spec_via_cli"),
         ("dag", "run"): ("test_example_phase_sequences_differ", "test_predicate_spec_via_cli"),
         ("dag", "inspect"): ("test_dag_inspect_thread", "test_demo_script_covers_all_subcommands"),
+        ("dag", "metadata"): ("test_dag_metadata_round_trips_through_dict_and_state",),
+        ("dag", "predicate"): ("test_dag_predicate_registry_extension_runs_custom_named_predicate",),
+        ("dag", "state"): ("test_dag_state_round_trip_and_replay",),
+        ("dag", "invalid"): ("test_dag_invalid_extension_examples_fail_clearly",),
         ("review", "run"): ("test_review_run_gate_approve", "test_demo_script_covers_all_subcommands"),
         ("review", "resume"): ("test_review_run_gate_approve", "test_review_reject_reruns_and_counts"),
         ("review", "inspect"): ("test_demo_script_covers_all_subcommands",),

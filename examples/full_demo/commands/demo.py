@@ -3,6 +3,7 @@
 在一个线程根下按依赖顺序依次跑：
 
 - `graph engine`；
+- `agent run`（正常 / 预算超限 / 长结果归档 / 工具异常继续）；
 - `store snapshot` / `history` / `diff` / `rollback` / `lock` / `size`；
 - `session run` → `resume --approve` → `inspect`；
 - `session gate` / `project`；独立的 `resume --reject` 与 `auto-approve`；
@@ -418,6 +419,119 @@ def _step_dag_inspect(context: _Context) -> dict[str, Any]:
     return {"status": "ok", "thread_id": thread_id, "verdict": payload["verdict"], "report": payload["report"]}
 
 
+def _step_dag_metadata(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("dag", "metadata")))
+    if payload["round_trip"] is not True:
+        raise RuntimeError(f"DAG metadata 往返丢失：{payload}")
+    return {
+        "status": "ok",
+        "round_trip": payload["round_trip"],
+        "extension": payload["state_dag_metadata"]["extension"],
+    }
+
+
+def _step_dag_predicate(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("dag", "predicate")))
+    if (
+        payload["custom_predicate"] != "has_multiple_items"
+        or payload["judge_verdict"] != "ok"
+        or payload["item_count"] != 2
+        or "fix" not in payload["events"]
+    ):
+        raise RuntimeError(f"DAG predicate 扩展未生效：{payload}")
+    return {
+        "status": "ok",
+        "registered": payload["registered"],
+        "custom_predicate": payload["custom_predicate"],
+        "judge_verdict": payload["judge_verdict"],
+        "item_count": payload["item_count"],
+        "events": payload["events"],
+        "report": payload["report"],
+    }
+
+
+def _step_dag_state(context: _Context) -> dict[str, Any]:
+    payload = _ok(
+        _invoke(
+            context.argv(
+                "dag",
+                "state",
+                "--spec",
+                str(DAGS_DIR / "happy_path.json"),
+                "--thread-id",
+                "demo-dag-state-roundtrip",
+            )
+        )
+    )
+    if payload["state_round_trip"] is not True or payload["events"] != ["collect", "judge", "report"]:
+        raise RuntimeError(f"DAG state 往返 / 重放异常：{payload}")
+    return {
+        "status": "ok",
+        "thread_id": payload["thread_id"],
+        "state_round_trip": payload["state_round_trip"],
+        "events": payload["events"],
+        "report": payload["report"],
+    }
+
+
+def _step_dag_invalid(context: _Context) -> dict[str, Any]:
+    result = _invoke(context.argv("dag", "invalid", "--kind", "cycle"))
+    return _expect_error(result, hint="必须无环")
+
+
+def _step_agent_run(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("agent", "run")))
+    if (
+        payload["final_answer"] != "工具结果已汇总：42"
+        or payload["history_count"] != 4
+        or payload["append_only"] is not True
+    ):
+        raise RuntimeError(f"agent 正常循环 / reducer 读数异常：{payload}")
+    return {
+        "status": "ok",
+        "history_count": payload["history_count"],
+        "prior_history_count": payload["prior_history_count"],
+        "append_only": payload["append_only"],
+        "final_answer": payload["final_answer"],
+        "tools": [record["tool"] for record in payload["history"]],
+    }
+
+
+def _step_agent_budget(context: _Context) -> dict[str, Any]:
+    result = _invoke(context.argv("agent", "run", "--budget-exceeded"))
+    expected = _expect_error(result, hint="ToolLoopLimitError")
+    diagnostic = json.loads(result.stderr)
+    if diagnostic.get("last_step") != 2 or "步数上限" not in diagnostic.get("error", ""):
+        raise RuntimeError(f"agent budget 诊断读数不符：{diagnostic}")
+    return {**expected, "error_type": diagnostic["error_type"], "last_step": diagnostic["last_step"]}
+
+
+def _step_agent_long_result(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("agent", "run", "--long-result")))
+    echo = payload["history"][0]
+    if "[truncated" not in echo["result"] or not payload["archive_paths"]:
+        raise RuntimeError(f"agent 长结果未截断 / 归档：{payload}")
+    return {
+        "status": "ok",
+        "truncated": True,
+        "archive_paths": payload["archive_paths"],
+        "archive_exists": Path(payload["archive_paths"][0]).is_file(),
+    }
+
+
+def _step_agent_tool_error(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("agent", "run", "--tool-error")))
+    first = payload["history"][0]
+    if not first.get("error") or payload["final_answer"] != "工具结果已汇总：42":
+        raise RuntimeError(f"agent 工具异常未作为观察值继续：{payload}")
+    return {
+        "status": "ok",
+        "error_observation": first["error"],
+        "history_count": payload["history_count"],
+        "final_answer": payload["final_answer"],
+    }
+
+
 def _step_review_run(context: _Context) -> dict[str, Any]:
     payload = _ok(
         _invoke(context.argv("review", "run", "--thread-id", REVIEW_THREAD, "--topic", "总剧本评审"))
@@ -502,6 +616,10 @@ def steps() -> list[Step]:
         Step("session inspect", ("session", "inspect"), _step_session_inspect),
         Step("session run --fail", ("session", "run"), _step_session_fail),
         Step("session resume --recover", ("session", "resume"), _step_session_recover),
+        Step("agent run", ("agent", "run"), _step_agent_run),
+        Step("agent run --budget-exceeded", ("agent", "run"), _step_agent_budget),
+        Step("agent run --long-result", ("agent", "run"), _step_agent_long_result),
+        Step("agent run --tool-error", ("agent", "run"), _step_agent_tool_error),
     ]
     for name in SPECS:
         entries.append(Step(f"dag validate {name}", ("dag", "validate"), _step_dag_validate(name)))
@@ -510,6 +628,10 @@ def steps() -> list[Step]:
     entries.extend(
         [
             Step("dag inspect", ("dag", "inspect"), _step_dag_inspect),
+            Step("dag metadata", ("dag", "metadata"), _step_dag_metadata),
+            Step("dag predicate", ("dag", "predicate"), _step_dag_predicate),
+            Step("dag state", ("dag", "state"), _step_dag_state),
+            Step("dag invalid", ("dag", "invalid"), _step_dag_invalid),
             Step("review run", ("review", "run"), _step_review_run),
             Step("review resume --approve", ("review", "resume"), _step_review_approve),
             Step("review inspect", ("review", "inspect"), _step_review_inspect),
