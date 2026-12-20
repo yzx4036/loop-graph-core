@@ -162,6 +162,8 @@ T12（独立）         T14（全部之后）
 
 > 排序理由：#8 是宽面重构（`graph/spec.py` 被后续票依赖），必须先于 #9；两票同改 graph/state 面，合并为一个迭代。
 
+**执行状态（2026-12-20 无人值守）**：#8 ✅ `d169ded`、#9 ✅ `40de2d8`（设计 `1847a41`）。Codex 对抗两轮：首轮 7 must_fix → 定向复审 M3 未闭合 + 1 optional → 收尾后 main 亲测（executor/archive 抛 `ToolLoopError` 无原文泄漏、归档失败保留结果）。全量 315 passed / 7 skipped（本机，`patch` 可用；无 langgraph 的 parity 显式 skip），ruff 全绿。
+
 ### 迭代 9 · 调试会话协议基类（1 票）
 
 | 票 | 内容 | 依赖 | 出口 |
