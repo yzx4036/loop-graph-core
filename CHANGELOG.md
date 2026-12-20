@@ -3,6 +3,18 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.3.3 - 2026-12-21
+
+### Added
+
+- **OpenCode 订阅直连**（#30）：`loop_graph_core.subscription`
+  - `OpenCodeServerLLM`（实现 `ChatLLM` 协议）：登录验证前置，经本地 OpenCode server 的
+    `/api/experimental/generate/text` 生成，**不导出、不读取 key**；
+  - `ModelRef`（`provider/id[#variant]` → `Model.Ref`），多 provider 通用；
+  - HTTP 通道（urllib，禁用自动重定向）为主，`opencode api` CLI 兜底（拒绝批处理垫片）；
+  - 状态映射：500–599 全瞬时、4xx 永久（含版本护栏提示）；响应摘要先脱敏再限长；
+    CLI 超时复用进程树终止与有界回收。
+
 ## 0.3.2 - 2026-12-21
 
 ### Added
