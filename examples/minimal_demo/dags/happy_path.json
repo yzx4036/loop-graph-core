@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "entry": "collect",
+  "nodes": [
+    {"id": "collect", "type": "collect", "params": {"items": ["alpha"]}},
+    {"id": "judge", "type": "judge", "params": {"threshold": 2}},
+    {"id": "report", "type": "report", "params": {}}
+  ],
+  "edges": [["collect", "judge"]],
+  "transitions": [
+    {"source": "judge", "target": "report", "key": "verdict", "one_of": ["ok", "done"]}
+  ]
+}

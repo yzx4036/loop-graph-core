@@ -9,7 +9,8 @@
 - 引擎可切换：`--engine minigraph|langgraph`（缺省自动；装了 LangGraph 用它）；
 - reducer：`notes` 是追加型键（保留最后 10 条），`events` 由引擎维护；
 - 会话编排：run / resume / recover 都走 `loop_graph_core.session`；
-- 失败快照：`run --fail` 制造一次运行错误，`failure.json` 落盘后可 recover。
+- 失败快照：`run --fail` 制造一次运行错误，`failure.json` 落盘后可 recover；
+- per-task DAG：`dag validate` / `dag run` 把 JSON DAG 规格编译成同一套 `GraphSpec`。
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from loop_graph_core.graph import (
     GraphSpec,
     RecursionLimitError,
     StateValidationError,
+    build_graph as build_dag_graph,
     resolve_engine,
 )
 from loop_graph_core.graph.spec import GraphSpecError
@@ -48,6 +50,14 @@ from loop_graph_core.store import (
     new_thread_id,
     staged_artifacts,
     thread_dir,
+)
+
+from .dag_demo import (
+    DAG_REDUCERS,
+    DAG_RESULT_FIELDS,
+    demo_predicates,
+    demo_registry,
+    load_dag,
 )
 
 #: state 上限（events 环形保留条数）。
@@ -197,9 +207,13 @@ def _compile_options(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """`minimal_demo --home DIR [--engine E] {run,resume,inspect,engine} ...`。"""
+    """`minimal_demo [--home DIR] [--engine E] {run,resume,inspect,dag,engine} ...`。
+
+    `--home` 不再是全局必填（`dag validate` 不需要线程目录）；需要线程目录的
+    命令在 `main` 里显式检查，并也给 `dag run` 留了子命令级的 `--home`。
+    """
     parser = argparse.ArgumentParser(prog="minimal_demo", description="loop_graph_core 最小 demo")
-    parser.add_argument("--home", type=Path, required=True, help="线程根目录")
+    parser.add_argument("--home", type=Path, default=None, help="线程根目录（run/resume/inspect/dag run 必填）")
     parser.add_argument(
         "--engine",
         choices=("minigraph", "langgraph"),
@@ -223,6 +237,18 @@ def build_parser() -> argparse.ArgumentParser:
     inspect_p = sub.add_parser("inspect", help="查看线程 state / 快照历史")
     inspect_p.add_argument("thread_id", type=thread_id_arg)
     inspect_p.add_argument("--history", action="store_true")
+
+    dag_p = sub.add_parser("dag", help="per-task DAG：校验或运行 JSON 规格")
+    dag_sub = dag_p.add_subparsers(dest="dag_command", required=True)
+
+    dag_validate = dag_sub.add_parser("validate", help="校验 DAG JSON 规格（含 demo registry 类型检查）")
+    dag_validate.add_argument("--spec", type=Path, required=True, help="DAG JSON 文件")
+
+    dag_run = dag_sub.add_parser("run", help="运行 DAG（线程落盘，可 inspect）")
+    dag_run.add_argument("--spec", type=Path, required=True, help="DAG JSON 文件")
+    dag_run.add_argument("--thread-id", type=thread_id_arg, required=True)
+    # 子命令级 --home：支持 `dag run ... --home DIR`（缺省沿用全局 --home）。
+    dag_run.add_argument("--home", type=Path, default=argparse.SUPPRESS, help="线程根目录（也可放在 dag 之前）")
 
     sub.add_parser("engine", help="打印当前引擎")
     return parser
@@ -296,10 +322,60 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_dag_validate(args: argparse.Namespace) -> int:
+    """解析 + 校验 + 用 demo registry / predicates 试构图（未知类型或判定名也在这里暴露）。"""
+    dag = load_dag(args.spec)
+    build_dag_graph(dag, demo_registry(), predicates=demo_predicates())
+    emit_json(
+        {
+            "valid": True,
+            "entry": dag.entry,
+            "nodes": [node.id for node in dag.nodes.values()],
+            "edges": len(dag.edges),
+            "transitions": len(dag.transitions),
+        }
+    )
+    return 0
+
+
+def _cmd_dag_run(args: argparse.Namespace) -> int:
+    """把 DAG 编译成 GraphSpec 后走会话层执行：线程目录落盘，可 inspect。"""
+    dag = load_dag(args.spec)
+    spec = build_dag_graph(dag, demo_registry(), predicates=demo_predicates())
+    runtime = _demo_runtime(args)
+    initial: dict[str, Any] = {
+        "thread_id": args.thread_id,
+        "dag": dag.to_dict(),
+        "items": [],
+        "notes": [],
+    }
+    final = run_thread(
+        spec,
+        initial,
+        home=runtime.home,
+        thread_id=args.thread_id,
+        clock=runtime.clock,
+        max_steps=MAX_STEPS,
+        engine=args.engine,
+        reducers=DAG_REDUCERS,
+    )
+    emit_json(project(final, DAG_RESULT_FIELDS))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI 入口：运行错误折算退出码 1（stdout 保持为空）。"""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     try:
+        if args.command == "dag":
+            if args.dag_command == "validate":
+                return _cmd_dag_validate(args)
+            if args.home is None:
+                parser.error("dag run 需要 --home")
+            return _cmd_dag_run(args)
+        if args.home is None:
+            parser.error(f"{args.command} 需要 --home")
         if args.command == "run":
             return _cmd_run(args)
         if args.command == "resume":

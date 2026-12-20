@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "entry": "collect",
+  "metadata": {"demo": "predicate", "owner": "minimal_demo", "nested": {"why": ["when 转移", "JSON 可序列化"]}},
+  "nodes": [
+    {"id": "collect", "type": "collect", "params": {"items": ["alpha", "beta", "gamma"]}},
+    {"id": "judge", "type": "judge", "params": {"threshold": 2}},
+    {"id": "fix", "type": "fix", "params": {"keep": 1}},
+    {"id": "report", "type": "report", "params": {}}
+  ],
+  "edges": [["collect", "judge"], ["fix", "report"]],
+  "transitions": [
+    {"source": "judge", "target": "fix", "when": "needs_fix"},
+    {"source": "judge", "target": "report", "key": "verdict", "one_of": ["ok", "done"]}
+  ]
+}

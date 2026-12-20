@@ -1,8 +1,23 @@
-"""图子包：规格（spec）、通用 state、引擎解析与执行器。"""
+"""图子包：规格（spec）、通用 state、引擎解析与执行器、per-task DAG。"""
 
 from __future__ import annotations
 
 from .compiled import CompiledGraph
+from .dag import (
+    DAG_SCHEMA_VERSION,
+    DAG_STATE_KEY,
+    DagError,
+    DagNode,
+    DagRoutingError,
+    DagSpec,
+    DagTransition,
+    NodeFactory,
+    NodeRegistry,
+    PredicateRegistry,
+    build_graph,
+    dag_from_state,
+    dag_to_state,
+)
 from .engine import ENGINE_ENV, ENGINES, compile_graph, resolve_engine
 from .langgraph_engine import HAS_LANGGRAPH
 from .minigraph_engine import RecursionLimitError, run_graph
@@ -17,17 +32,30 @@ from .state import (
 )
 
 __all__ = [
+    "DAG_SCHEMA_VERSION",
+    "DAG_STATE_KEY",
     "END",
     "ENGINES",
     "ENGINE_ENV",
     "HAS_LANGGRAPH",
     "CompiledGraph",
+    "DagError",
+    "DagNode",
+    "DagRoutingError",
+    "DagSpec",
+    "DagTransition",
     "GraphSpec",
     "GraphSpecError",
+    "NodeFactory",
+    "NodeRegistry",
+    "PredicateRegistry",
     "RecursionLimitError",
     "ReducerFn",
     "StateValidationError",
+    "build_graph",
     "compile_graph",
+    "dag_from_state",
+    "dag_to_state",
     "extract_reducers",
     "longest_path",
     "merge_state",
