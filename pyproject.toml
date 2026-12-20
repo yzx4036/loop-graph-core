@@ -21,8 +21,12 @@ cdp = ["websocket-client>=1.6"]
 dev = ["pytest", "pytest-cov", "jsonschema", "ruff==0.17.8"]
 
 [tool.setuptools]
-# src layout；examples/* 作为独立包安装，供 `python -m minimal_demo` / `python -m review_loop` 运行。
-package-dir = { "" = "src", "minimal_demo" = "examples/minimal_demo", "review_loop" = "examples/review_loop" }
+# src layout；examples/full_demo 作为独立包安装，供 `python -m full_demo` 运行。
+package-dir = { "" = "src", "full_demo" = "examples/full_demo" }
+
+[tool.setuptools.package-data]
+# DAG 示例规格是运行期数据（dag validate/run 与总剧本都要读）：显式打进 wheel/sdist。
+full_demo = ["dags/*.json"]
 
 [tool.setuptools.packages.find]
 where = ["src", "examples"]

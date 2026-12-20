@@ -61,8 +61,8 @@ jobs:
       - run: pytest -q
       - name: 双引擎 demo 冒烟
         run: |
-          python -m minimal_demo --home "$RUNNER_TEMP/demo-home" --engine langgraph run --thread-id ci-lg --seed 42
-          python -m minimal_demo --home "$RUNNER_TEMP/demo-home" --engine minigraph run --thread-id ci-mini --seed 42
+          python -m full_demo --home "$RUNNER_TEMP/demo-home" --engine langgraph session run --thread-id ci-lg --seed 42
+          python -m full_demo --home "$RUNNER_TEMP/demo-home" --engine minigraph session run --thread-id ci-mini --seed 42
 
   coverage:
     # 覆盖率读数：只记录，不设失败阈值（暂时）。

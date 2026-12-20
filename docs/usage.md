@@ -18,43 +18,74 @@ pip install -e ".[dev,langgraph]"  # 可选：真正的 LangGraph 执行器
 
 不装任何第三方运行时依赖也能跑（minigraph 引擎）。
 
-## 2. 跑最小 demo
+## 2. 跑 demo
 
-demo 是一个 `entry → work → gate` 的小图：`run` 停在人审门禁，`resume` 继续/驳回/恢复。
+`full_demo` 是一个包、一个 CLI、多种用法形态：`session`（entry → work → gate 的
+可恢复可人审会话）、`review`（内容评审循环）、`dag`（JSON 规格编译执行）。
+`run` 停在人审门禁，`resume` 继续/驳回/恢复。
 
 ```bash
 # 引擎：装了 LangGraph 就是 langgraph
-.venv/bin/python -m minimal_demo --home /tmp/lgc engine
+.venv/bin/python -m full_demo graph engine
 
-# 跑一次：停在门禁（awaiting_approval，exit 0）
-.venv/bin/python -m minimal_demo --home /tmp/lgc run --thread-id demo-1 --seed 42
+# 会话：跑一次，停在门禁（awaiting_approval，exit 0）
+.venv/bin/python -m full_demo --home /tmp/lgc session run --thread-id demo-1 --seed 42
 
 # 强制零依赖引擎
-.venv/bin/python -m minimal_demo --engine minigraph --home /tmp/lgc run --thread-id demo-mini --seed 42
+.venv/bin/python -m full_demo --engine minigraph --home /tmp/lgc session run --thread-id demo-mini --seed 42
 
 # 人审：通过 / 驳回
-.venv/bin/python -m minimal_demo --home /tmp/lgc resume demo-1 --approve
-.venv/bin/python -m minimal_demo --home /tmp/lgc resume demo-1 --reject "证据不足"
+.venv/bin/python -m full_demo --home /tmp/lgc session resume demo-1 --approve
+.venv/bin/python -m full_demo --home /tmp/lgc session resume demo-1 --reject "证据不足"
 
 # 制造失败 → 失败快照 → 恢复（entry 会清掉故障开关）
-.venv/bin/python -m minimal_demo --home /tmp/lgc-fail run --thread-id demo-2 --fail   # exit 1
-.venv/bin/python -m minimal_demo --home /tmp/lgc-fail resume demo-2 --recover
+.venv/bin/python -m full_demo --home /tmp/lgc-fail session run --thread-id demo-2 --fail   # exit 1
+.venv/bin/python -m full_demo --home /tmp/lgc-fail session resume demo-2 --recover
 
 # 查看线程 / 快照历史
-.venv/bin/python -m minimal_demo --home /tmp/lgc inspect demo-1
-.venv/bin/python -m minimal_demo --home /tmp/lgc inspect demo-1 --history
+.venv/bin/python -m full_demo --home /tmp/lgc session inspect demo-1
+.venv/bin/python -m full_demo --home /tmp/lgc session inspect demo-1 --history
 ```
 
-第三个下游（内容评审循环，自定义 app_dir，无 LLM 依赖）：
+内容评审循环（与 session 共用同一个 `.full-demo` 线程目录）：
 
 ```bash
-.venv/bin/python -m review_loop --home /tmp/rl run --thread-id r1 --topic 架构评审
-.venv/bin/python -m review_loop --home /tmp/rl resume r1 --approve
-.venv/bin/python -m review_loop --home /tmp/rl inspect r1 --history
+.venv/bin/python -m full_demo --home /tmp/rl review run --thread-id r1 --topic 架构评审
+.venv/bin/python -m full_demo --home /tmp/rl review resume r1 --approve
+.venv/bin/python -m full_demo --home /tmp/rl review inspect r1 --history
 ```
 
-线程目录：`<home>/.loop-graph-core/threads/<thread_id>/`
+per-task DAG（示例规格在 `examples/full_demo/dags/`）：
+
+```bash
+.venv/bin/python -m full_demo dag validate --spec examples/full_demo/dags/happy_path.json
+.venv/bin/python -m full_demo --home /tmp/dag dag run --spec examples/full_demo/dags/fix_path.json --thread-id dag-1
+.venv/bin/python -m full_demo --home /tmp/dag dag inspect dag-1 --history
+```
+
+provider 登录示例使用离线 fake 后端，不读取凭据，也不启动 OpenCode 子进程：
+
+```bash
+.venv/bin/python -m full_demo provider list
+.venv/bin/python -m full_demo provider status opencode-go   # 命中 OpenCode Go（stored）
+.venv/bin/python -m full_demo provider status opencode      # 精确匹配不命中，logged_in=false
+.venv/bin/python -m full_demo provider require opencode-go  # exit 0
+.venv/bin/python -m full_demo provider require opencode     # 预期 exit 1，提示 opencode auth login
+```
+
+一键运行所有已实现能力（包含预期失败路径，成功时总 exit 0）：
+
+```bash
+.venv/bin/python -m full_demo demo                 # 每次使用独立临时 home，可反复运行
+.venv/bin/python -m full_demo --home /tmp/full-demo demo
+```
+
+显式指定 `--home` 时会持久化线程；使用相同固定 thread id 再跑 `demo` 会在首个
+`session run` 处以 exit 1 终止，不覆盖原线程。只有不指定 `--home` 时才使用临时目录。
+
+线程目录：`<home>/.full-demo/threads/<thread_id>/`
 （`state.json`、`gate.json`、`entry.json`、`failure.json`、业务产物、`iterations/`、`.tmp/`）。
+框架缺省 app_dir 是 `.loop-graph-core`；demo 的所有子命令统一用 `.full-demo`。
 
 ## 3. 在代码里用
 

@@ -1,20 +1,24 @@
-"""per-task DAG 演示：demo 节点工厂、registry 与示例规格加载。
+"""dag 子命令：per-task DAG 的校验、运行与查看（迁移自旧 demo 的 dag 部分）。
 
 节点都是纯增量：`collect` 收集条目、`judge` 给出 `verdict`、`fix` 裁剪条目、
 `report` 汇总。judge 的条件转移键是 `verdict` 而不是 `phase`：`phase` 是引擎
 保留键（节点不得返回、始终等于当前节点），不能当业务分流键。
 
-两个示例规格（`dags/happy_path.json` / `dags/fix_path.json`）用同一 registry：
-前者 judge 判 ok 直达 report，后者条目超阈值先走 fix 再 report。
+三个示例规格（`examples/full_demo/dags/`）共用同一 registry：
+`happy_path` 判 ok 直达 report；`fix_path` 条目超阈值先走 fix；
+`predicate_path` 用命名判定 `needs_fix`（`when` 转移）。
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from loop_graph_core.cli import emit_json
+from loop_graph_core.graph import build_graph as build_dag_graph
 from loop_graph_core.graph.dag import (
     DagError,
     DagNode,
@@ -23,9 +27,12 @@ from loop_graph_core.graph.dag import (
     PredicateRegistry,
 )
 from loop_graph_core.graph.spec import NodeFn
+from loop_graph_core.session import inspect_thread, project, run_thread
 
-#: 示例规格目录（仓库内 `examples/minimal_demo/dags/`）。
-DAGS_DIR = Path(__file__).resolve().parent / "dags"
+from ..common import APP_DIR, SubParsers, add_thread_arg, runtime
+
+#: 示例规格目录（仓库内 `examples/full_demo/dags/`）。
+DAGS_DIR = Path(__file__).resolve().parents[1] / "dags"
 #: 两个示例：同一 registry、不同分流（CLI 可 validate / run）。
 EXAMPLE_SPECS = ("happy_path.json", "fix_path.json")
 #: 判定函数演示规格：用 `when` 转移（CLI 的 dag validate / run 已注入 demo predicates）。
@@ -35,6 +42,10 @@ PREDICATE_SPEC = "predicate_path.json"
 DAG_REDUCERS = {"notes": lambda old, new: [*old, *new][-10:]}
 #: `dag run` 回显字段。
 DAG_RESULT_FIELDS = ("thread_id", "phase", "events", "verdict", "report", "fixed")
+#: `dag inspect` 投影字段。
+DAG_INSPECT_FIELDS = ("thread_id", "phase", "verdict", "report", "fixed")
+#: 步数预算（与 session 同口径）。
+MAX_STEPS = 32
 
 
 def collect_node(node: DagNode) -> NodeFn:
@@ -119,13 +130,81 @@ def load_dag(path: str | Path) -> DagSpec:
     return DagSpec.from_dict(data)
 
 
-__all__ = [
-    "DAGS_DIR",
-    "DAG_REDUCERS",
-    "DAG_RESULT_FIELDS",
-    "EXAMPLE_SPECS",
-    "PREDICATE_SPEC",
-    "demo_predicates",
-    "demo_registry",
-    "load_dag",
-]
+# --- 子命令 ------------------------------------------------------------------
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    """解析 + 校验 + 用 demo registry / predicates 试构图（未知类型或判定名也在这里暴露）。"""
+    dag = load_dag(args.spec)
+    build_dag_graph(dag, demo_registry(), predicates=demo_predicates())
+    emit_json(
+        {
+            "valid": True,
+            "entry": dag.entry,
+            "nodes": [node.id for node in dag.nodes.values()],
+            "edges": len(dag.edges),
+            "transitions": len(dag.transitions),
+        }
+    )
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    """把 DAG 编译成 GraphSpec 后走会话层执行：线程目录落盘，可 inspect。"""
+    dag = load_dag(args.spec)
+    spec = build_dag_graph(dag, demo_registry(), predicates=demo_predicates())
+    rt = runtime(args)
+    initial: dict[str, Any] = {
+        "thread_id": args.thread_id,
+        "dag": dag.to_dict(),
+        "items": [],
+        "notes": [],
+    }
+    final = run_thread(
+        spec,
+        initial,
+        home=rt.home,
+        thread_id=args.thread_id,
+        clock=rt.clock,
+        max_steps=MAX_STEPS,
+        engine=args.engine,
+        reducers=DAG_REDUCERS,
+        app_dir=APP_DIR,
+    )
+    emit_json(project(final, DAG_RESULT_FIELDS))
+    return 0
+
+
+def _cmd_inspect(args: argparse.Namespace) -> int:
+    """查看 dag 线程：投影字段 + 可选快照历史。"""
+    emit_json(
+        inspect_thread(
+            args.home,
+            args.thread_id,
+            app_dir=APP_DIR,
+            fields=DAG_INSPECT_FIELDS,
+            history=args.history,
+        )
+    )
+    return 0
+
+
+def register(subparsers: SubParsers) -> None:
+    group = subparsers.add_parser("dag", help="per-task DAG：校验 / 运行 / 查看 JSON 规格")
+    sub = group.add_subparsers(dest="dag_command", required=True)
+
+    validate = sub.add_parser("validate", help="校验 DAG JSON 规格（含 demo registry 类型检查）")
+    validate.add_argument("--spec", type=Path, required=True, help="DAG JSON 文件")
+    validate.set_defaults(func=_cmd_validate)
+
+    run_p = sub.add_parser("run", help="运行 DAG（线程落盘，可 inspect）")
+    run_p.add_argument("--spec", type=Path, required=True, help="DAG JSON 文件")
+    add_thread_arg(run_p, positional=False, required=True)
+    # 子命令级 --home：支持 `dag run ... --home DIR`（缺省沿用全局 --home）。
+    run_p.add_argument("--home", type=Path, default=argparse.SUPPRESS, help="线程根目录（也可放在 dag 之前）")
+    run_p.set_defaults(func=_cmd_run, needs_home=True)
+
+    inspect_p = sub.add_parser("inspect", help="查看 DAG 线程 state / 快照历史")
+    add_thread_arg(inspect_p)
+    inspect_p.add_argument("--history", action="store_true")
+    inspect_p.set_defaults(func=_cmd_inspect, needs_home=True)

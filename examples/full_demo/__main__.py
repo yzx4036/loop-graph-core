@@ -1,4 +1,4 @@
-"""`python -m minimal_demo` 入口。"""
+"""`python -m full_demo` 入口。"""
 
 from __future__ import annotations
 

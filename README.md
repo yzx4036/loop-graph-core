@@ -30,14 +30,14 @@ pip install -e ".[dev,langgraph]"  # 可选：真正的 LangGraph 执行器
 ## 快速开始
 
 ```bash
-.venv/bin/python -m minimal_demo --home /tmp/lgc run --thread-id demo-1 --seed 42
-.venv/bin/python -m minimal_demo --home /tmp/lgc resume demo-1 --approve
-.venv/bin/python -m minimal_demo --home /tmp/lgc inspect demo-1 --history
-.venv/bin/python -m minimal_demo --home /tmp/lgc engine
+.venv/bin/python -m full_demo --home /tmp/lgc session run --thread-id demo-1 --seed 42
+.venv/bin/python -m full_demo --home /tmp/lgc session resume demo-1 --approve
+.venv/bin/python -m full_demo --home /tmp/lgc session inspect demo-1 --history
+.venv/bin/python -m full_demo --home /tmp/lgc graph engine
 ```
 
 `run` 停在人审门禁（`awaiting_approval`，exit 0）；`resume` 继续/驳回/恢复。
-强制零依赖引擎：`--engine minigraph`。
+强制零依赖引擎：`--engine minigraph`。`python -m full_demo --help` 查看全部子命令。
 
 ## 开发自检
 

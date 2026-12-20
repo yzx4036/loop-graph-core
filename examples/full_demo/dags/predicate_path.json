@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "entry": "collect",
-  "metadata": {"demo": "predicate", "owner": "minimal_demo", "nested": {"why": ["when 转移", "JSON 可序列化"]}},
+  "metadata": {"demo": "predicate", "owner": "full_demo", "nested": {"why": ["when 转移", "JSON 可序列化"]}},
   "nodes": [
     {"id": "collect", "type": "collect", "params": {"items": ["alpha", "beta", "gamma"]}},
     {"id": "judge", "type": "judge", "params": {"threshold": 2}},
