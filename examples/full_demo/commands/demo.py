@@ -3,7 +3,9 @@
 在一个线程根下按依赖顺序依次跑：
 
 - `graph engine`；
+- `store snapshot` / `history` / `diff` / `rollback` / `lock` / `size`；
 - `session run` → `resume --approve` → `inspect`；
+- `session gate` / `project`；独立的 `resume --reject` 与 `auto-approve`；
 - `session run --fail` → `resume --recover`（预期失败路径，严格校验失败现场）；
 - `dag validate` / `dag run`（三个示例规格）→ `dag inspect`；
 - `review run` → `resume --approve` → `inspect`；
@@ -44,6 +46,11 @@ SEED = 42
 SESSION_THREAD = "demo-session"
 FAIL_THREAD = "demo-session-fail"
 REVIEW_THREAD = "demo-review"
+GRAPH_THREAD = "demo-graph"
+GRAPH_FAIL_THREAD = "demo-graph-fail"
+STORE_THREAD = "demo-store-thread"
+REJECT_THREAD = "demo-session-reject"
+AUTO_THREAD = "demo-session-auto"
 #: 每个 DAG 规格对应的线程 id。
 DAG_THREADS: dict[str, str] = {
     "happy_path.json": "demo-dag-happy",
@@ -139,6 +146,136 @@ def _step_engine(context: _Context) -> dict[str, Any]:
     return {"status": "ok", "engine": payload["engine"]}
 
 
+def _step_graph_run(context: _Context) -> dict[str, Any]:
+    payload = _ok(
+        _invoke(
+            context.argv("graph", "run", "--thread-id", GRAPH_THREAD, "--seed", str(SEED))
+        )
+    )
+    if payload["status"] != "awaiting_approval" or "seed: start" not in payload["notes"]:
+        raise RuntimeError(f"graph run 终态 / append-only notes 不符合预期：{payload}")
+    return {
+        "status": "ok",
+        "state": payload["status"],
+        "events": payload["events"],
+        "notes": payload["notes"],
+        "reducer": payload["reducer"],
+    }
+
+
+def _step_graph_fail(context: _Context) -> dict[str, Any]:
+    result = _invoke(
+        context.argv("graph", "run", "--thread-id", GRAPH_FAIL_THREAD, "--seed", str(SEED), "--fail")
+    )
+    readings = _expect_error(result, hint='"error"')
+    try:
+        payload = json.loads(result.stderr)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"graph run --fail 未输出结构化失败快照诊断：{result.stderr}") from exc
+    if (
+        "demo: work 节点故障" not in payload.get("error", "")
+        or
+        payload.get("failure", {}).get("phase") != "work"
+        or payload.get("state", {}).get("status") != "failed"
+    ):
+        raise RuntimeError(f"graph run --fail 快照读数异常：{payload}")
+    return {
+        **readings,
+        "state": payload["state"]["status"],
+        "failure_phase": payload["failure"]["phase"],
+        "recoverable": payload["failure"]["recoverable"],
+    }
+
+
+def _step_graph_parity(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("graph", "parity", "--seed", str(SEED))))
+    if payload["status"] == "skipped":
+        return {"status": "skipped", "reason": payload["reason"], "seed": payload["seed"]}
+    if payload.get("equal") is not True:
+        raise RuntimeError(f"graph parity 不一致：{payload}")
+    return {
+        "status": "ok",
+        "equal": payload["equal"],
+        "seed": payload["seed"],
+        "events": payload["minigraph"]["events"],
+        "terminal_status": payload["minigraph"]["status"],
+    }
+
+
+def _step_store_seed(context: _Context) -> dict[str, Any]:
+    payload = _ok(
+        _invoke(context.argv("session", "run", "--thread-id", STORE_THREAD, "--seed", str(SEED)))
+    )
+    return {"status": "ok", "thread_id": payload["thread_id"], "state": payload["status"]}
+
+
+def _step_store_snapshot(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("store", "snapshot", STORE_THREAD)))
+    return {"status": "ok", "thread_id": payload["thread_id"], "snapshot": payload["snapshot"]}
+
+
+def _step_store_mutate(context: _Context) -> dict[str, Any]:
+    payload = _ok(
+        _invoke(context.argv("session", "resume", STORE_THREAD, "--reject", "store demo mutation"))
+    )
+    return {"status": "ok", "state": payload["status"], "work_runs": payload["work_runs"]}
+
+
+def _step_store_diff(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("store", "diff", STORE_THREAD, "2", "4")))
+    if not payload["changes"]:
+        raise RuntimeError("store diff 未报告第 2、4 轮快照之间的 state 变化")
+    return {
+        "status": "ok",
+        "from": payload["from"],
+        "to": payload["to"],
+        "changed_keys": sorted(payload["changes"]),
+    }
+
+
+def _step_store_rollback(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("store", "rollback", STORE_THREAD, "2")))
+    if payload["verified"] is not True or payload["state"].get("work_runs") != 1:
+        raise RuntimeError(f"store rollback 回读不符合旧快照：{payload}")
+    return {
+        "status": "ok",
+        "snapshot": payload["snapshot"],
+        "verified": payload["verified"],
+        "work_runs": payload["state"]["work_runs"],
+    }
+
+
+def _step_store_history(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("store", "history", STORE_THREAD)))
+    return {
+        "status": "ok",
+        "count": payload["count"],
+        "snapshot_numbers": [item["n"] for item in payload["snapshots"]],
+    }
+
+
+def _step_store_lock(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("store", "lock", STORE_THREAD)))
+    return {
+        "status": "ok",
+        "processes": payload["processes"],
+        "writers": sorted(payload["writers"]),
+        "no_lost_updates": payload["no_lost_updates"],
+    }
+
+
+def _step_store_size(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("store", "size", "demo-store-oversized")))
+    if payload["error_type"] != "StateTooLargeError" or payload["state_written"] is not False:
+        raise RuntimeError(f"store size guard 未按预期拒绝：{payload}")
+    return {
+        "status": "expected-error",
+        "error_type": payload["error_type"],
+        "limit_bytes": payload["limit_bytes"],
+        "state_written": payload["state_written"],
+    }
+
+
 def _step_session_run(context: _Context) -> dict[str, Any]:
     payload = _ok(
         _invoke(context.argv("session", "run", "--thread-id", SESSION_THREAD, "--seed", str(SEED)))
@@ -149,6 +286,75 @@ def _step_session_run(context: _Context) -> dict[str, Any]:
 def _step_session_approve(context: _Context) -> dict[str, Any]:
     payload = _ok(_invoke(context.argv("session", "resume", SESSION_THREAD, "--approve")))
     return {"status": "ok", "state": payload["status"]}
+
+
+def _step_session_gate(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("session", "gate", SESSION_THREAD)))
+    if payload["gate"]["decision"] != "none" or payload["reject_count"] != 0:
+        raise RuntimeError(f"初始 gate payload 不符合预期：{payload}")
+    return {
+        "status": "ok",
+        "decision": payload["gate"]["decision"],
+        "pending_phase": payload["pending_content"]["phase"],
+        "recover_phase": payload["recover_phase"],
+        "reject_count": payload["reject_count"],
+    }
+
+
+def _step_session_project(context: _Context) -> dict[str, Any]:
+    payload = _ok(
+        _invoke(
+            context.argv(
+                "session",
+                "project",
+                SESSION_THREAD,
+                "--fields",
+                "thread_id",
+                "status",
+                "phase",
+                "work_runs",
+            )
+        )
+    )
+    if set(payload) != {"thread_id", "status", "phase", "work_runs"}:
+        raise RuntimeError(f"session project 字段集合不符：{payload}")
+    return {"status": "ok", "projected": payload}
+
+
+def _step_session_reject_seed(context: _Context) -> dict[str, Any]:
+    payload = _ok(
+        _invoke(context.argv("session", "run", "--thread-id", REJECT_THREAD, "--seed", str(SEED)))
+    )
+    return {"status": "ok", "thread_id": payload["thread_id"], "state": payload["status"]}
+
+
+def _step_session_reject(context: _Context) -> dict[str, Any]:
+    payload = _ok(
+        _invoke(context.argv("session", "resume", REJECT_THREAD, "--reject", "demo reject"))
+    )
+    if payload["gate_rejections"] != 1 or payload["work_runs"] != 2:
+        raise RuntimeError(f"reject 未计数或未重新执行 work：{payload}")
+    return {
+        "status": "ok",
+        "state": payload["status"],
+        "gate_rejections": payload["gate_rejections"],
+        "work_runs": payload["work_runs"],
+    }
+
+
+def _step_session_auto_approve(context: _Context) -> dict[str, Any]:
+    payload = _ok(
+        _invoke(context.argv("session", "auto-approve", "--thread-id", AUTO_THREAD, "--seed", str(SEED)))
+    )
+    if payload["auto_approved"] is not True:
+        raise RuntimeError(f"session auto-approve 未完成自动审批：{payload}")
+    return {
+        "status": "ok",
+        "state": payload["status"],
+        "gate_decision": payload["gate_decision"],
+        "events": payload["events"],
+        "auto_approved": payload["auto_approved"],
+    }
 
 
 def _step_session_inspect(context: _Context) -> dict[str, Any]:
@@ -274,8 +480,25 @@ def steps() -> list[Step]:
     """总剧本步骤清单：顺序即依赖顺序，覆盖每个已实现子命令（demo 自身除外）。"""
     entries: list[Step] = [
         Step("graph engine", ("graph", "engine"), _step_engine),
+        Step("graph run", ("graph", "run"), _step_graph_run),
+        Step("graph run --fail", ("graph", "run"), _step_graph_fail),
+        Step("graph parity", ("graph", "parity"), _step_graph_parity),
+        Step("store seed", ("session", "run"), _step_store_seed),
+        Step("store snapshot", ("store", "snapshot"), _step_store_snapshot),
+        Step("store mutate", ("session", "resume"), _step_store_mutate),
+        Step("store snapshot updated", ("store", "snapshot"), _step_store_snapshot),
+        Step("store diff", ("store", "diff"), _step_store_diff),
+        Step("store rollback", ("store", "rollback"), _step_store_rollback),
+        Step("store history", ("store", "history"), _step_store_history),
+        Step("store lock", ("store", "lock"), _step_store_lock),
+        Step("store size", ("store", "size"), _step_store_size),
         Step("session run", ("session", "run"), _step_session_run),
+        Step("session gate", ("session", "gate"), _step_session_gate),
+        Step("session project", ("session", "project"), _step_session_project),
         Step("session resume --approve", ("session", "resume"), _step_session_approve),
+        Step("session reject seed", ("session", "run"), _step_session_reject_seed),
+        Step("session resume --reject", ("session", "resume"), _step_session_reject),
+        Step("session auto-approve", ("session", "auto-approve"), _step_session_auto_approve),
         Step("session inspect", ("session", "inspect"), _step_session_inspect),
         Step("session run --fail", ("session", "run"), _step_session_fail),
         Step("session resume --recover", ("session", "resume"), _step_session_recover),

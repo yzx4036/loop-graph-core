@@ -80,12 +80,13 @@ def test_help_lists_subcommand_groups():
         assert name in proc.stdout
     for name in ("store", "agent", "debug", "context", "monitor", "llm", "patch", "artifacts"):
         assert name in proc.stdout
-    assert "graph" in proc.stdout and "运行图规格（迭代 12 未实现）" in run_cli("graph", "--help").stdout
+    assert "graph" in proc.stdout
     graph_help = run_cli("graph", "--help").stdout
-    assert "parity" in graph_help and "迭代 12 未实现" in graph_help
+    assert "run" in graph_help and "parity" in graph_help
     debug_help = run_cli("debug", "--help").stdout
     assert "dap" in debug_help and "cdp" in debug_help and "迭代 14 未实现" in debug_help
-    assert "迭代 12 未实现" in proc.stdout
+    store_help = run_cli("store", "--help").stdout
+    assert all(name in store_help for name in ("snapshot", "history", "diff", "rollback", "lock", "size"))
     assert "迭代 13 未实现" in proc.stdout
     assert "迭代 14 未实现" in proc.stdout
     assert "迭代 15 未实现" in proc.stdout
@@ -286,6 +287,323 @@ def test_failure_then_recover(tmp_path):
     state = load_state(directory)
     assert state["status"] == "awaiting_approval"
     assert state["work_runs"] == 1
+
+
+@pytest.mark.parametrize("damage", ["missing", "corrupt"])
+def test_session_gate_bad_file_returns_cli_error_without_traceback(tmp_path, damage):
+    """gate.json 缺失或损坏都返回受控运行错误，不泄漏 traceback。"""
+    home = tmp_path / "home"
+    thread_id = f"gate-bad-{damage}"
+    assert run_demo(home, "session", "run", "--thread-id", thread_id, "--fail").returncode == 1
+    directory = thread_dir(home, thread_id, app_dir=APP_DIR)
+    gate_path = directory / "gate.json"
+    if damage == "corrupt":
+        gate_path.write_text("{invalid", encoding="utf-8")
+    proc = run_demo(home, "session", "gate", thread_id)
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    assert "无法读取有效 gate.json" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
+def test_session_gate_payload_and_project(tmp_path):
+    """gate 展示实际 payload、待审内容、recover_phase、reject 计数；project 字段按请求投影。"""
+    home = tmp_path / "home"
+    thread_id = "session-gate-view"
+    assert run_demo(home, "session", "run", "--thread-id", thread_id, "--seed", "42").returncode == 0
+
+    gate_proc = run_demo(home, "session", "gate", thread_id)
+    assert gate_proc.returncode == 0, gate_proc.stderr
+    gate = json.loads(gate_proc.stdout)
+    assert gate["gate"]["decision"] == "none"
+    assert gate["gate"]["reason"] == "prototype_package"
+    assert gate["pending_content"]["phase"] == "gate"
+    assert gate["pending_content"]["work_value"] == 0.639427
+    assert gate["recover_phase"] == "work"
+    assert gate["reject_count"] == 0
+
+    project_proc = run_demo(
+        home, "session", "project", thread_id, "--fields", "thread_id", "status", "work_runs", "gate_rejections"
+    )
+    assert project_proc.returncode == 0, project_proc.stderr
+    assert json.loads(project_proc.stdout) == {
+        "thread_id": thread_id,
+        "status": "awaiting_approval",
+        "work_runs": 1,
+        "gate_rejections": 0,
+    }
+
+
+def test_session_auto_approve_is_noninteractive(tmp_path):
+    """auto-approve 不读 stdin：stdin 关闭仍自动审批到 done。"""
+    home = tmp_path / "home"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "full_demo",
+            "--home",
+            str(home),
+            "session",
+            "auto-approve",
+            "--thread-id",
+            "auto-approve-1",
+            "--seed",
+            "42",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        input="",
+        env={**os.environ, "PYTHONPATH": os.pathsep.join((str(REPO_ROOT / "src"), str(REPO_ROOT / "examples"))), "PYTHONIOENCODING": "utf-8"},
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "done"
+    assert payload["gate_decision"] == "approved"
+    assert payload["auto_approved"] is True
+    assert payload["events"] == ["entry", "work", "gate", "entry", "finalize"]
+
+
+# --- graph：运行、校验、失败快照与 parity --------------------------------------
+
+
+def test_graph_run_append_reducer_and_gate(tmp_path):
+    """graph run：走到 gate，notes 保留初始值并追加 work note（reducer）。"""
+    home = tmp_path / "home"
+    proc = run_demo(home, "graph", "run", "--thread-id", "graph-normal", "--seed", "42")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "awaiting_approval"
+    assert payload["phase"] == "gate"
+    assert payload["events"] == ["entry", "work", "gate"]
+    assert payload["notes"] == ["seed: start", "work#1=0.639427"]
+    assert payload["reducer"] == "notes append-only (last 10)"
+    state = load_state(thread_dir(home, "graph-normal", app_dir=APP_DIR))
+    assert state["notes"] == payload["notes"]
+
+
+@pytest.mark.parametrize(
+    ("invalid", "message"),
+    [
+        ("unknown-key", "未知 state 键"),
+        ("enum", "非法取值"),
+        ("limit", "超上限"),
+    ],
+)
+def test_graph_run_invalid_state_fails_clearly(tmp_path, invalid, message):
+    """未知键、枚举和 events 上限都由框架 state 校验拒绝。"""
+    proc = run_demo(
+        tmp_path / "home", "graph", "run", "--thread-id", f"invalid-{invalid}", "--invalid", invalid
+    )
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    assert message in proc.stderr
+
+
+def test_graph_run_fail_exposes_failure_snapshot(tmp_path):
+    """graph run --fail：退出码 1，stdout 空，stderr 摘要含 failure.json 与 state 读数。"""
+    home = tmp_path / "home"
+    proc = run_demo(home, "graph", "run", "--thread-id", "graph-fail", "--seed", "42", "--fail")
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    diagnostic = json.loads(proc.stderr)
+    assert "demo: work 节点故障" in diagnostic["error"]
+    assert diagnostic["failure"] == {
+        "phase": "work",
+        "recoverable": True,
+        "error": "node_error",
+    }
+    assert diagnostic["state"] == {"status": "failed", "phase": "work", "work_runs": None}
+    directory = thread_dir(home, "graph-fail", app_dir=APP_DIR)
+    assert load_failure(directory)["phase"] == "work"
+    assert load_state(directory)["status"] == "failed"
+
+
+def test_graph_fail_thread_conflict_keeps_original_failure_untouched(tmp_path):
+    """同名已有失败线程冲突不能被包装成当前 --fail 的 work 诊断。"""
+    home = tmp_path / "home"
+    first = run_demo(home, "graph", "run", "--thread-id", "graph-conflict", "--fail")
+    assert first.returncode == 1
+    directory = thread_dir(home, "graph-conflict", app_dir=APP_DIR)
+    old_state = (directory / "state.json").read_bytes()
+    old_failure = (directory / "failure.json").read_bytes()
+    history_path = directory / "iterations" / "history.json"
+    old_history = history_path.read_bytes() if history_path.exists() else None
+
+    conflict = run_demo(home, "graph", "run", "--thread-id", "graph-conflict", "--fail")
+    assert conflict.returncode == 1
+    assert conflict.stdout == ""
+    assert "线程目录已存在且非空" in conflict.stderr
+    assert "demo: work 节点故障" not in conflict.stderr
+    assert (directory / "state.json").read_bytes() == old_state
+    assert (directory / "failure.json").read_bytes() == old_failure
+    assert (history_path.read_bytes() if history_path.exists() else None) == old_history
+
+    demo_home = tmp_path / "demo-home"
+    demo_thread = thread_dir(demo_home, "demo-graph-fail", app_dir=APP_DIR)
+    demo_thread.mkdir(parents=True)
+    (demo_thread / "state.json").write_bytes(old_state)
+    (demo_thread / "failure.json").write_bytes(old_failure)
+    demo_iterations = demo_thread / "iterations"
+    demo_iterations.mkdir()
+    if old_history is not None:
+        (demo_iterations / "history.json").write_bytes(old_history)
+    script = run_demo(demo_home, "demo")
+    assert script.returncode == 1
+    summary = json.loads(script.stdout)
+    assert summary["ok"] is False
+    assert summary["failed_step"] == "graph run --fail"
+    assert "线程目录已存在且非空" in summary["steps"][-1]["error"]
+
+
+def test_graph_parity_compares_engines_or_reports_skip(tmp_path):
+    """parity：两引擎比较相同读数；未安装 LangGraph 时明确 skipped 且 exit 0。"""
+    proc = run_demo(tmp_path / "home", "graph", "parity", "--seed", "42")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    if HAS_LANGGRAPH:
+        assert payload["status"] == "ok"
+        assert payload["equal"] is True
+        assert payload["minigraph"] == payload["langgraph"]
+        assert payload["minigraph"]["status"] == "awaiting_approval"
+        assert payload["minigraph"]["events"] == ["entry", "work", "gate"]
+    else:
+        assert payload["status"] == "skipped"
+        assert "未安装 langgraph" in payload["reason"]
+        assert payload["minigraph"]["status"] == "awaiting_approval"
+        assert payload["minigraph"]["events"] == ["entry", "work", "gate"]
+
+
+def test_graph_parity_comparison_branch_is_independent_of_langgraph(monkeypatch, tmp_path, capsys):
+    """即使环境没有 LangGraph，也执行相同/不同双引擎比较逻辑并核调用顺序。"""
+    from full_demo.commands import graph
+
+    calls = []
+    args = argparse.Namespace(home=tmp_path, thread_id=None, seed=73)
+
+    def fake_run(_args, *, home, thread_id, engine):
+        calls.append((engine, _args.seed, thread_id, home))
+        return {"status": "awaiting_approval", "phase": "gate", "work_value": 0.25, "events": ["entry", "work", "gate"]}
+
+    monkeypatch.setattr(graph, "_run_one", fake_run)
+    monkeypatch.setattr(graph, "HAS_LANGGRAPH", True)
+    assert graph._cmd_parity(args) == 0
+    same = json.loads(capsys.readouterr().out)
+    assert same["equal"] is True
+    assert [(engine, seed) for engine, seed, _, _ in calls] == [("minigraph", 73), ("langgraph", 73)]
+
+    calls.clear()
+
+    def fake_different(_args, *, home, thread_id, engine):
+        calls.append((engine, _args.seed, thread_id, home))
+        return {
+            "status": "awaiting_approval",
+            "phase": "gate",
+            "work_value": 0.25,
+            "events": ["entry", "work", "gate"] if engine == "minigraph" else ["entry", "work"],
+        }
+
+    monkeypatch.setattr(graph, "_run_one", fake_different)
+    assert graph._cmd_parity(args) == 1
+    different = json.loads(capsys.readouterr().out)
+    assert different["status"] == "failed"
+    assert different["equal"] is False
+    assert [(engine, seed) for engine, seed, _, _ in calls] == [("minigraph", 73), ("langgraph", 73)]
+
+    monkeypatch.setattr(graph, "HAS_LANGGRAPH", False)
+    calls.clear()
+    assert graph._cmd_parity(args) == 0
+    skipped = json.loads(capsys.readouterr().out)
+    assert skipped["status"] == "skipped"
+    assert [(engine, seed) for engine, seed, _, _ in calls] == [("minigraph", 73)]
+
+
+# --- store：快照 / diff / rollback / 并发锁 / 体积守卫 --------------------------
+
+
+def test_store_snapshot_diff_rollback_history(tmp_path):
+    """完整生命周期：snapshot → 修改 state → snapshot → diff → rollback → history。"""
+    home = tmp_path / "home"
+    thread_id = "store-lifecycle"
+    assert run_demo(home, "session", "run", "--thread-id", thread_id, "--seed", "42").returncode == 0
+
+    first = run_demo(home, "store", "snapshot", thread_id)
+    assert first.returncode == 0, first.stderr
+    assert json.loads(first.stdout)["snapshot"] == 2
+
+    changed = run_demo(home, "session", "resume", thread_id, "--reject", "修改快照")
+    assert changed.returncode == 0, changed.stderr
+    assert json.loads(changed.stdout)["work_runs"] == 2
+    second = run_demo(home, "store", "snapshot", thread_id)
+    assert second.returncode == 0, second.stderr
+    assert json.loads(second.stdout)["snapshot"] == 4
+
+    diff = run_demo(home, "store", "diff", thread_id, "2", "4")
+    assert diff.returncode == 0, diff.stderr
+    changes = json.loads(diff.stdout)["changes"]
+    assert changes["work_runs"] == {"from": 1, "to": 2}
+    assert changes["gate_rejections"] == {"from": 0, "to": 1}
+
+    rollback = run_demo(home, "store", "rollback", thread_id, "2")
+    assert rollback.returncode == 0, rollback.stderr
+    rolled = json.loads(rollback.stdout)
+    assert rolled["verified"] is True
+    assert rolled["state"]["work_runs"] == 1
+    assert load_state(thread_dir(home, thread_id, app_dir=APP_DIR))["work_runs"] == 1
+
+    history = run_demo(home, "store", "history", thread_id)
+    assert history.returncode == 0, history.stderr
+    history_payload = json.loads(history.stdout)
+    assert history_payload["count"] == 4
+    assert [item["n"] for item in history_payload["snapshots"]] == [1, 2, 3, 4]
+
+
+def test_store_lock_uses_two_processes_without_lost_updates(tmp_path):
+    """lock 启动两个进程并发写同一 state，writer 标记均保留。"""
+    home = tmp_path / "home"
+    thread_id = "store-lock"
+    assert run_demo(home, "session", "run", "--thread-id", thread_id).returncode == 0
+
+    for _ in range(2):
+        proc = run_demo(home, "store", "lock", thread_id)
+        assert proc.returncode == 0, proc.stderr
+        payload = json.loads(proc.stdout)
+        assert payload["processes"] == 2
+        assert sorted(payload["writers"]) == ["writer-a", "writer-b"]
+        assert payload["no_lost_updates"] is True
+    state = load_state(thread_dir(home, thread_id, app_dir=APP_DIR))
+    assert "writers" not in state
+    approved = run_demo(home, "session", "resume", thread_id, "--approve")
+    assert approved.returncode == 0, approved.stderr
+    assert json.loads(approved.stdout)["status"] == "done"
+
+
+def test_store_size_guard_rejects_over_256_kb_without_writing(tmp_path):
+    """写入超 256 KB state 时捕获明确的 StateTooLargeError，且无 state 文件。"""
+    home = tmp_path / "home"
+    thread_id = "store-too-large"
+    proc = run_demo(home, "store", "size", thread_id)
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "expected-error"
+    assert payload["error_type"] == "StateTooLargeError"
+    assert payload["limit_bytes"] == 256 * 1024
+    assert payload["state_written"] is False
+    assert not (thread_dir(home, thread_id, app_dir=APP_DIR) / "state.json").exists()
+
+    existing_id = "store-size-existing"
+    assert run_demo(home, "session", "run", "--thread-id", existing_id).returncode == 0
+    state_path = thread_dir(home, existing_id, app_dir=APP_DIR) / "state.json"
+    before = state_path.read_bytes()
+    existing = run_demo(home, "store", "size", existing_id)
+    assert existing.returncode == 0, existing.stderr
+    existing_payload = json.loads(existing.stdout)
+    assert existing_payload["state_existed_before"] is True
+    assert existing_payload["state_preserved"] is True
+    assert state_path.read_bytes() == before
 
 
 # --- review：内容评审循环（统一 app_dir） -------------------------------------
@@ -529,11 +847,28 @@ def test_predicate_spec_via_cli(tmp_path: Path):
 # --- demo 总剧本 -------------------------------------------------------------
 
 #: 总剧本的步骤清单（顺序敏感）：与 full_demo.commands.demo.steps() 同步。
-#: 21 步覆盖 13 个叶子命令（demo 自身除外），validate/run/status/require 等多次调用。
+#: 总剧本调用清单；每个已实现叶子至少出现一次（有状态工作流可重复调用）。
 DEMO_STEPS = [
     "graph engine",
+    "graph run",
+    "graph run --fail",
+    "graph parity",
+    "store seed",
+    "store snapshot",
+    "store mutate",
+    "store snapshot updated",
+    "store diff",
+    "store rollback",
+    "store history",
+    "store lock",
+    "store size",
     "session run",
+    "session gate",
+    "session project",
     "session resume --approve",
+    "session reject seed",
+    "session resume --reject",
+    "session auto-approve",
     "session inspect",
     "session run --fail",
     "session resume --recover",
@@ -563,12 +898,46 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert payload["ok"] is True
     assert "failed_step" not in payload
     assert [step["step"] for step in payload["steps"]] == DEMO_STEPS
-    assert len(payload["steps"]) == len(DEMO_STEPS) == 21
+    assert len(payload["steps"]) == len(DEMO_STEPS) == 38
 
     readings = {step["step"]: step for step in payload["steps"]}
     assert readings["graph engine"]["engine"] in ("minigraph", "langgraph")
+    assert readings["graph run"]["state"] == "awaiting_approval"
+    assert readings["graph run"]["events"] == ["entry", "work", "gate"]
+    assert readings["graph run"]["notes"] == ["seed: start", "work#1=0.639427"]
+    assert readings["graph run --fail"]["state"] == "failed"
+    assert readings["graph run --fail"]["failure_phase"] == "work"
+    assert readings["graph run --fail"]["recoverable"] is True
+    assert readings["graph parity"]["status"] in ("ok", "skipped")
+    assert readings["store seed"]["state"] == "awaiting_approval"
+    assert readings["store snapshot"]["snapshot"] == 2
+    assert readings["store mutate"]["work_runs"] == 2
+    assert readings["store snapshot updated"]["snapshot"] == 4
+    assert readings["store diff"]["from"] == 2 and readings["store diff"]["to"] == 4
+    assert "work_runs" in readings["store diff"]["changed_keys"]
+    assert readings["store rollback"]["verified"] is True
+    assert readings["store rollback"]["work_runs"] == 1
+    assert readings["store history"]["count"] == 4
+    assert readings["store history"]["snapshot_numbers"] == [1, 2, 3, 4]
+    assert readings["store lock"]["processes"] == 2
+    assert readings["store lock"]["writers"] == ["writer-a", "writer-b"]
+    assert readings["store lock"]["no_lost_updates"] is True
+    assert readings["store size"]["error_type"] == "StateTooLargeError"
+    assert readings["store size"]["limit_bytes"] == 256 * 1024
     assert readings["session run"]["state"] == "awaiting_approval"
+    assert readings["session gate"]["decision"] == "none"
+    assert readings["session gate"]["recover_phase"] == "work"
+    assert readings["session gate"]["reject_count"] == 0
+    assert readings["session project"]["projected"]["thread_id"] == "demo-session"
+    assert readings["session project"]["projected"]["status"] == "awaiting_approval"
+    assert set(readings["session project"]["projected"]) == {"thread_id", "status", "phase", "work_runs"}
     assert readings["session resume --approve"]["state"] == "done"
+    assert readings["session reject seed"]["state"] == "awaiting_approval"
+    assert readings["session resume --reject"]["gate_rejections"] == 1
+    assert readings["session resume --reject"]["work_runs"] == 2
+    assert readings["session auto-approve"]["state"] == "done"
+    assert readings["session auto-approve"]["gate_decision"] == "approved"
+    assert readings["session auto-approve"]["auto_approved"] is True
     assert readings["session inspect"]["iterations"] >= 1
     assert readings["session run --fail"]["state"] == "failed"
     assert readings["session run --fail"]["failure_phase"] == "work"
@@ -586,12 +955,19 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert readings["provider status opencode"]["logged_in"] is False
     assert readings["provider require opencode-go"]["logged_in"] is True
     statuses = {step["step"]: step["status"] for step in payload["steps"]}
-    # 两条预期失败路径被捕获，而不是让总剧本失败。
-    assert [name for name, status in statuses.items() if status != "ok"] == [
+    # 预期失败/跳过路径被识别，不会误判成总剧本失败。
+    assert [name for name, status in statuses.items() if status not in ("ok", "skipped")] == [
+        "graph run --fail",
+        "store size",
         "session run --fail",
         "provider require opencode",
     ]
-    assert {statuses["session run --fail"], statuses["provider require opencode"]} == {"expected-error"}
+    assert {
+        statuses["graph run --fail"],
+        statuses["store size"],
+        statuses["session run --fail"],
+        statuses["provider require opencode"],
+    } == {"expected-error"}
 
 
 def test_demo_without_home_uses_fresh_temp_home_each_time():
@@ -618,7 +994,7 @@ def test_demo_explicit_home_preserves_thread_conflict_and_data(tmp_path):
     assert second.returncode == 1
     payload = json.loads(second.stdout)
     assert payload["ok"] is False
-    assert payload["failed_step"] == "session run"
+    assert payload["failed_step"] == "graph run"
     assert load_state(directory) == original_state
     assert load_history(directory) == original_history
 
@@ -702,9 +1078,20 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
     actual = walk(tree.choices)
     test_coverage = {
         ("graph", "engine"): ("test_session_engine_switch_keeps_results", "test_demo_script_covers_all_subcommands"),
+        ("graph", "run"): ("test_graph_run_append_reducer_and_gate", "test_graph_run_fail_exposes_failure_snapshot"),
+        ("graph", "parity"): ("test_graph_parity_compares_engines_or_reports_skip",),
+        ("store", "snapshot"): ("test_store_snapshot_diff_rollback_history",),
+        ("store", "history"): ("test_store_snapshot_diff_rollback_history",),
+        ("store", "diff"): ("test_store_snapshot_diff_rollback_history",),
+        ("store", "rollback"): ("test_store_snapshot_diff_rollback_history",),
+        ("store", "lock"): ("test_store_lock_uses_two_processes_without_lost_updates",),
+        ("store", "size"): ("test_store_size_guard_rejects_over_256_kb_without_writing",),
         ("session", "run"): ("test_run_stops_at_gate", "test_demo_script_covers_all_subcommands"),
         ("session", "resume"): ("test_approve_then_done_with_snapshot", "test_failure_then_recover"),
         ("session", "inspect"): ("test_approve_then_done_with_snapshot", "test_demo_script_covers_all_subcommands"),
+        ("session", "gate"): ("test_session_gate_payload_and_project",),
+        ("session", "project"): ("test_session_gate_payload_and_project",),
+        ("session", "auto-approve"): ("test_session_auto_approve_is_noninteractive",),
         ("dag", "validate"): ("test_validate_example_specs", "test_validate_predicate_spec_via_cli"),
         ("dag", "run"): ("test_example_phase_sequences_differ", "test_predicate_spec_via_cli"),
         ("dag", "inspect"): ("test_dag_inspect_thread", "test_demo_script_covers_all_subcommands"),

@@ -18,17 +18,19 @@
 from __future__ import annotations
 
 import argparse
+import json
 from collections.abc import Mapping
 from functools import partial
 from typing import Any
 
-from loop_graph_core.cli import emit_json
-from loop_graph_core.clock import seeded_rng
+from loop_graph_core.cli import emit_json, runtime_error
+from loop_graph_core.clock import SystemClock, seeded_rng
 from loop_graph_core.gate import ENTRY_MODES, entry_node, gate_node, write_json
 from loop_graph_core.graph import END, GraphSpec
+from loop_graph_core.interaction import NonInteractiveInteraction
 from loop_graph_core.runtime import Runtime
-from loop_graph_core.session import inspect_thread, resume_thread, run_thread
-from loop_graph_core.store import load_history, new_thread_id, staged_artifacts
+from loop_graph_core.session import inspect_thread, project, resume_thread, run_thread
+from loop_graph_core.store import load_history, load_state, new_thread_id, staged_artifacts
 
 from ..common import (
     APP_DIR,
@@ -192,6 +194,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         "thread_id": thread_id,
         "entry_mode": "run",
         "seed": args.seed,
+        # 显式记录演示用恢复目标：若 work 失败，recover 允许回到此 phase。
+        "recover_phase": "work",
         "gate_rejections": 0,
         "max_gate_rejections": 3,
         "notes": [],
@@ -253,9 +257,85 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_gate(args: argparse.Namespace) -> int:
+    """查看实际 gate.json，并投影待审内容、recover 目标与 reject 计数。"""
+    directory = thread_directory(args.home, args.thread_id)
+    try:
+        state = load_state(directory)
+        gate_path = directory / "gate.json"
+        gate = json.loads(gate_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        return runtime_error(f"无法读取有效 gate.json（{directory / 'gate.json'}）：{exc}")
+    if not isinstance(gate, dict):
+        return runtime_error(f"gate.json 必须是 JSON 对象：{directory / 'gate.json'}")
+    emit_json(
+        {
+            "thread_id": args.thread_id,
+            "gate": gate,
+            "pending_content": {
+                "phase": state.get("phase"),
+                "work_value": state.get("work_value"),
+                "notes": state.get("notes", []),
+            },
+            "recover_phase": state.get("recover_phase"),
+            "reject_count": int(state.get("gate_rejections", 0)),
+        }
+    )
+    return 0
+
+
+def _cmd_project(args: argparse.Namespace) -> int:
+    """按字段列表调用框架 `project()`，展示稳定的 CLI 结果投影。"""
+    state = load_state(thread_directory(args.home, args.thread_id))
+    emit_json(project(state, tuple(args.fields)))
+    return 0
+
+
+def _cmd_auto_approve(args: argparse.Namespace) -> int:
+    """不读取 stdin 的自动审批：用 NonInteractiveInteraction + `auto_approve=True`。"""
+    rt = Runtime(
+        home=args.home,
+        clock=SystemClock(),
+        interaction=NonInteractiveInteraction(),
+        app_dir=APP_DIR,
+    )
+    thread_id = args.thread_id or new_thread_id(rt.clock, seeded_rng(args.seed), prefix="auto")
+    initial: dict[str, Any] = {
+        "thread_id": thread_id,
+        "entry_mode": "run",
+        "seed": args.seed,
+        "recover_phase": "work",
+        "gate_rejections": 0,
+        "max_gate_rejections": 3,
+        "notes": [],
+        "fail_next": False,
+    }
+    final = run_thread(
+        build_graph(rt, seeded_rng(args.seed)),
+        initial,
+        home=rt.home,
+        thread_id=thread_id,
+        clock=rt.clock,
+        max_steps=MAX_STEPS,
+        auto_approve=True,
+        app_dir=APP_DIR,
+        **_compile_options(args),
+    )
+    emit_json(
+        {
+            "thread_id": thread_id,
+            "status": final.get("status"),
+            "gate_decision": final.get("gate_decision"),
+            "events": final.get("events", []),
+            "auto_approved": final.get("status") == "done" and final.get("gate_decision") == "approved",
+        }
+    )
+    return 0
+
+
 def register(subparsers: SubParsers) -> None:
-    """`session {run,resume,inspect}`：会话编排（线程、门禁、失败、快照）。"""
-    group = subparsers.add_parser("session", help="会话编排：run / resume / inspect")
+    """`session {run,resume,inspect,gate,project,auto-approve}`：会话与门禁演示。"""
+    group = subparsers.add_parser("session", help="会话编排：run / resume / inspect / gate / project / auto-approve")
     sub = group.add_subparsers(dest="session_command", required=True)
 
     run_p = sub.add_parser("run", help="新建线程并跑到 gate")
@@ -276,3 +356,22 @@ def register(subparsers: SubParsers) -> None:
     add_thread_arg(inspect_p)
     inspect_p.add_argument("--history", action="store_true")
     inspect_p.set_defaults(func=_cmd_inspect, needs_home=True)
+
+    gate_p = sub.add_parser("gate", help="查看 gate payload / 待审内容 / recover 目标 / reject 计数")
+    add_thread_arg(gate_p)
+    gate_p.set_defaults(func=_cmd_gate, needs_home=True)
+
+    project_p = sub.add_parser("project", help="按指定字段投影线程 state")
+    add_thread_arg(project_p)
+    project_p.add_argument(
+        "--fields",
+        nargs="+",
+        default=["status", "thread_id", "phase", "work_runs", "gate_rejections"],
+        help="结果字段（缺失键显式输出 null）",
+    )
+    project_p.set_defaults(func=_cmd_project, needs_home=True)
+
+    auto_p = sub.add_parser("auto-approve", help="非交互自动审批（不读取 stdin）")
+    add_thread_arg(auto_p, positional=False)
+    add_seed(auto_p)
+    auto_p.set_defaults(func=_cmd_auto_approve, needs_home=True)

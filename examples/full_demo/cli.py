@@ -17,16 +17,15 @@ from loop_graph_core.graph.spec import GraphSpecError
 from loop_graph_core.session import SessionError
 from loop_graph_core.store import StoreError
 
-from .commands import dag, demo, graph, provider, review, session
+from .commands import dag, demo, graph, provider, review, session, store
 from .common import SubParsers, add_global_options, not_implemented
 
 #: 子命令模块注册表（顺序即 `--help` 里的顺序）。
-COMMANDS = (graph, session, dag, review, provider, demo)
+COMMANDS = (graph, session, dag, review, provider, store, demo)
 
 #: 设计 12 里尚未实现的命令入口：(组名, 迭代, 说明, 子命令)。
 #: 只进 `--help` 与占位解析器，不计入已实现能力；对应迭代落地时删除并建真实模块。
 PLANNED_COMMANDS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
-    ("store", "迭代 12", "线程存储与快照", ()),
     ("agent", "迭代 13", "工具循环", ()),
     ("debug", "迭代 14", "调试协议", ("dap", "cdp")),
     ("context", "迭代 15", "上下文检索", ()),
