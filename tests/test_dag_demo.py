@@ -157,14 +157,15 @@ def test_predicate_spec_end_to_end():
     库层端到端（CLI 路径见 `test_predicate_spec_via_cli`）：加载 JSON →
     build_graph(predicates=...) → 引擎执行；缺 registry 时构图期即失败（不是运行期）。
     """
-    from loop_graph_core.graph import HAS_LANGGRAPH, DagError, build_graph, compile_graph
+    from minimal_demo.dag_demo import DAGS_DIR as DEMO_DAGS_DIR
     from minimal_demo.dag_demo import (
-        DAGS_DIR as DEMO_DAGS_DIR,
         PREDICATE_SPEC,
         demo_predicates,
         demo_registry,
         load_dag,
     )
+
+    from loop_graph_core.graph import HAS_LANGGRAPH, DagError, build_graph, compile_graph
 
     dag = load_dag(DEMO_DAGS_DIR / PREDICATE_SPEC)
     assert dag.metadata["demo"] == "predicate"

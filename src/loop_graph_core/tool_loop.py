@@ -77,7 +77,7 @@ class ToolRegistry:
         if not isinstance(tool.name, str) or not tool.name:
             raise ValueError(f"工具名必须是非空字符串：{tool.name!r}")
         if not callable(tool.executor):
-            raise ValueError(f"工具执行器必须可调用：{tool.name!r} -> {tool.executor!r}")
+            raise TypeError(f"工具执行器必须可调用：{tool.name!r} -> {tool.executor!r}")
         if tool.name in self._tools:
             raise ValueError(f"工具已注册：{tool.name!r}（检查是否重复注册）")
         self._tools[tool.name] = tool
@@ -314,14 +314,14 @@ def tool_loop_node(
             else:
                 try:
                     full = _result_text(tool.executor(arguments))
-                except Exception as exc:  # 工具失败不得中断循环：记为错误观察值继续
+                except Exception as exc:  # noqa: BLE001 - 工具失败不得中断循环：记为错误观察值继续
                     error = _untrusted_summary(exc)
                 else:
                     result = _truncate(full, config.result_limit)
                     if config.archive is not None and len(full) > config.result_limit:
                         try:
                             config.archive(tool.name, full)
-                        except Exception as exc:  # 归档失败不得丢弃已成功的结果
+                        except Exception as exc:  # noqa: BLE001 - 归档失败不得丢弃已成功的结果
                             archive_error = _untrusted_summary(exc)
 
             record: dict[str, Any] = {

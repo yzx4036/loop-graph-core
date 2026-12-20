@@ -395,7 +395,7 @@ def _drain(process: subprocess.Popen[str]) -> None:
     """daemon 线程里把管道读干净；可能一直阻塞，但不会拖住公共 API。"""
     try:
         process.communicate()
-    except Exception:  # noqa: BLE001 - 清理线程只负责收敛，不允许再抛出
+    except Exception:  # noqa: BLE001, S110 - 清理线程只负责收敛，不允许再抛出；异常无需记录
         pass
 
 

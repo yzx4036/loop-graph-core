@@ -29,9 +29,9 @@ from loop_graph_core.graph import (
     GraphSpec,
     RecursionLimitError,
     StateValidationError,
-    build_graph as build_dag_graph,
     resolve_engine,
 )
+from loop_graph_core.graph import build_graph as build_dag_graph
 from loop_graph_core.graph.spec import GraphSpecError
 from loop_graph_core.interaction import ConsoleInteraction
 from loop_graph_core.runtime import Runtime

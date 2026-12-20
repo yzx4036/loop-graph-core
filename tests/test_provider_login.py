@@ -668,9 +668,12 @@ def test_posix_explicit_path_without_env(tmp_path):
 
 @contextmanager
 def _forbid_auth_json_reads():
-    """拦下 builtins.open 与 io.open：pathlib 的读取最终都走 io.open。"""
+    """拦下 builtins.open、io.open 与 pathlib 的读取入口：任何 auth.json 读取都必须被拦。"""
     original_open = builtins.open
     original_io_open = io.open
+    original_path_open = Path.open
+    original_read_text = Path.read_text
+    original_read_bytes = Path.read_bytes
 
     def guard(real):
         def wrapped(file, *args, **kwargs):
@@ -682,17 +685,28 @@ def _forbid_auth_json_reads():
 
     builtins.open = guard(original_open)
     io.open = guard(original_io_open)
+    Path.open = guard(original_path_open)
+    Path.read_text = guard(original_read_text)
+    Path.read_bytes = guard(original_read_bytes)
     try:
         yield
     finally:
         builtins.open = original_open
         io.open = original_io_open
+        Path.open = original_path_open
+        Path.read_text = original_read_text
+        Path.read_bytes = original_read_bytes
+
+
+def _read_via_builtin_open(path):
+    with open(path) as handle:
+        return handle.read()
 
 
 @pytest.mark.parametrize(
     "reader",
     [
-        pytest.param(lambda path: open(path), id="builtins-open"),
+        pytest.param(_read_via_builtin_open, id="builtins-open"),
         pytest.param(lambda path: path.read_text(), id="read-text"),
         pytest.param(lambda path: path.read_bytes(), id="read-bytes"),
     ],
@@ -701,9 +715,8 @@ def test_auth_json_guard_catches_real_reads(tmp_path, reader):
     """守卫自检：三种读取路径的「变异」都必须被拦下，主测试才有意义。"""
     auth = tmp_path / "auth.json"
     auth.write_text("{}", encoding="utf-8")
-    with _forbid_auth_json_reads():
-        with pytest.raises(AssertionError):
-            reader(auth)
+    with _forbid_auth_json_reads(), pytest.raises(AssertionError):
+        reader(auth)
 
 
 def test_never_reads_auth_json(tmp_path):
