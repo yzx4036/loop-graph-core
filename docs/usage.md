@@ -73,6 +73,29 @@ provider 登录示例使用离线 fake 后端，不读取凭据，也不启动 O
 .venv/bin/python -m full_demo provider require opencode     # 预期 exit 1，提示 opencode auth login
 ```
 
+### OpenCode Go 订阅验证
+
+先在已登录 OpenCode 的环境里检查登录态，并取得本地服务地址：
+
+```bash
+opencode service status
+.venv/bin/python -m full_demo subscription status
+```
+
+`subscription status` 执行真实的 `opencode auth list`，只输出 `opencode-go` 的结构化登录状态，不读取凭据。服务地址按 `opencode service status` 的结果设置；认证头由本地服务注册文件中的用户名和密码自行构造为 `Basic <base64(username:password)>`。不要把密码或完整认证头贴到日志或文档中。
+
+```bash
+# 将值替换为本机服务地址及自行构造的完整 Authorization 头
+export LOOP_OPENCODE_SERVER_URL="http://127.0.0.1:4096"
+export LOOP_OPENCODE_AUTH="Basic <base64(username:password)>"
+
+.venv/bin/python -m full_demo subscription models
+.venv/bin/python -m full_demo subscription live \
+  --model opencode-go/<model-id> --prompt "用一句话介绍自己"
+```
+
+PowerShell 可用 `$env:LOOP_OPENCODE_SERVER_URL=...` 和 `$env:LOOP_OPENCODE_AUTH=...` 设置变量。`models` 仅列出 `opencode-go` 模型 id；`live` 执行一次真实生成，可能消耗订阅额度。缺少地址或认证头时命令会提示先运行 `opencode service status`。
+
 一键运行所有已实现能力（包含预期失败路径，成功时总 exit 0）：
 
 ```bash

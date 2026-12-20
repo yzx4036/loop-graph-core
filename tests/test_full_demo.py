@@ -14,6 +14,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -40,7 +42,7 @@ requires_langgraph = pytest.mark.skipif(
 THREAD_ID = "demo-1"
 
 
-def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+def run_cli(*args: str, env_overrides: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """以子进程跑 `python -m full_demo ...`（真实 CLI 路径）。"""
     env = dict(os.environ)
     paths = [str(REPO_ROOT / "src"), str(REPO_ROOT / "examples")]
@@ -49,6 +51,8 @@ def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
     env["PYTHONPATH"] = os.pathsep.join(paths)
     # 子进程 stdout 是管道：argparse 的 --help 中文按 locale 编码写出，统一成 UTF-8 才能解码。
     env["PYTHONIOENCODING"] = "utf-8"
+    if env_overrides:
+        env.update(env_overrides)
     return subprocess.run(
         [sys.executable, "-m", "full_demo", *args],
         cwd=REPO_ROOT,
@@ -61,6 +65,57 @@ def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+class _SubscriptionHandler(BaseHTTPRequestHandler):
+    """本地订阅 HTTP fake：记录认证头并返回模型列表 / 生成文本。"""
+
+    authorization = "Basic test-only-secret"
+
+    def do_GET(self) -> None:
+        assert self.headers.get("Authorization") == self.authorization
+        if self.path != "/api/model":
+            self.send_error(404)
+            return
+        payload = [
+            {"providerID": "opencode-go", "id": "model-a"},
+            {"providerID": "other", "id": "hidden-model"},
+        ]
+        body = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        assert self.headers.get("Authorization") == self.authorization
+        size = int(self.headers["Content-Length"])
+        request = json.loads(self.rfile.read(size))
+        assert request["model"] == {"providerID": "opencode-go", "id": "model-a", "variant": "fast"}
+        body = json.dumps({"data": {"text": "fake subscription response"}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, _format: str, *args: object) -> None:
+        return
+
+
+@pytest.fixture
+def subscription_server():
+    """启动本地 fake HTTP 服务，测试完毕后关闭线程。"""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _SubscriptionHandler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        worker.join(timeout=5)
+        server.server_close()
+
+
 def run_demo(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
     """`python -m full_demo --home HOME ...`。"""
     return run_cli("--home", str(home), *args)
@@ -70,6 +125,91 @@ def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+class _SubscriptionBackend:
+    """替代真实 CLI 的 OpenCode 登录后端。"""
+
+    name = "opencode"
+
+    def __init__(self, logged_in: bool) -> None:
+        from loop_graph_core.provider_login import Integration
+
+        self.items = (
+            [Integration("OpenCode Go", "OpenCode Go", "stored", "opencode")]
+            if logged_in
+            else []
+        )
+
+    def list_integrations(self, env):
+        return self.items
+
+
+@pytest.mark.parametrize("logged_in", [True, False])
+def test_subscription_status_serializes_backend_status(logged_in):
+    """真实状态投影契约可通过 fake backend 覆盖已 / 未登录。"""
+    from full_demo.commands.subscription import _status
+
+    status = _status([_SubscriptionBackend(logged_in)])
+    assert status.to_dict()["provider"] == "opencode-go"
+    assert status.logged_in is logged_in
+
+
+def test_subscription_live_and_models_use_local_server(subscription_server, tmp_path):
+    """live / models CLI e2e 只连接本地 fake server，输出不包含认证头。"""
+    fake_cli = tmp_path / "fake-opencode.py"
+    fake_cli.write_text(
+        "print('Integration       Label       Source')\n"
+        "print('OpenCode Go       OpenCode Go                 stored')\n",
+        encoding="utf-8",
+    )
+    env = {
+        "LOOP_OPENCODE_SERVER_URL": subscription_server,
+        "LOOP_OPENCODE_AUTH": _SubscriptionHandler.authorization,
+        "OPENCODE_BIN": f'"{sys.executable}" "{fake_cli}"',
+    }
+    models = run_cli("subscription", "models", env_overrides=env)
+    assert models.returncode == 0, models.stderr
+    assert json.loads(models.stdout) == {"provider": "opencode-go", "models": ["model-a"]}
+    assert _SubscriptionHandler.authorization not in models.stdout + models.stderr
+
+    live = run_cli(
+        "subscription",
+        "live",
+        "--model",
+        "opencode-go/model-a#fast",
+        "--prompt",
+        "hello",
+        env_overrides=env,
+    )
+    assert live.returncode == 0, live.stderr
+    assert json.loads(live.stdout)["text"] == "fake subscription response"
+    assert _SubscriptionHandler.authorization not in live.stdout + live.stderr
+
+
+def test_subscription_commands_report_missing_server_config():
+    """缺服务地址或认证时返回可读 exit 1，不泄漏认证值。"""
+    proc = run_cli(
+        "subscription",
+        "models",
+        env_overrides={"LOOP_OPENCODE_SERVER_URL": "", "LOOP_OPENCODE_AUTH": ""},
+    )
+    assert proc.returncode == 1
+    assert "opencode service status" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
+@pytest.mark.skipif(
+    not (os.environ.get("LOOP_OPENCODE_SERVER_URL") and os.environ.get("LOOP_OPENCODE_AUTH")),
+    reason="缺少真实 OpenCode server 地址 / Authorization 环境变量",
+)
+def test_subscription_real_models_when_configured():
+    """有本地服务配置时执行真实模型列表请求；缺配置时明确 skip。"""
+    proc = run_cli("subscription", "models")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["provider"] == "opencode-go"
+    assert isinstance(payload["models"], list)
+
+
 # --- 入口与帮助 ---------------------------------------------------------------
 
 
@@ -77,7 +217,7 @@ def test_help_lists_subcommand_groups():
     """`--help` 列出已注册组与设计 12 全部计划入口，并标注未实现状态。"""
     proc = run_cli("--help")
     assert proc.returncode == 0, proc.stderr
-    for name in ("graph", "session", "dag", "review", "provider", "demo"):
+    for name in ("graph", "session", "dag", "review", "provider", "subscription", "demo"):
         assert name in proc.stdout
     for name in ("store", "agent", "debug", "context", "monitor", "llm", "patch", "artifacts"):
         assert name in proc.stdout
@@ -1493,6 +1633,7 @@ DEMO_STEPS = [
     "provider status opencode",
     "provider require opencode-go",
     "provider require opencode",
+    "subscription status",
 ]
 
 
@@ -1504,7 +1645,7 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert payload["ok"] is True
     assert "failed_step" not in payload
     assert [step["step"] for step in payload["steps"]] == DEMO_STEPS
-    assert len(payload["steps"]) == len(DEMO_STEPS) == 65
+    assert len(payload["steps"]) == len(DEMO_STEPS) == 66
 
     readings = {step["step"]: step for step in payload["steps"]}
     assert readings["graph engine"]["engine"] in ("minigraph", "langgraph")
@@ -1629,6 +1770,7 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert readings["provider list"]["backends"] == ["acme", "opencode"]
     assert readings["provider status opencode-go"]["logged_in"] is True
     assert readings["provider status opencode"]["logged_in"] is False
+    assert readings["subscription status"]["provider"] == "opencode-go"
     assert readings["provider require opencode-go"]["logged_in"] is True
     statuses = {step["step"]: step["status"] for step in payload["steps"]}
     # 预期失败/跳过路径被识别，不会误判成总剧本失败。
@@ -1824,11 +1966,17 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
         ("provider", "list"): ("test_provider_list_aggregates_fake_backends",),
         ("provider", "status"): ("test_provider_status_normalized_exact_match",),
         ("provider", "require"): ("test_provider_require_logged_in", "test_provider_require_not_logged_in_exits_1"),
+        ("subscription", "status"): ("test_subscription_status_serializes_backend_status",),
+        ("subscription", "live"): ("test_subscription_live_and_models_use_local_server",),
+        ("subscription", "models"): ("test_subscription_live_and_models_use_local_server",),
     }
     called_by_demo = {step.command for step in steps()}
     covered_by_tests = set(test_coverage)
     assert actual == covered_by_tests, f"测试覆盖清单与真实叶子不一致：actual={actual}, tests={covered_by_tests}"
-    assert actual == called_by_demo, f"demo 剧本未覆盖真实叶子：actual={actual}, demo={called_by_demo}"
+    intentionally_not_in_demo = {("subscription", "live"), ("subscription", "models")}
+    assert actual - intentionally_not_in_demo == called_by_demo, (
+        f"demo 覆盖集合与真实叶子不符：actual={actual}, demo={called_by_demo}"
+    )
     for path, test_names in test_coverage.items():
         for test_name in test_names:
             assert callable(globals().get(test_name)), f"{' '.join(path)} 缺少测试：{test_name}"

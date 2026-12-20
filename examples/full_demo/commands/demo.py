@@ -15,6 +15,7 @@
 - `dag validate` / `dag run`（三个示例规格）→ `dag inspect`；
 - `review run` → `resume --approve` → `inspect`；
 - `provider list` / `status` / `require`（含未登录错误路径的预期捕获）。
+- `subscription status`（真实 OpenCode Go 登录态检查，不发起生成请求）。
 
 每一步都在进程内走真实 CLI（`main(argv)`），捕获它的 stdout/stderr，并把显式
 `--engine` 透传给所有执行步骤；最终只输出一个 JSON 摘要：每步
@@ -840,6 +841,12 @@ def _step_provider_require_missing(name: str) -> StepFn:
     return step
 
 
+def _step_subscription_status(context: _Context) -> dict[str, Any]:
+    """真实查询 opencode-go 登录态，但不依赖本地 server 或发起模型调用。"""
+    payload = _ok(_invoke(context.argv("subscription", "status")))
+    return {"status": "ok", "provider": payload["provider"], "logged_in": payload["logged_in"]}
+
+
 # --- 剧本 --------------------------------------------------------------------
 
 
@@ -947,6 +954,11 @@ def steps() -> list[Step]:
                 "provider require opencode",
                 ("provider", "require"),
                 _step_provider_require_missing("opencode"),
+            ),
+            Step(
+                "subscription status",
+                ("subscription", "status"),
+                _step_subscription_status,
             ),
         ]
     )

@@ -32,6 +32,7 @@ from .commands import (
     review,
     session,
     store,
+    subscription,
 )
 from .common import add_global_options
 
@@ -42,6 +43,7 @@ COMMANDS = (
     dag,
     review,
     provider,
+    subscription,
     store,
     agent,
     debug,
