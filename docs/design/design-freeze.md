@@ -28,18 +28,18 @@
 | K3 | `events` 不接受调用方 reducer | 下游不能自定义 events 合并 | 引擎拥有记账权；文档化 |
 | K4 | 补丁落地依赖系统 `patch`（非 git 树） | 无 patch 的环境只能预览解析 | fail closed + 平台化安装提示 |
 
-## 3. 遗留项（下一迭代）
+## 3. 遗留项（状态回填于 2026-12-20）
 
 | # | 项 | 说明 | 入口 |
 |---|---|---|---|
-| O1 | 下游迁移 | GDW 与 BFL 改为依赖本框架，既有测试全绿 | `05-milestones` M2 |
-| O2 | LangGraph 原生能力 | checkpointer / interrupt / 并行分支的 parity 契约需重新设计 | M3 |
-| O3 | LLM 流式 | transport 目前一次性响应 | M3 |
-| O4 | CI 矩阵 | Linux/macOS/Windows × Python 3.10/3.12/3.14；有/无 langgraph | M3 |
-| O5 | API 冻结 | 0.2 前收口公开 API 与弃用策略 | M3 |
+| O1 | 下游迁移 | GDW 已迁移；BFL 的图装配与 LLM 层已并入 main，存储/锁/会话与补丁工具链待 BFL 收口 | `05-milestones` 0.3 并行线 |
+| O2 | LangGraph 原生能力 | 0.2 No-Go（interrupt / 并行；checkpointer 依赖 interrupt）；重评估触发 = 下游需求 | 0.3 迭代 8（T17） |
+| O3 | LLM 流式 | 已交付：`llm.stream()`（SSE、首块前重试、读取上限、脱敏），0.2.0 | 已收口 |
+| O4 | CI 矩阵 | 已交付：3 OS × Python 3.10/3.12/3.14 + langgraph 作业（`.github/workflows/ci.yml`） | 已收口 |
+| O5 | API 冻结 | 已定稿：分层与弃用策略见 §3-C，随 0.2.0 发布 | 已收口 |
 | O6 | 包发布 | 已定：**暂不发布到索引**；CHANGELOG 与版本策略已落地（启用方式见 §3-B） | 已收口 |
-| O7 | `Runtime` 扩展 | 是否需要 `Runtime.rng` / `Runtime.llm` 字段（当前由下游 partial 注入） | M2 迁移反馈 |
-| O8 | 补丁 verify | 「测试先红后绿」的验证语义留在下游；是否提供通用 verify 助手 | M2 迁移反馈 |
+| O7 | `Runtime` 扩展 | 定案：不加（§3-B T4，业务依赖用 `partial`/闭包注入） | 已收口 |
+| O8 | 补丁 verify | 定案：不做通用 verify（§3-B T5；将来若做走中性 `probe_patch`） | 已收口 |
 
 ## 3-B. 迭代 2 口径（T4/T5/T6 · 已定案 2026-12-19）
 
