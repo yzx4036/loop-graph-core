@@ -16,6 +16,8 @@ dependencies = []
 # 真正的 LangGraph 执行器（未安装时自动降级 minigraph）。
 # langgraph>=1.3 要求 Python>=3.11：3.10 上 extra 为空，自动走 minigraph。
 langgraph = ["langgraph>=1.3,<2; python_version >= '3.11'"]
+# CDP 调试客户端的 WebSocket 传输（debug/cdp.py 懒加载；不装也能用注入传输）。
+cdp = ["websocket-client>=1.6"]
 dev = ["pytest", "pytest-cov", "jsonschema", "ruff==0.17.8"]
 
 [tool.setuptools]
