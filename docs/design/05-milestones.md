@@ -215,4 +215,5 @@ T12（独立）         T14（全部之后）
 **执行状态**：迭代 11 ✅（2026-12-21）：#17/#18/#19 交付 `c7452d6`；Codex 一轮 6 must_fix 全部闭合；全量 522 passed / 7 skipped；wheel 非 editable 冒烟通过。
 迭代 12 ✅（2026-12-21）：#20/#21/#22 交付 `44d07fe`；Codex 一轮 6 must_fix 全部闭合；全量 537 passed / 7 skipped。
 迭代 13 ✅（2026-12-21）：#23/#24 交付 `1ef5d7b`；Codex 一轮 5 must_fix 全部闭合；全量 550 passed / 7 skipped。
+迭代 14 ✅（2026-12-21）：#25/#26 交付 `02087bc`；Codex 一轮 5 must_fix 全部闭合；全量 557 passed / 7 skipped。
 
