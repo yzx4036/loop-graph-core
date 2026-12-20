@@ -4,6 +4,7 @@
 
 - `graph engine`；
 - `agent run`（正常 / 预算超限 / 长结果归档 / 工具异常继续）；
+- `debug dap` / `debug cdp`（fake adapter / transport 会话及错误路径）；
 - `store snapshot` / `history` / `diff` / `rollback` / `lock` / `size`；
 - `session run` → `resume --approve` → `inspect`；
 - `session gate` / `project`；独立的 `resume --reject` 与 `auto-approve`；
@@ -532,6 +533,60 @@ def _step_agent_tool_error(context: _Context) -> dict[str, Any]:
     }
 
 
+def _step_debug_dap(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("debug", "dap")))
+    steps = payload["steps"]
+    if [item["step"] for item in steps] != [
+        "initialize",
+        "setBreakpoints",
+        "configurationDone",
+        "stackTrace",
+        "scopes",
+        "variables",
+        "next",
+        "stepIn",
+        "stepOut",
+        "disconnect",
+    ]:
+        raise RuntimeError(f"DAP 会话步骤不完整：{steps}")
+    return {
+        "status": "ok",
+        "steps": [item["step"] for item in steps],
+        "frame": steps[3]["frame"],
+        "variable": steps[5]["value"],
+    }
+
+
+def _step_debug_failure(context: _Context, mode: str, hint: str) -> dict[str, Any]:
+    result = _invoke(context.argv("debug", "dap", mode))
+    return _expect_error(result, hint=hint)
+
+
+def _step_debug_cdp(context: _Context) -> dict[str, Any]:
+    payload = _ok(_invoke(context.argv("debug", "cdp")))
+    if (
+        payload["request_id_matched"] is not True
+        or payload["max_active_exchanges"] != 1
+        or payload["events"] != ["Runtime.consoleAPICalled", "Page.loadEventFired"]
+        or payload["close_bounded"] is not True
+        or payload["close_idempotent"] is not True
+    ):
+        raise RuntimeError(f"CDP fake transport 读数异常：{payload}")
+    return {
+        "status": "ok",
+        "request_ids": payload["request_ids"],
+        "max_active_exchanges": payload["max_active_exchanges"],
+        "events": payload["events"],
+        "close_bounded": payload["close_bounded"],
+        "close_idempotent": payload["close_idempotent"],
+    }
+
+
+def _step_debug_cdp_failure(context: _Context, mode: str, hint: str) -> dict[str, Any]:
+    result = _invoke(context.argv("debug", "cdp", mode))
+    return _expect_error(result, hint=hint)
+
+
 def _step_review_run(context: _Context) -> dict[str, Any]:
     payload = _ok(
         _invoke(context.argv("review", "run", "--thread-id", REVIEW_THREAD, "--topic", "总剧本评审"))
@@ -620,6 +675,32 @@ def steps() -> list[Step]:
         Step("agent run --budget-exceeded", ("agent", "run"), _step_agent_budget),
         Step("agent run --long-result", ("agent", "run"), _step_agent_long_result),
         Step("agent run --tool-error", ("agent", "run"), _step_agent_tool_error),
+        Step("debug dap", ("debug", "dap"), _step_debug_dap),
+        Step(
+            "debug dap --timeout",
+            ("debug", "dap"),
+            lambda context: _step_debug_failure(
+                context, "--timeout", "DAP 请求 'initialize' 的响应"
+            ),
+        ),
+        Step(
+            "debug dap --half-frame",
+            ("debug", "dap"),
+            lambda context: _step_debug_failure(context, "--half-frame", "正文中途结束"),
+        ),
+        Step("debug cdp", ("debug", "cdp"), _step_debug_cdp),
+        Step(
+            "debug cdp --missing-dependency",
+            ("debug", "cdp"),
+            lambda context: _step_debug_cdp_failure(context, "--missing-dependency", "[cdp]"),
+        ),
+        Step(
+            "debug cdp --timeout",
+            ("debug", "cdp"),
+            lambda context: _step_debug_cdp_failure(
+                context, "--timeout", "CDP 请求 'Runtime.enable' 的响应"
+            ),
+        ),
     ]
     for name in SPECS:
         entries.append(Step(f"dag validate {name}", ("dag", "validate"), _step_dag_validate(name)))

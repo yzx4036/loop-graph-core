@@ -57,6 +57,7 @@ def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
         encoding="utf-8",
         env=env,
         check=False,
+        timeout=90,
     )
 
 
@@ -84,12 +85,12 @@ def test_help_lists_subcommand_groups():
     graph_help = run_cli("graph", "--help").stdout
     assert "run" in graph_help and "parity" in graph_help
     debug_help = run_cli("debug", "--help").stdout
-    assert "dap" in debug_help and "cdp" in debug_help and "迭代 14 未实现" in debug_help
+    assert "dap" in debug_help and "cdp" in debug_help and "并发" in debug_help
     store_help = run_cli("store", "--help").stdout
     assert all(name in store_help for name in ("snapshot", "history", "diff", "rollback", "lock", "size"))
     agent_help = run_cli("agent", "--help").stdout
     assert "run" in agent_help
-    assert "迭代 14 未实现" in proc.stdout
+    assert "迭代 14 已实现" in proc.stdout
     assert "迭代 15 未实现" in proc.stdout
     assert "未实现" in proc.stdout
 
@@ -592,6 +593,124 @@ def test_agent_tool_error_is_observation_and_loop_continues(tmp_path):
     assert payload["history_count"] == 2
 
 
+# --- debug：fake adapter DAP 会话 ----------------------------------------------
+
+
+def test_debug_dap_fake_adapter_full_session():
+    """内存管道 fake adapter 完成初始化、断点、栈变量、单步及断开。"""
+    proc = run_cli("debug", "dap")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "ok"
+    assert [item["step"] for item in payload["steps"]] == [
+        "initialize",
+        "setBreakpoints",
+        "configurationDone",
+        "stackTrace",
+        "scopes",
+        "variables",
+        "next",
+        "stepIn",
+        "stepOut",
+        "disconnect",
+    ]
+    assert payload["steps"][0]["capabilities"]["supportsStepIn"] is True
+    assert payload["steps"][1]["verified"] is True
+    assert payload["steps"][2]["event"] == "stopped"
+    assert payload["steps"][3]["frame"] == "main"
+    assert payload["steps"][5]["value"] == "42"
+    assert all(item["success"] is True for item in payload["steps"][6:])
+
+
+@pytest.mark.parametrize(
+    ("mode", "message", "operation"),
+    [
+        ("--timeout", "超时", "DAP 请求 'initialize' 的响应"),
+        ("--half-frame", "正文中途结束", "DAP 流在消息正文中途结束"),
+    ],
+)
+def test_debug_dap_failure_modes_are_readable(mode: str, message: str, operation: str):
+    """无响应与半截帧均返回 DAPError 可读诊断、退出码 1、stdout 为空。"""
+    from full_demo.commands.debug import _dap_session
+
+    from loop_graph_core.debug.dap import DAPError
+
+    proc = run_cli("debug", "dap", mode)
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    assert message in proc.stderr
+    assert "DAP" in proc.stderr
+    assert operation in proc.stderr
+    assert "Traceback" not in proc.stderr
+    with pytest.raises(DAPError, match=message):
+        _dap_session(timeout_demo=mode == "--timeout", half_frame=mode == "--half-frame")
+
+
+def test_debug_cdp_fake_transport_id_events_concurrency_and_close():
+    """CDP fake transport 验证乱序响应 id、事件取队列、并发串行和幂等有界 close。"""
+    proc = run_cli("debug", "cdp")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "ok"
+    assert payload["request_id_matched"] is True
+    assert set(payload["request_ids"]) == {"Page.enable", "Runtime.enable"}
+    assert sorted(payload["request_ids"].values()) == [1, 2]
+    assert payload["max_active_exchanges"] == 1
+    assert payload["events"] == ["Runtime.consoleAPICalled", "Page.loadEventFired"]
+    assert payload["event_queue_empty"] is True
+    assert payload["close_bounded"] is True
+    assert payload["close_idempotent"] is True
+
+
+@pytest.mark.parametrize(
+    ("mode", "message", "operation"),
+    [
+        ("--missing-dependency", "[cdp]", "websocket-client"),
+        ("--timeout", "超时", "CDP 请求 'Runtime.enable' 的响应"),
+    ],
+)
+def test_debug_cdp_error_modes_are_readable(mode: str, message: str, operation: str):
+    """缺可选依赖和 fake 无响应都返回可读 CDPError 并退出码 1。"""
+    from full_demo.commands.debug import _cmd_cdp
+
+    proc = run_cli("debug", "cdp", mode)
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    assert message in proc.stderr
+    assert "CDP" in proc.stderr or "websocket-client" in proc.stderr
+    assert operation in proc.stderr
+    assert "Traceback" not in proc.stderr
+    args = argparse.Namespace(missing_dependency=mode == "--missing-dependency", timeout=mode == "--timeout")
+    assert _cmd_cdp(args) == 1
+    if mode == "--timeout":
+        from full_demo.commands.debug import _FakeCDPTransport
+
+        from loop_graph_core.debug.cdp import CDPClient, CDPError
+
+        client = CDPClient(
+            "ws://fake.invalid/devtools",
+            transport_factory=lambda _url, _timeout: _FakeCDPTransport(timeout_mode=True),
+            timeout=0.02,
+        )
+        with pytest.raises(CDPError, match="Runtime.enable"):
+            client.send("Runtime.enable")
+
+
+def test_cdp_missing_dependency_is_translated_by_framework(monkeypatch):
+    """导入边界抛 ImportError 后由框架转换为带 extra 指引的 CDPError。"""
+    from loop_graph_core.debug import cdp
+
+    def missing_websocket(name: str, package: str | None = None):
+        if name == "websocket":
+            raise ImportError("simulated absent optional dependency")
+        raise AssertionError(f"unexpected import: {name} ({package})")
+
+    monkeypatch.setattr(cdp.importlib, "import_module", missing_websocket)
+    with pytest.raises(cdp.CDPError, match=r'loop-graph-core\[cdp\]') as caught:
+        cdp.CDPClient("ws://fake.invalid/devtools").send("Runtime.enable")
+    assert "websocket-client" in str(caught.value)
+
+
 # --- store：快照 / diff / rollback / 并发锁 / 体积守卫 --------------------------
 
 
@@ -1048,6 +1167,12 @@ DEMO_STEPS = [
     "agent run --budget-exceeded",
     "agent run --long-result",
     "agent run --tool-error",
+    "debug dap",
+    "debug dap --timeout",
+    "debug dap --half-frame",
+    "debug cdp",
+    "debug cdp --missing-dependency",
+    "debug cdp --timeout",
     "dag validate happy_path.json",
     "dag validate fix_path.json",
     "dag validate predicate_path.json",
@@ -1078,7 +1203,7 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert payload["ok"] is True
     assert "failed_step" not in payload
     assert [step["step"] for step in payload["steps"]] == DEMO_STEPS
-    assert len(payload["steps"]) == len(DEMO_STEPS) == 46
+    assert len(payload["steps"]) == len(DEMO_STEPS) == 52
 
     readings = {step["step"]: step for step in payload["steps"]}
     assert readings["graph engine"]["engine"] in ("minigraph", "langgraph")
@@ -1099,6 +1224,32 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert readings["agent run --long-result"]["archive_exists"] is True
     assert readings["agent run --tool-error"]["history_count"] == 2
     assert readings["agent run --tool-error"]["final_answer"] == "工具结果已汇总：42"
+    assert readings["debug dap"]["steps"] == [
+        "initialize",
+        "setBreakpoints",
+        "configurationDone",
+        "stackTrace",
+        "scopes",
+        "variables",
+        "next",
+        "stepIn",
+        "stepOut",
+        "disconnect",
+    ]
+    assert readings["debug dap"]["frame"] == "main"
+    assert readings["debug dap"]["variable"] == "42"
+    assert "DAP 请求 'initialize' 的响应" in readings["debug dap --timeout"]["error"]
+    assert "正文中途结束" in readings["debug dap --half-frame"]["error"]
+    assert set(readings["debug cdp"]["request_ids"].values()) == {1, 2}
+    assert readings["debug cdp"]["max_active_exchanges"] == 1
+    assert readings["debug cdp"]["events"] == [
+        "Runtime.consoleAPICalled",
+        "Page.loadEventFired",
+    ]
+    assert readings["debug cdp"]["close_bounded"] is True
+    assert readings["debug cdp"]["close_idempotent"] is True
+    assert "[cdp]" in readings["debug cdp --missing-dependency"]["error"]
+    assert "CDP 请求 'Runtime.enable' 的响应" in readings["debug cdp --timeout"]["error"]
     assert readings["store seed"]["state"] == "awaiting_approval"
     assert readings["store snapshot"]["snapshot"] == 2
     assert readings["store mutate"]["work_runs"] == 2
@@ -1161,12 +1312,20 @@ def test_demo_script_covers_all_subcommands(tmp_path):
         "store size",
         "session run --fail",
         "agent run --budget-exceeded",
+        "debug dap --timeout",
+        "debug dap --half-frame",
+        "debug cdp --missing-dependency",
+        "debug cdp --timeout",
         "dag invalid",
         "provider require opencode",
     ]
     assert {
         statuses["graph run --fail"],
         statuses["agent run --budget-exceeded"],
+        statuses["debug dap --timeout"],
+        statuses["debug dap --half-frame"],
+        statuses["debug cdp --missing-dependency"],
+        statuses["debug cdp --timeout"],
         statuses["store size"],
         statuses["session run --fail"],
         statuses["dag invalid"],
@@ -1289,6 +1448,14 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
             "test_agent_budget_exceeded_is_explicit_error",
             "test_agent_long_result_is_truncated_and_archived",
             "test_agent_tool_error_is_observation_and_loop_continues",
+        ),
+        ("debug", "dap"): (
+            "test_debug_dap_fake_adapter_full_session",
+            "test_debug_dap_failure_modes_are_readable",
+        ),
+        ("debug", "cdp"): (
+            "test_debug_cdp_fake_transport_id_events_concurrency_and_close",
+            "test_debug_cdp_error_modes_are_readable",
         ),
         ("store", "snapshot"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "history"): ("test_store_snapshot_diff_rollback_history",),
