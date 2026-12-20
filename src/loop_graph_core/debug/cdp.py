@@ -156,6 +156,16 @@ def _is_response_to(message: Mapping[str, Any], seq: int) -> bool:
     return isinstance(message_id, int) and not isinstance(message_id, bool) and message_id == seq
 
 
+def _remaining(deadline: float, timeout: float) -> float:
+    """deadline 的剩余预算：非负，且不超过本次请求的名义 ``timeout``。
+
+    ``deadline = monotonic() + timeout`` 再相减会有浮点误差（可能略大于名义
+    值），直接用会让传给工厂 / ``settimeout`` 的预算超出本次请求的承诺；
+    钳制后语义正确。
+    """
+    return max(0.0, min(deadline - time.monotonic(), timeout))
+
+
 class CDPClient:
     """同步 CDP 客户端：请求按 id 关联，事件入队留给 :meth:`wait_event`。
 
@@ -187,7 +197,7 @@ class CDPClient:
 
     def _acquire(self, deadline: float, timeout: float, what: str) -> None:
         """在 deadline 内取 I/O 锁；预算耗尽或被长请求占着就立刻 CDPError。"""
-        remaining = deadline - time.monotonic()
+        remaining = _remaining(deadline, timeout)
         if remaining <= 0:
             raise CDPError(f"等待 {what} 超时（{timeout:g}s），还没轮到本请求")
         if not self._lock.acquire(timeout=remaining):
@@ -204,7 +214,7 @@ class CDPClient:
                 return self._transport
             if self._closed:
                 raise CDPError("CDP 连接已关闭")
-        remaining = deadline - time.monotonic()
+        remaining = _remaining(deadline, timeout)
         if remaining <= 0:
             raise CDPError(f"等待 CDP 连接超时（{timeout:g}s）")
         factory = self._transport_factory or _open_websocket
@@ -219,7 +229,7 @@ class CDPClient:
                 self._transport = transport
                 return transport
         # 建连期间被 close：锁外有界收掉新连接，请求拒绝。
-        self._close_transport(transport, max(0.0, deadline - time.monotonic()))
+        self._close_transport(transport, _remaining(deadline, timeout))
         raise CDPError("CDP 连接已关闭")
 
     def _require_transport(self) -> CDPTransport:
@@ -274,7 +284,7 @@ class CDPClient:
     def _recv_message(self, deadline: float, what: str, timeout: float) -> dict[str, Any]:
         """在 deadline 内收一条 JSON 对象消息；超时 / 关闭 / 垃圾数据分别报错。"""
         transport = self._require_transport()
-        remaining = deadline - time.monotonic()
+        remaining = _remaining(deadline, timeout)
         if remaining <= 0:
             raise CDPError(f"等待 {what} 超时（{timeout:g}s）")
         try:
@@ -297,7 +307,7 @@ class CDPClient:
         timeout: float,
     ) -> None:
         """写入一条请求；同一 deadline 通过 ``settimeout`` 也约束阻塞写。"""
-        remaining = deadline - time.monotonic()
+        remaining = _remaining(deadline, timeout)
         if remaining <= 0:
             raise CDPError(f"发送 CDP 请求 {method!r} 超时（{timeout:g}s）")
         try:

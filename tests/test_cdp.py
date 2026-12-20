@@ -21,6 +21,10 @@ import pytest
 
 from loop_graph_core.debug import CDPClient, CDPError
 
+# 预算断言只留浮点误差级别的容差：deadline 加减的舍入误差约 1e-14，
+# 而「误用固定 self.timeout」这类回归至少差一个数量级（如 10 vs 0.05）。
+BUDGET_EPS = 1e-6
+
 # --- 测试基础设施 --------------------------------------------------------------
 
 
@@ -206,7 +210,7 @@ def test_transport_factory_receives_url_and_timeout():
     assert len(calls) == 1
     url, budget = calls[0]
     assert url == "ws://example.test/devtools"
-    assert 0 < budget <= 3.5  # 建连用的是本次剩余预算，不是固定的 self.timeout
+    assert 0 < budget <= 3.5 + BUDGET_EPS  # 建连用的是本次剩余预算，不是固定的 self.timeout
 
 
 def test_transport_factory_oserror_is_wrapped():
@@ -321,7 +325,7 @@ def test_send_timeout_is_reported():
         run_bounded(lambda: client.send("Debugger.enable"))
     # deadline 同时约束写与读：每次 I/O 前都 settimeout(remaining)。
     assert transport.timeouts
-    assert all(0 < value <= 0.05 for value in transport.timeouts)
+    assert all(0 < value <= 0.05 + BUDGET_EPS for value in transport.timeouts)
 
 
 # --- deadline 预算：锁 / 建连 / 写 / 收共用（M6） ---------------------------------
@@ -389,7 +393,16 @@ def test_factory_timeout_uses_remaining_budget():
 
     client = CDPClient("ws://x", transport_factory=factory, timeout=10.0)
     client.send("Runtime.enable", timeout=0.05)
-    assert calls and 0 < calls[0] <= 0.05  # 本次预算，不是固定的 self.timeout
+    assert calls and 0 < calls[0] <= 0.05 + BUDGET_EPS  # 本次预算，不是固定的 self.timeout
+
+
+def test_remaining_budget_is_clamped_to_nominal_timeout():
+    from loop_graph_core.debug.cdp import _remaining  # 白盒：钳制是纯函数
+
+    # deadline 远在未来时，预算也不得超过本次名义 timeout
+    assert _remaining(time.monotonic() + 1.0, 0.05) == 0.05
+    # deadline 已过：非负
+    assert _remaining(time.monotonic() - 1.0, 0.05) == 0.0
 
 
 def test_transport_timeout_error_maps_to_timeout():
