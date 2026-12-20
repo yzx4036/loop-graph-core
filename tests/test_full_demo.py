@@ -941,6 +941,13 @@ def test_llm_error_classifies_and_redacts_fake_credential():
 @pytest.mark.parametrize("newline", ["lf", "crlf"])
 def test_patch_cli_parses_previews_applies_and_reverts(newline):
     """临时仓库补丁完成 parse、dry-run、apply、revert 并恢复原文。"""
+    from full_demo.commands.patch import _demo_patch
+
+    patch_text = _demo_patch(newline)
+    header, hunk = patch_text.split("@@ -1 +1 @@\n", maxsplit=1)
+    assert "\r" not in header
+    assert hunk == ("-before\r\n+after\r\n" if newline == "crlf" else "-before\n+after\n")
+
     proc = run_cli("patch", "run", "--newline", newline)
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
