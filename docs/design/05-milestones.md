@@ -216,4 +216,5 @@ T12（独立）         T14（全部之后）
 迭代 12 ✅（2026-12-21）：#20/#21/#22 交付 `44d07fe`；Codex 一轮 6 must_fix 全部闭合；全量 537 passed / 7 skipped。
 迭代 13 ✅（2026-12-21）：#23/#24 交付 `1ef5d7b`；Codex 一轮 5 must_fix 全部闭合；全量 550 passed / 7 skipped。
 迭代 14 ✅（2026-12-21）：#25/#26 交付 `02087bc`；Codex 一轮 5 must_fix 全部闭合；全量 557 passed / 7 skipped。
+迭代 15 ✅（2026-12-21）：#27/#28/#29 交付 `a32f3b8`；Codex 一轮 7 must_fix 全部闭合；全量 579 passed / 7 skipped。**v0.3.2 全功能 demo 收官**（13 票全部交付）。
 
