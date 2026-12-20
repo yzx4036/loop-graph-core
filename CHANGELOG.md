@@ -3,6 +3,33 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.3.2 - 2026-12-21
+
+### Added
+
+- **full_demo 单 demo**（#16/#17–#29）：合并 `minimal_demo` / `review_loop` 为一个 demo CLI，
+  覆盖框架全部能力并跟随框架迭代：
+  - `graph`：run / parity / engine / 失败快照；`store`：快照 / history / diff / rollback / 跨进程锁 / 体积守卫
+  - `session`：run / resume（approve·reject·recover）/ gate / project / auto-approve
+  - `dag`：validate / run / inspect / metadata / predicate / state / invalid
+  - `agent`：工具循环（预算、截断归档、异常继续）
+  - `debug`：DAP（fake adapter）/ CDP（fake transport）
+  - `context`：多知识库根 / 片段 / 文档索引 / 逃逸拒绝
+  - `monitor`：采样 / diff / 阈值判定
+  - `llm`：mock / SSE 流式 / 错误分类与脱敏；`patch`：解析 / 预览 / apply / revert（逐字节往返）；
+    `artifacts`：清单 / 导出；`provider`：多 provider fake backend 登录验证
+  - `python -m full_demo demo` 一键总剧本
+- `cdp` 可选 extra（`websocket-client`）。
+
+### Changed
+
+- 打包切换为 `full_demo`；`minimal_demo` / `review_loop` 删除（能力全部并入）。
+
+### Fixed
+
+- 补丁演示按目标换行生成 hunk：macOS 的 BSD patch 不再拒绝 CRLF。
+- CDP 剩余预算钳制到名义超时：修 Windows CI 浮点断言抖动。
+
 ## 0.3.1 - 2026-12-20
 
 ### Docs
