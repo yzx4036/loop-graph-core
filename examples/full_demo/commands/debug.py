@@ -96,7 +96,7 @@ def _adapter_loop(
     reader: _PipeReader,
     writer: _PipeWriter,
     *,
-    delay_first_response: threading.Event | None = None,
+    release_first_response: threading.Event | None = None,
     half_frame: bool = False,
 ) -> None:
     """fake adapter 按 Content-Length 读请求并写响应、事件。"""
@@ -112,9 +112,10 @@ def _adapter_loop(
             if half_frame:
                 writer.write(b"Content-Length: 40\r\n\r\n{\"type\":\"response\"")
                 return
-            if delay_first_response is not None and first:
+            if release_first_response is not None and first:
                 first = False
-                delay_first_response.wait(0.15)
+                if not release_first_response.wait(10.0):
+                    return
             expected_commands = (
                 "initialize",
                 "setBreakpoints",
@@ -212,21 +213,26 @@ def _adapter_loop(
 def _dap_session(*, timeout_demo: bool = False, half_frame: bool = False) -> dict[str, Any]:
     """跑完整 fake DAP 会话并确保 adapter 线程在所有路径都可 join。"""
     client_reader, client_writer, adapter_reader, adapter_writer = _memory_pipe()
-    delay = threading.Event() if timeout_demo else None
+    release_response = threading.Event() if timeout_demo else None
     adapter = threading.Thread(
         target=_adapter_loop,
         args=(adapter_reader, adapter_writer),
-        kwargs={"delay_first_response": delay, "half_frame": half_frame},
+        kwargs={"release_first_response": release_response, "half_frame": half_frame},
         name="fake-dap-adapter",
         daemon=True,
     )
     adapter.start()
-    client = DAPClient(client_reader, client_writer, timeout=0.04 if timeout_demo else 1.0)
+    client = DAPClient(client_reader, client_writer, timeout=0.2 if timeout_demo else 1.0)
     client.start()
     steps: list[dict[str, Any]] = []
     try:
         if timeout_demo or half_frame:
-            client.initialize(adapter_id="fake")
+            try:
+                client.initialize(adapter_id="fake")
+            except DAPError:
+                if timeout_demo and release_response is not None:
+                    release_response.set()
+                raise
             raise RuntimeError("异常演示意外成功")
         initialized = client.initialize(adapter_id="fake")
         steps.append({"step": "initialize", "capabilities": initialized.get("body", {})})
@@ -258,10 +264,10 @@ def _dap_session(*, timeout_demo: bool = False, half_frame: bool = False) -> dic
         steps.append({"step": "disconnect", "success": disconnected.get("success")})
         return {"steps": steps}
     finally:
-        if delay is not None:
-            delay.set()
+        if release_response is not None:
+            release_response.set()
         client_writer.close()
-        adapter.join(timeout=1.0)
+        adapter.join(timeout=10.0)
         client.join(timeout=1.0)
         if adapter.is_alive():
             adapter_writer.close()
