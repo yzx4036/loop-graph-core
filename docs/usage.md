@@ -6,13 +6,15 @@
 ## 1. 安装
 
 ```bash
-cd ~/_Proj/_LangGraphProj/loop-graph-core
+cd /path/to/loop-graph-core
 python3 -m venv .venv
 source .venv/bin/activate          # Windows：.venv\Scripts\Activate.ps1
 
 pip install -e ".[dev]"            # 零依赖基线
 pip install -e ".[dev,langgraph]"  # 可选：真正的 LangGraph 执行器
 ```
+
+> 下文命令统一写 `.venv/bin/python`；Windows 上换成 `.venv\Scripts\python`（或先激活虚拟环境后用 `python`）。
 
 不装任何第三方运行时依赖也能跑（minigraph 引擎）。
 

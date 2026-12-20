@@ -1,6 +1,6 @@
 # 编码结果（0.1.0：LangGraph-first 反哺）
 
-> 本文件记录 0.1.0 轮的交付；**0.2.x 的最新读数以 [design-freeze](design/design-freeze.md) §4 为准**
+> 本文件记录 0.1.0 轮的交付；**0.x 最新读数以 [design-freeze](design/design-freeze.md) §4 为准**（0.3 迭代线见 [05-milestones](design/05-milestones.md)）。
 > （115 passed、双引擎 parity、CI 全绿）。
 
 > 仓库：`/Users/zxy/_Proj/_LangGraphProj/loop-graph-core` · 包名 `loop_graph_core` · 版本 0.1.0

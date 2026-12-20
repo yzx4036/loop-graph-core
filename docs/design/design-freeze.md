@@ -79,6 +79,10 @@
 | 8 | `python -m review_loop --home /tmp/rl run --thread-id r1` | `awaiting_approval`；`attempts=2`；自定义 app_dir `.review-loop` |
 | 9 | `python -m review_loop resume r1 --approve` | `status=done` |
 | 10 | Codex 对抗审查（T10/T11 diff） | 首轮 `adjust`（5 must_fix）→ 定向复核再 3 must_fix → 全部闭合 |
+| 11 | `pytest -q --cov=loop_graph_core --cov-report=term`（0.3 线基线，2026-12-20） | `71%`（2704 stmts / 697 miss / 936 branch / 164 brpart；188 passed, 1 skipped） |
+
+> 覆盖率读数与环境有关：无系统 `patch` 可执行文件时 8 项跳过 → `63%`（180 passed, 9 skipped）。
+> CI（ubuntu runner 有 patch）按 71% 量级；阈值暂不设硬门，基线稳定后再定。
 
 环境：macOS（darwin），Python 3.14.6，pytest 9.2.0，ruff 0.17.8，langgraph 1.3.4。
 
@@ -99,7 +103,7 @@
 | GDW 迁移收口 | v0.8 已推送；CI 改为公开仓安装 + 双引擎矩阵 |
 | GDW CI 既有红 | 编码断言 `file -I` 在 runner 上全量失败（v0.7 起即红）；已加诊断并暴露 stderr，待下一轮 CI 读数 |
 | BFL 迁移 | LLM 层与图装配均已合入 BFL main（`747a831`；`phase`→`mode` + GraphSpec/compile_graph，删除本地 minigraph，双引擎 190 tests OK，CI 9/9 绿）；工具链/runner 因上游并发开发推迟 |
-| 口径决策 | T4「Runtime 不加 rng/llm」、T5「不做通用 verify」= 默认拍板，**待确认** |
+| 口径决策 | T4「Runtime 不加 rng/llm」、T5「不做通用 verify」= 默认拍板，**待确认** → 2026-12-20 无人值守裁定：以 §3-B 定案为准（本节为早期记录，已由 §3-B 取代；有异议再改） |
 | 原生能力 | interrupt / 并行 0.2 No-Go；checkpointer 不单独引入（`07-langgraph-native.md`） |
 | 包索引发布 | 阻塞：无索引凭据 |
 | CI 硬化 | 两仓 action 升到 `checkout@v7` / `setup-python@v7` |
