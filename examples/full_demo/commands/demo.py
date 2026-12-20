@@ -5,6 +5,9 @@
 - `graph engine`；
 - `agent run`（正常 / 预算超限 / 长结果归档 / 工具异常继续）；
 - `debug dap` / `debug cdp`（fake adapter / transport 会话及错误路径）；
+- `context search` / `snippet` / `docs` / `escape`（检索与路径安全）；
+- `monitor run` / `diff` / `judge`（注入时钟的采样监控）；
+- `llm mock` / `stream` / `error`、`patch run`、`artifacts demo`；
 - `store snapshot` / `history` / `diff` / `rollback` / `lock` / `size`；
 - `session run` → `resume --approve` → `inspect`；
 - `session gate` / `project`；独立的 `resume --reject` 与 `auto-approve`；
@@ -587,6 +590,201 @@ def _step_debug_cdp_failure(context: _Context, mode: str, hint: str) -> dict[str
     return _expect_error(result, hint=hint)
 
 
+def _context_repo_path(*parts: str) -> Path:
+    """定位仓库内只读 demo 知识库，避免依赖调用者当前目录。"""
+    return Path(__file__).resolve().parents[3].joinpath(*parts)
+
+
+def _step_context_search(context: _Context) -> dict[str, Any]:
+    """跨两个根检索；根列表当前由 CLI 参数模拟后续配置字段。"""
+    roots = (_context_repo_path("docs", "design"), _context_repo_path("examples", "full_demo"))
+    payload = _ok(
+        _invoke(
+            context.argv(
+                "context",
+                "search",
+                "fake",
+                "--root",
+                str(roots[0]),
+                "--root",
+                str(roots[1]),
+            )
+        )
+    )
+    if len(payload["roots"]) != 2 or not payload["matches"]:
+        raise RuntimeError(f"context 多根检索无有效命中：{payload}")
+    return {
+        "status": "ok",
+        "root_count": len(payload["roots"]),
+        "match_count": payload["match_count"],
+        "configuration_note": payload["configuration_note"],
+    }
+
+
+def _step_context_snippet(context: _Context) -> dict[str, Any]:
+    """从设计文档取长行片段，确认截断后目标行仍在结果内。"""
+    root = _context_repo_path("docs", "design")
+    payload = _ok(
+        _invoke(
+            context.argv(
+                "context",
+                "snippet",
+                "12-full-demo.md",
+                "40",
+                "--root",
+                str(root),
+                "--max-chars",
+                "48",
+            )
+        )
+    )
+    target_preserved = payload["text"][:47] in payload["snippet"]
+    if payload["truncated"] is not True or not target_preserved:
+        raise RuntimeError(f"context 片段未保留目标行：{payload}")
+    return {
+        "status": "ok",
+        "file": payload["file"],
+        "line": payload["line"],
+        "target_preserved": target_preserved,
+        "truncated": payload["truncated"],
+    }
+
+
+def _step_context_docs(context: _Context) -> dict[str, Any]:
+    """通过标题索引获取约定段落。"""
+    root = _context_repo_path("docs", "design")
+    payload = _ok(
+        _invoke(context.argv("context", "docs", "约定", "--root", str(root)))
+    )
+    return {
+        "status": "ok",
+        "title": payload["title"],
+        "section_length": len(payload["section"]),
+        "contains_json_contract": "JSON" in payload["section"],
+    }
+
+
+def _step_context_escape(context: _Context) -> dict[str, Any]:
+    """确认父目录相对路径与绝对路径均结构化拒绝。"""
+    root = _context_repo_path("docs", "design")
+    payload = _ok(_invoke(context.argv("context", "escape", "--root", str(root))))
+    if [item["result"] for item in payload["rejected"]] != ["rejected", "rejected"]:
+        raise RuntimeError(f"context 路径逃逸未全部拒绝：{payload}")
+    return {
+        "status": "ok",
+        "rejected": [item["attempt"] for item in payload["rejected"]],
+    }
+
+
+def _step_monitor_run(pattern: str) -> StepFn:
+    """运行某个 fake 采样模式，并核对 Verdict 与快照文件落盘。"""
+
+    def step(context: _Context) -> dict[str, Any]:
+        payload = _ok(
+            _invoke(
+                context.argv(
+                    "monitor", "run", "--pattern", pattern, "--samples", "4", "--interval", "0.5"
+                )
+            )
+        )
+        expected_leak = pattern == "growth"
+        if payload["verdict"]["leak"] is not expected_leak or len(payload["snapshot_paths"]) != 4:
+            raise RuntimeError(f"monitor {pattern} 判定或快照数量异常：{payload}")
+        if not all(Path(path).is_file() for path in payload["snapshot_paths"]):
+            raise RuntimeError(f"monitor {pattern} 快照未落盘：{payload['snapshot_paths']}")
+        return {
+            "status": "ok",
+            "pattern": pattern,
+            "sample_count": payload["sample_count"],
+            "leak": payload["verdict"]["leak"],
+            "snapshot_paths": payload["snapshot_paths"],
+        }
+
+    return step
+
+
+def _step_monitor_diff(context: _Context) -> dict[str, Any]:
+    """对 growth 模式首尾相邻快照做 diff。"""
+    base = context.home / ".full-demo" / "monitor" / "growth"
+    first, second = base / "000.json", base / "001.json"
+    payload = _ok(_invoke(context.argv("monitor", "diff", str(first), str(second))))
+    if not payload["deltas"] or payload["deltas"][0]["metric"] != "memory":
+        raise RuntimeError(f"monitor 快照 diff 未包含 memory：{payload}")
+    return {"status": "ok", "deltas": payload["deltas"]}
+
+
+def _step_monitor_judge(context: _Context) -> dict[str, Any]:
+    """从落盘快照按命令行阈值复判增长模式。"""
+    base = context.home / ".full-demo" / "monitor" / "growth"
+    paths = [str(base / f"{index:03d}.json") for index in range(4)]
+    payload = _ok(
+        _invoke(
+            context.argv(
+                "monitor", "judge", "--rule", "memory:max_growth=5", *paths
+            )
+        )
+    )
+    if payload["verdict"]["leak"] is not True:
+        raise RuntimeError(f"monitor 自定义阈值未判定增长：{payload}")
+    return {"status": "ok", "rule": payload["rule"], "verdict": payload["verdict"]}
+
+
+def _step_llm(context: _Context, command: str) -> dict[str, Any]:
+    """调用离线 LLM 子命令并投影对应关键读数。"""
+    payload = _ok(_invoke(context.argv("llm", command)))
+    if command == "mock":
+        if payload["structured"].get("answer") != "本地 mock 结构化结果":
+            raise RuntimeError(f"LLM mock 结构化响应异常：{payload}")
+        return {"status": "ok", "provider": payload["provider"], "structured": payload["structured"]}
+    if command == "stream":
+        if payload["text"] != "".join(payload["chunks"]) or len(payload["chunks"]) < 2:
+            raise RuntimeError(f"LLM fake SSE 分块异常：{payload}")
+        return {"status": "ok", "chunks": payload["chunks"], "text": payload["text"]}
+    if payload["error_type"] != "LLMPermanentError" or not payload["redacted"]:
+        raise RuntimeError(f"LLM 错误分类 / 脱敏异常：{payload}")
+    return {
+        "status": "ok",
+        "error_type": payload["error_type"],
+        "redacted": payload["redacted"],
+        "secret_exposed": payload["secret_exposed"],
+    }
+
+
+def _step_patch(context: _Context) -> dict[str, Any]:
+    """验证临时补丁应用再回滚到原文。"""
+    payload = _ok(_invoke(context.argv("patch", "run")))
+    if (
+        payload["parsed"][0]["kind"] != "modify"
+        or payload["preview"]["dry_run"] is not True
+        or payload["apply"]["content"] != "after\n"
+        or payload["revert"]["restored"] is not True
+    ):
+        raise RuntimeError(f"patch 生命周期读数异常：{payload}")
+    return {
+        "status": "ok",
+        "files": payload["targets"],
+        "previewed": payload["preview"]["dry_run"],
+        "restored": payload["revert"]["restored"],
+    }
+
+
+def _step_artifacts(context: _Context) -> dict[str, Any]:
+    """验证线程产物清单创建并完整导出。"""
+    payload = _ok(_invoke(context.argv("artifacts", "demo")))
+    if (
+        payload["export_contains_manifest"] is not True
+        or "report.md" not in payload["exported"]
+        or not Path(payload["exported_manifest_path"]).is_file()
+    ):
+        raise RuntimeError(f"artifacts 导出缺少清单或产物：{payload}")
+    return {
+        "status": "ok",
+        "manifest": payload["manifest"],
+        "export_dir": payload["export_dir"],
+        "export_contains_manifest": payload["export_contains_manifest"],
+    }
+
+
 def _step_review_run(context: _Context) -> dict[str, Any]:
     payload = _ok(
         _invoke(context.argv("review", "run", "--thread-id", REVIEW_THREAD, "--topic", "总剧本评审"))
@@ -701,6 +899,19 @@ def steps() -> list[Step]:
                 context, "--timeout", "CDP 请求 'Runtime.enable' 的响应"
             ),
         ),
+        Step("context search", ("context", "search"), _step_context_search),
+        Step("context snippet", ("context", "snippet"), _step_context_snippet),
+        Step("context docs", ("context", "docs"), _step_context_docs),
+        Step("context escape", ("context", "escape"), _step_context_escape),
+        Step("monitor run --growth", ("monitor", "run"), _step_monitor_run("growth")),
+        Step("monitor run --stable", ("monitor", "run"), _step_monitor_run("stable")),
+        Step("monitor diff", ("monitor", "diff"), _step_monitor_diff),
+        Step("monitor judge", ("monitor", "judge"), _step_monitor_judge),
+        Step("llm mock", ("llm", "mock"), lambda context: _step_llm(context, "mock")),
+        Step("llm stream", ("llm", "stream"), lambda context: _step_llm(context, "stream")),
+        Step("llm error", ("llm", "error"), lambda context: _step_llm(context, "error")),
+        Step("patch run", ("patch", "run"), _step_patch),
+        Step("artifacts demo", ("artifacts", "demo"), _step_artifacts),
     ]
     for name in SPECS:
         entries.append(Step(f"dag validate {name}", ("dag", "validate"), _step_dag_validate(name)))

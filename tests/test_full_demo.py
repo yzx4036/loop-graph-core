@@ -90,9 +90,19 @@ def test_help_lists_subcommand_groups():
     assert all(name in store_help for name in ("snapshot", "history", "diff", "rollback", "lock", "size"))
     agent_help = run_cli("agent", "--help").stdout
     assert "run" in agent_help
+    context_help = run_cli("context", "--help").stdout
+    assert all(name in context_help for name in ("search", "snippet", "docs", "escape"))
+    assert "迭代 15 已实现" in proc.stdout
+    monitor_help = run_cli("monitor", "--help").stdout
+    assert all(name in monitor_help for name in ("run", "diff", "judge"))
+    monitor_diff_help = run_cli("monitor", "diff", "--help")
+    assert monitor_diff_help.returncode == 0
+    assert "SNAPSHOT" in monitor_diff_help.stdout
+    assert "Traceback" not in monitor_diff_help.stderr
     assert "迭代 14 已实现" in proc.stdout
-    assert "迭代 15 未实现" in proc.stdout
-    assert "未实现" in proc.stdout
+    for group in ("context", "monitor", "llm", "patch", "artifacts"):
+        assert group in proc.stdout
+    assert "迭代 15 未实现" not in proc.stdout
 
 
 # --- provider：fake 多后端登录状态 --------------------------------------------
@@ -711,6 +721,277 @@ def test_cdp_missing_dependency_is_translated_by_framework(monkeypatch):
     assert "websocket-client" in str(caught.value)
 
 
+# --- context：多根检索 / 片段 / 文档标题 / 路径逃逸 -----------------------------
+
+
+def test_context_search_aggregates_multiple_roots(tmp_path):
+    """重复 --root 聚合命中，并保留命中来自哪个根的索引。"""
+    first, second = tmp_path / "kb-one", tmp_path / "kb-two"
+    first.mkdir()
+    second.mkdir()
+    (first / "one.md").write_text("alpha needle here\n", encoding="utf-8")
+    (second / "two.txt").write_text("second needle\n", encoding="utf-8")
+
+    proc = run_cli("context", "search", "needle", "--root", str(first), "--root", str(second))
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["match_count"] == 2
+    assert [match["root_index"] for match in payload["matches"]] == [0, 1]
+    assert [match["file"] for match in payload["matches"]] == ["one.md", "two.txt"]
+    assert "后续接入迭代 15 配置字段" in payload["configuration_note"]
+
+
+def test_context_snippet_truncation_keeps_target_line_nearby(tmp_path):
+    """上下文超预算时收缩周边行，但目标行保持在片段中。"""
+    root = tmp_path / "kb"
+    root.mkdir()
+    target = "THE_TARGET_LINE_MUST_REMAIN"
+    (root / "source.txt").write_text(
+        "before-" + "x" * 80 + "\n" + target + "\n" + "after-" + "y" * 80 + "\n",
+        encoding="utf-8",
+    )
+    proc = run_cli(
+        "context", "snippet", "source.txt", "2", "--root", str(root), "--max-chars", "40"
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["line"] == 2
+    assert payload["text"] == target
+    assert payload["snippet"] == target
+    assert payload["truncated"] is True
+
+
+def test_context_docs_looks_up_heading_section(tmp_path):
+    """DocIndex 按标题索引返回标题正文而不是整份 Markdown。"""
+    root = tmp_path / "docs"
+    root.mkdir()
+    (root / "guide.md").write_text(
+        "# Guide\n\nintro text\n\n## Retrieval\n\nindexed paragraph\n\n### Detail\n\nchild paragraph\n\n## Other\n\nexcluded\n",
+        encoding="utf-8",
+    )
+    proc = run_cli("context", "docs", "retrieval", "--root", str(root))
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["section"] == "indexed paragraph\n\n### Detail\n\nchild paragraph"
+    assert "excluded" not in payload["section"]
+
+
+def test_context_escape_structurally_rejects_relative_and_absolute_paths(tmp_path):
+    """路径逃逸叶子以结构化拒绝读数成功退出，不读取父目录或绝对路径。"""
+    root = tmp_path / "kb"
+    root.mkdir()
+    proc = run_cli("context", "escape", "--root", str(root))
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "ok"
+    assert [entry["result"] for entry in payload["rejected"]] == ["rejected", "rejected"]
+    assert [entry["attempt"] for entry in payload["rejected"]] == [
+        "parent traversal",
+        "absolute path",
+    ]
+
+
+# --- monitor：采样快照 / diff / 阈值判定 ---------------------------------------
+
+
+@pytest.mark.parametrize(("pattern", "expected_leak"), [("growth", True), ("stable", False)])
+def test_monitor_run_uses_fake_clock_and_readable_snapshots(tmp_path, pattern, expected_leak):
+    """fake 采样模式确定性判定，并将每个 Snapshot 写成可读 JSON。"""
+    home = tmp_path / "home"
+    proc = run_cli(
+        "--home",
+        str(home),
+        "monitor",
+        "run",
+        "--pattern",
+        pattern,
+        "--samples",
+        "4",
+        "--interval",
+        "0.5",
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["pattern"] == pattern
+    assert payload["sample_count"] == 4
+    assert payload["verdict"]["leak"] is expected_leak
+    assert len(payload["snapshot_paths"]) == 4
+    stored = [json.loads(Path(path).read_text(encoding="utf-8")) for path in payload["snapshot_paths"]]
+    assert stored == payload["snapshots"]
+    assert [snapshot["index"] for snapshot in stored] == [0, 1, 2, 3]
+
+
+def test_monitor_diff_and_configurable_judge(tmp_path):
+    """落盘快照可被 diff 和 judge 命令读回，规则阈值从 CLI 参数注入。"""
+    home = tmp_path / "home"
+    proc = run_cli(
+        "--home",
+        str(home),
+        "monitor",
+        "run",
+        "--pattern",
+        "growth",
+        "--samples",
+        "3",
+    )
+    assert proc.returncode == 0, proc.stderr
+    paths = json.loads(proc.stdout)["snapshot_paths"]
+
+    diff = run_cli("monitor", "diff", paths[0], paths[1])
+    assert diff.returncode == 0, diff.stderr
+    delta = json.loads(diff.stdout)["deltas"][0]
+    assert delta == {"metric": "memory", "before": 110.0, "after": 120.0, "delta": 10.0}
+
+    expected = ((9, True), (10, False), (11, False))
+    for threshold, expected_leak in expected:
+        judged = run_cli("monitor", "judge", "--rule", f"memory:max_growth={threshold}", *paths)
+        assert judged.returncode == 0, judged.stderr
+        result = json.loads(judged.stdout)
+        assert result["rule"] == {"memory": {"max_growth": float(threshold)}}
+        assert result["snapshot_count"] == 3
+        assert result["verdict"]["leak"] is expected_leak
+        if expected_leak:
+            assert "memory" in result["verdict"]["reasons"][0]
+        else:
+            assert result["verdict"]["reasons"] == []
+
+
+@pytest.mark.parametrize(
+    ("option", "value", "diagnostic"),
+    [
+        ("--samples", "-1", "--samples 必须是正整数"),
+        ("--interval", "-1", "--interval 必须是有限的非负数"),
+        ("--interval", "nan", "--interval 必须是有限的非负数"),
+        ("--interval", "inf", "--interval 必须是有限的非负数"),
+    ],
+)
+def test_monitor_run_rejects_invalid_sampling_configuration(tmp_path, option, value, diagnostic):
+    """非法采样次数 / 间隔以 CLI 退出码 1 返回可读错误而无 traceback。"""
+    proc = run_cli(
+        "--home",
+        str(tmp_path / "home"),
+        "monitor",
+        "run",
+        "--pattern",
+        "growth",
+        option,
+        value,
+    )
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    assert diagnostic in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
+@pytest.mark.parametrize("bad_value", ["not-a-number", True, float("nan"), float("inf")])
+def test_monitor_diff_and_judge_reject_invalid_snapshot_metrics(tmp_path, bad_value):
+    """diff 与 judge 对非法数值 / bool 指标都返回统一可读 CLI 错误。"""
+    path = tmp_path / "invalid.json"
+    path.write_text(
+        json.dumps({"index": 0, "at": "t0", "metrics": {"memory": bad_value}}, allow_nan=True),
+        encoding="utf-8",
+    )
+    for args in (
+        ("monitor", "diff", str(path), str(path)),
+        ("monitor", "judge", "--rule", "memory:max_growth=1", str(path)),
+    ):
+        proc = run_cli(*args)
+        assert proc.returncode == 1
+        assert proc.stdout == ""
+        assert "快照指标 'memory' 必须是有限数值" in proc.stderr
+        assert "Traceback" not in proc.stderr
+
+
+# --- LLM / patch / artifacts：离线协议、补丁往返与产物提交 -----------------------
+
+
+def test_llm_mock_returns_structured_output():
+    """结构化适配器将 MockChatLLM 的预置 JSON 文本还原为对象。"""
+    proc = run_cli("llm", "mock")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["provider"] == "mock"
+    assert payload["structured"] == {
+        "answer": "本地 mock 结构化结果",
+        "confidence": 0.95,
+    }
+
+
+def test_llm_stream_uses_fake_sse_chunks_without_network():
+    """fake SSE 逐块解码，输出文本与 chunks 拼接一致。"""
+    proc = run_cli("llm", "stream")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["provider"] == "fake-sse"
+    assert payload["chunks"] == ["本地", " fake SSE", " 流式输出"]
+    assert payload["text"] == "本地 fake SSE 流式输出"
+
+
+def test_llm_error_classifies_and_redacts_fake_credential():
+    """认证错误被归类为永久错误，假凭据脱敏且原串不出现在 JSON。"""
+    proc = run_cli("llm", "error")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["error_type"] == "LLMPermanentError"
+    assert payload["redacted"] is True
+    assert payload["secret_exposed"] is False
+    assert "api_key=***" in payload["error"]
+
+
+@pytest.mark.parametrize("newline", ["lf", "crlf"])
+def test_patch_cli_parses_previews_applies_and_reverts(newline):
+    """临时仓库补丁完成 parse、dry-run、apply、revert 并恢复原文。"""
+    proc = run_cli("patch", "run", "--newline", newline)
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["parsed"] == [{"kind": "modify", "old_path": "a/notes.txt", "new_path": "b/notes.txt"}]
+    assert payload["targets"] == ["notes.txt"]
+    assert payload["preview"] == {"dry_run": True, "files": ["notes.txt"]}
+    assert payload["apply"] == {"applied": True, "content": "after\n"}
+    assert payload["revert"] == {"applied": False, "restored": True}
+
+
+def test_patch_cli_fails_if_revert_changes_only_newline_bytes(monkeypatch, capsys):
+    """仅换行字节被改动时，补丁演示必须拒绝报告恢复成功。"""
+    from full_demo.commands import patch as patch_command
+
+    original_revert = patch_command.revert_patch
+
+    def revert_then_corrupt(repo, **kwargs):
+        result = original_revert(repo, **kwargs)
+        (Path(repo) / "notes.txt").write_bytes(b"before\n")
+        return result
+
+    monkeypatch.setattr(patch_command, "revert_patch", revert_then_corrupt)
+    code = patch_command._cmd_run(argparse.Namespace(newline="crlf"))
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "未按字节恢复" in captured.err
+
+
+def test_artifacts_cli_collects_writes_manifest_and_exports(tmp_path):
+    """线程产物清单可读回，导出目录含产物和 artifacts.json。"""
+    home = tmp_path / "home"
+    proc = run_cli("--home", str(home), "artifacts", "demo")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["manifest"] == {
+        "data/metrics.json": "data/metrics.json",
+        "report.md": "report.md",
+    }
+    assert json.loads(Path(payload["manifest_path"]).read_text(encoding="utf-8")) == payload["manifest"]
+    assert payload["export_contains_manifest"] is True
+    expected_manifest = {"data/metrics.json": "data/metrics.json", "report.md": "report.md"}
+    source_manifest = json.loads(Path(payload["manifest_path"]).read_text(encoding="utf-8"))
+    export_manifest = json.loads(Path(payload["exported_manifest_path"]).read_text(encoding="utf-8"))
+    assert source_manifest == payload["manifest"] == payload["exported"] == export_manifest == expected_manifest
+    source_dir = Path(payload["thread_dir"])
+    export_dir = Path(payload["export_dir"])
+    for relative in expected_manifest:
+        assert (export_dir / relative).read_bytes() == (source_dir / relative).read_bytes()
+
+
 # --- store：快照 / diff / rollback / 并发锁 / 体积守卫 --------------------------
 
 
@@ -1173,6 +1454,19 @@ DEMO_STEPS = [
     "debug cdp",
     "debug cdp --missing-dependency",
     "debug cdp --timeout",
+    "context search",
+    "context snippet",
+    "context docs",
+    "context escape",
+    "monitor run --growth",
+    "monitor run --stable",
+    "monitor diff",
+    "monitor judge",
+    "llm mock",
+    "llm stream",
+    "llm error",
+    "patch run",
+    "artifacts demo",
     "dag validate happy_path.json",
     "dag validate fix_path.json",
     "dag validate predicate_path.json",
@@ -1203,7 +1497,7 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert payload["ok"] is True
     assert "failed_step" not in payload
     assert [step["step"] for step in payload["steps"]] == DEMO_STEPS
-    assert len(payload["steps"]) == len(DEMO_STEPS) == 52
+    assert len(payload["steps"]) == len(DEMO_STEPS) == 65
 
     readings = {step["step"]: step for step in payload["steps"]}
     assert readings["graph engine"]["engine"] in ("minigraph", "langgraph")
@@ -1250,6 +1544,30 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert readings["debug cdp"]["close_idempotent"] is True
     assert "[cdp]" in readings["debug cdp --missing-dependency"]["error"]
     assert "CDP 请求 'Runtime.enable' 的响应" in readings["debug cdp --timeout"]["error"]
+    assert readings["context search"]["root_count"] == 2
+    assert readings["context search"]["match_count"] > 0
+    assert "后续接入迭代 15 配置字段" in readings["context search"]["configuration_note"]
+    assert readings["context snippet"]["truncated"] is True
+    assert readings["context snippet"]["target_preserved"] is True
+    assert readings["context docs"]["contains_json_contract"] is True
+    assert readings["context docs"]["section_length"] > 0
+    assert readings["context escape"]["rejected"] == ["parent traversal", "absolute path"]
+    assert readings["monitor run --growth"]["leak"] is True
+    assert readings["monitor run --growth"]["sample_count"] == 4
+    assert readings["monitor run --stable"]["leak"] is False
+    assert readings["monitor run --stable"]["sample_count"] == 4
+    assert readings["monitor diff"]["deltas"][0]["delta"] == 10.0
+    assert readings["monitor judge"]["rule"] == {"memory": {"max_growth": 5.0}}
+    assert readings["monitor judge"]["verdict"]["leak"] is True
+    assert readings["llm mock"]["structured"]["answer"] == "本地 mock 结构化结果"
+    assert readings["llm stream"]["chunks"] == ["本地", " fake SSE", " 流式输出"]
+    assert readings["llm error"]["error_type"] == "LLMPermanentError"
+    assert readings["llm error"]["redacted"] is True
+    assert readings["llm error"]["secret_exposed"] is False
+    assert readings["patch run"]["files"] == ["notes.txt"]
+    assert readings["patch run"]["restored"] is True
+    assert readings["artifacts demo"]["export_contains_manifest"] is True
+    assert set(readings["artifacts demo"]["manifest"]) == {"data/metrics.json", "report.md"}
     assert readings["store seed"]["state"] == "awaiting_approval"
     assert readings["store snapshot"]["snapshot"] == 2
     assert readings["store mutate"]["work_runs"] == 2
@@ -1409,6 +1727,9 @@ GROUP_COVERAGE = {
     "review": "test_review_run_gate_approve",
     "provider": "test_provider_list_aggregates_fake_backends",
     "demo": "test_demo_script_covers_all_subcommands",
+    "llm": "test_llm_mock_returns_structured_output",
+    "patch": "test_patch_cli_parses_previews_applies_and_reverts",
+    "artifacts": "test_artifacts_cli_collects_writes_manifest_and_exports",
 }
 
 
@@ -1457,6 +1778,20 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
             "test_debug_cdp_fake_transport_id_events_concurrency_and_close",
             "test_debug_cdp_error_modes_are_readable",
         ),
+        ("context", "search"): ("test_context_search_aggregates_multiple_roots",),
+        ("context", "snippet"): ("test_context_snippet_truncation_keeps_target_line_nearby",),
+        ("context", "docs"): ("test_context_docs_looks_up_heading_section",),
+        ("context", "escape"): (
+            "test_context_escape_structurally_rejects_relative_and_absolute_paths",
+        ),
+        ("monitor", "run"): ("test_monitor_run_uses_fake_clock_and_readable_snapshots",),
+        ("monitor", "diff"): ("test_monitor_diff_and_configurable_judge",),
+        ("monitor", "judge"): ("test_monitor_diff_and_configurable_judge",),
+        ("llm", "mock"): ("test_llm_mock_returns_structured_output",),
+        ("llm", "stream"): ("test_llm_stream_uses_fake_sse_chunks_without_network",),
+        ("llm", "error"): ("test_llm_error_classifies_and_redacts_fake_credential",),
+        ("patch", "run"): ("test_patch_cli_parses_previews_applies_and_reverts",),
+        ("artifacts", "demo"): ("test_artifacts_cli_collects_writes_manifest_and_exports",),
         ("store", "snapshot"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "history"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "diff"): ("test_store_snapshot_diff_rollback_history",),
