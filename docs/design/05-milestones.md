@@ -155,7 +155,7 @@ T12（独立）         T14（全部之后）
 
 | 票 | 内容 | 触发条件 |
 |---|---|---|
-| #1 | provider 登录验证模块（不读取凭据，基于 OpenCode auth 界面；来自 BFL #28） | 已提出（2026-12-20） |
+| #1 | provider 登录验证模块（不读取凭据，基于 OpenCode auth 界面；来自 BFL #28） | ✅ 完成（`63d8632`）：Codex 对抗三轮收敛；188 passed / 1 skipped（POSIX-only 用例在 Windows 跳过） |
 | T17（#7） | LangGraph 原生能力（interrupt / checkpointer / 并行）重评估 | 任一下游提出需求；基线见 `07-langgraph-native.md` |
 
 > 本迭代留空，不凭空造需求：新票只从下游反馈或实测读数里来。
