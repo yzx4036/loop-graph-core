@@ -3,6 +3,43 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.3.0 - 2026-12-20
+
+### Added
+
+- **provider 登录验证**（#1）：`loop_graph_core.provider_login` —— 只解析 `opencode auth list`
+  三列表格、全程不读凭据；`LoginBackend` 协议支持多 provider 后端（`register_backend` /
+  按调用覆盖）；归一化精确匹配（`opencode` ≠ `OpenCode Go`）；CLI 缺失 / 超时 / 非零退出降级为
+  可操作说明；Windows `.cmd`/`.ps1` 垫片解析；超时终止进程树并有界回收管道。
+- **per-task DAG 动态构图**（#8）：`DagSpec`/`DagNode`/`DagTransition`（JSON 往返、schema 版本、
+  metadata 自由元数据）、`NodeRegistry`、`PredicateRegistry`、`build_graph`（required 门禁必须
+  支配所有终止节点）、`dag_to_state`/`dag_from_state`；demo CLI `dag validate|run` 与三个示例 DAG。
+- **工具调用循环原语**（#9）：`tool_loop` —— `Tool`/`ToolRegistry`/`ToolCallingLLM` 协议、
+  `tool_loop_node`（步数/时间预算、截断+归档、工具异常继续）、`tool_history_reducer`。
+- **DAP 客户端**（#10）：`debug.dap` —— Content-Length 帧、后台读线程、响应关联、事件队列、
+  `wait=False`、可注入 process 与有界幂等 `close()`。
+- **CDP 客户端**（#13）：`debug.cdp` —— transport 可注入，`websocket-client` 仅 `cdp` extra；
+  同一连接串行、预算覆盖锁/建连/写/收。
+- **上下文检索原语**（#11）：`context` —— `search_files`、`read_snippet`（目标行为中心、
+  窗口外分块 NUL 扫描）、`DocIndex`、路径防逃逸。
+- **采样与监控会话原语**（#12）：`monitor` —— `SamplingSession`、快照落盘、`diff_snapshots`、
+  `judge` 阈值判定。
+
+### Changed
+
+- **覆盖率读数入 CI**（#2）：pytest-cov + coverage 作业；基线 71%（无 `patch` 环境 63%）。
+- dev extra 钉 `ruff==0.17.8`（#14）：lint 可复现，不再随最新规则漂移。
+
+### Fixed
+
+- CI 编码守卫在 py3.10 上的假绿（#14）：`auth.json` 守卫覆盖 pathlib 读取路径。
+- 共享脱敏 `redact` 加固：带引号 / JSON / 转义 / 未闭合的键值、独立凭据前缀、不透明长串遮蔽。
+
+### Docs
+
+- 设计文档 08–11（provider 登录、DAG+工具循环、调试协议、检索与监控）；
+  05-milestones 0.3 队列与执行状态；design-freeze 门禁读数回填。
+
 ## 0.2.1 - 2026-12-19
 
 ### Fixed
