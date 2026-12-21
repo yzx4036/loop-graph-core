@@ -30,6 +30,7 @@ from loop_graph_core.subscription import (
     ERROR_EXCERPT_LIMIT,
     GENERATE_PATH,
     JSON_ONLY_SUFFIX,
+    MODEL_HINT_LIMIT,
     ModelRef,
     OpenCodeServerLLM,
 )
@@ -342,6 +343,52 @@ def test_permanent_http_errors(stub_server, status):
         llm.complete("s", "u")
     assert info.value.status == status
     assert "旧版本" in str(info.value)
+
+
+def test_404_hint_includes_model_and_actions(stub_server):
+    """不存在的模型：消息给出 model ref、两条排查建议，且整体有界、不泄漏凭据。"""
+    _StubHandler.responses = [(404, "ModelNotFoundError token=SECRET-MARK")]
+    llm = _http_llm(stub_server, model="opencode-go/subq-savant-1.4-free")
+    with pytest.raises(LLMPermanentError) as info:
+        llm.complete("s", "u")
+    message = str(info.value)
+    assert info.value.status == 404
+    assert "model=opencode-go/subq-savant-1.4-free" in message
+    assert "opencode service status" in message
+    assert "opencode --version" in message
+    assert "/api/model" in message
+    assert "full_demo subscription models" in message
+    assert "SECRET-MARK" not in message
+    assert len(message) <= 700
+
+
+def test_404_hint_with_variant(stub_server):
+    _StubHandler.responses = [(404, "nope")]
+    llm = _http_llm(stub_server, model="p/m#fast")
+    with pytest.raises(LLMPermanentError) as info:
+        llm.complete("s", "u")
+    assert "model=p/m#fast" in str(info.value)
+
+
+def test_404_hint_without_model(stub_server):
+    _StubHandler.responses = [(404, "nope")]
+    llm = _http_llm(stub_server)
+    with pytest.raises(LLMPermanentError) as info:
+        llm.complete("s", "u")
+    message = str(info.value)
+    assert "model=" not in message
+    assert "/api/model" in message
+
+
+def test_404_hint_truncates_long_model_ref(stub_server):
+    _StubHandler.responses = [(404, "nope")]
+    llm = _http_llm(stub_server, model=ModelRef("p", "m" * 500))
+    with pytest.raises(LLMPermanentError) as info:
+        llm.complete("s", "u")
+    message = str(info.value)
+    assert "…" in message
+    assert "m" * MODEL_HINT_LIMIT not in message
+    assert len(message) <= 700
 
 
 @pytest.mark.parametrize("status", [500, 502, 503])

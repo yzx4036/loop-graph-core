@@ -82,6 +82,9 @@ JSON_ONLY_SUFFIX = "\n\n只输出 JSON，不要 markdown 代码块或任何额�
 #: 永久错误附带的版本护栏提示：端点 / 参数不匹配多半是 server 太旧。
 VERSION_GUARD_HINT = "；server 可能是旧版本：请升级 OpenCode 后重试。"
 
+#: 404 提示里模型 ref 的最大展示长度（模型名不是凭据，但仍限长）。
+MODEL_HINT_LIMIT = 120
+
 
 def _validate_component(label: str, value: str, *, allow_slash: bool) -> None:
     """校验模型引用的一段：非空、无空路径段、无空白 / 控制字符 / `#`。
@@ -218,10 +221,40 @@ def _status_error_class(status: int) -> type[LLMError]:
     return classify_status(status)
 
 
-def _http_error(error: urllib.error.HTTPError) -> LLMError:
+def _model_ref_text(model: ModelRef) -> str:
+    """展示用模型 ref：`provider/id[#variant]`，限长到 `MODEL_HINT_LIMIT`。
+
+    模型名不是凭据（且 `ModelRef` 已拒绝空白 / 控制字符），只截断、不脱敏；
+    脱敏只作用于响应摘要。
+    """
+    text = f"{model.provider_id}/{model.model_id}"
+    if model.variant is not None:
+        text += f"#{model.variant}"
+    if len(text) > MODEL_HINT_LIMIT:
+        text = text[: MODEL_HINT_LIMIT - 1] + "…"
+    return text
+
+
+def _not_found_hint(model: ModelRef | None) -> str:
+    """404 的可操作上下文：已配置模型（限长）+ 两条排查建议。
+
+    只展示模型 ref 与命令建议；不含认证头、密码或原始响应全文。
+    """
+    source = f"已配置 model={_model_ref_text(model)}；" if model is not None else ""
+    return (
+        f"404 排查：{source}"
+        "1) 核对 `opencode service status` 的 server 地址与 `opencode --version`"
+        "（server 可能是旧版本：请升级 OpenCode 后重试）；"
+        "2) 核对 server 的 `/api/model` 列表是否包含该模型"
+        "（demo 可运行 `full_demo subscription models`）。"
+    )
+
+
+def _http_error(error: urllib.error.HTTPError, *, model: ModelRef | None = None) -> LLMError:
     """把 `HTTPError` 映射成设计的错误类，并附脱敏限长的响应摘要。
 
     读取窗口比展示上限宽 4 倍：先脱敏再截断，避免密钥在截断边界被切出前缀。
+    404 额外给出模型 ref（限长）与排查建议：端点缺失和模型不存在都会 404。
     """
     status = error.code
     try:
@@ -232,7 +265,9 @@ def _http_error(error: urllib.error.HTTPError) -> LLMError:
         error.close()
     message = f"{PROVIDER_NAME}: HTTP {status}: {_excerpt(excerpt)}"
     error_cls = _status_error_class(status)
-    if error_cls is LLMPermanentError:
+    if status == 404:
+        message += "；" + _not_found_hint(model)
+    elif error_cls is LLMPermanentError:
         message += VERSION_GUARD_HINT
     return error_cls(message, provider=PROVIDER_NAME, status=status)
 
@@ -354,7 +389,7 @@ class OpenCodeServerLLM:
             try:
                 raw = self._transport(url, body)
             except urllib.error.HTTPError as exc:
-                raise _http_error(exc) from None
+                raise _http_error(exc, model=self.model) from None
             except LLMError:
                 raise
             except (OSError, http.client.HTTPException) as exc:
@@ -372,7 +407,7 @@ class OpenCodeServerLLM:
             with opener.open(request, timeout=self.timeout) as response:
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as exc:
-            raise _http_error(exc) from None
+            raise _http_error(exc, model=self.model) from None
         except http.client.InvalidURL as exc:
             raise LLMPermanentError(
                 f"{PROVIDER_NAME}: 非法 URL：{_excerpt(str(exc))}", provider=PROVIDER_NAME
