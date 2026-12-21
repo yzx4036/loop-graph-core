@@ -3,6 +3,20 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.3.5 - 2026-12-21
+
+### Added
+
+- **通用对外配置骨架**（#15）：`loop_graph_core.config`
+  - `FrameworkConfig`（frozen dataclass）：核心字段 + `extra` 兜底未识别字段 + 类级 `FIELD_PARSERS` 供下游子类扩展；
+  - `from_mapping` / `to_mapping`：未知字段 `reject` / `collect`，相对路径按显式 `base_dir` 解析，子类字段经 `dataclasses.fields` 自动参与往返；
+  - 首批字段 `knowledge_base_paths` 接入上下文检索；候选字段审计见 `docs/design/14-framework-config.md`。
+- 上下文检索多知识库根：`search_files` / `DocIndex` 接受根序列，`Match.root` 标注来源（单根调用不变）。
+
+### Changed
+
+- `subscription` 的 HTTP 404 提示可操作化：附限长的 model ref 与排查命令（server 地址/版本、`/api/model` 列表）。
+
 ## 0.3.4 - 2026-12-21
 
 ### Added
