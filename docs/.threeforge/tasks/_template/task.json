@@ -1,0 +1,10 @@
+{
+  "task_id": "<YYYYMMDD>-v<version>-<slug>",
+  "project": "loop-graph-core",
+  "type": "feature",
+  "branch": "main",
+  "actor": "opencode-main",
+  "max_attempts": 3,
+  "created": "<YYYY-MM-DD>",
+  "x-issues": []
+}
