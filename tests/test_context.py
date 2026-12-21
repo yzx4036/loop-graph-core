@@ -92,6 +92,39 @@ def test_search_files_empty_keyword(tmp_path):
     assert search_files(tmp_path, "") == []
 
 
+def test_search_files_multi_root_aggregates_in_order(tmp_path):
+    """根序列：按根顺序聚合、每根内按路径排序，命中带所属根；单根时 root 为 None。"""
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    _write(first / "b.py", "needle b\n")
+    _write(first / "a.py", "needle a\n")
+    _write(second / "c.md", "needle c\n")
+    hits = search_files([first, second], "needle")
+    assert [(hit.file, hit.root) for hit in hits] == [
+        ("a.py", str(first)),
+        ("b.py", str(first)),
+        ("c.md", str(second)),
+    ]
+    assert all(hit.root is None for hit in search_files(first, "needle"))
+
+
+def test_search_files_multi_root_shares_limit(tmp_path):
+    """多根共享总 limit：前面的根耗尽后不再检索后面的根；空根序列结果为空。"""
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    _write(first / "a.py", "needle 1\nneedle 2\n")
+    _write(second / "b.py", "needle 3\n")
+    hits = search_files((first, second), "needle", limit=2)
+    assert [hit.file for hit in hits] == ["a.py", "a.py"]
+    assert search_files([], "needle") == []
+
+
+def test_search_files_root_sequence_rejects_non_path(tmp_path):
+    """根序列元素必须是 str / Path。"""
+    with pytest.raises(TypeError):
+        search_files([tmp_path, None], "needle")
+
+
 # --- read_snippet ------------------------------------------------------------
 
 
@@ -324,21 +357,47 @@ def test_doc_index_missing_root(tmp_path):
     assert index.search("x") == []
 
 
+def test_doc_index_multi_root(tmp_path):
+    """根序列：search 命中带所属根，section 按根顺序取第一个命中。"""
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    _write(first / "a.md", "# 根一\nneedle one\n")
+    _write(second / "b.md", "# 根二\nneedle two\n")
+    index = DocIndex([first, second])
+    hits = index.search("needle")
+    assert [(hit.file, hit.root) for hit in hits] == [("a.md", str(first)), ("b.md", str(second))]
+    assert index.section("根二") == "needle two"
+    assert index.section("根一") == "needle one"
+    assert all(hit.root is None for hit in DocIndex(first).search("needle"))
+
+
+def test_doc_index_section_first_root_wins_for_same_heading(tmp_path):
+    """跨根同名标题：section 保持字符串接口，返回根顺序上的第一个命中。"""
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    _write(first / "doc.md", "# 导航\n正文一\n")
+    _write(second / "doc.md", "# 导航\n正文二\n")
+    body = DocIndex([first, second]).section("导航")
+    assert isinstance(body, str)
+    assert body == "正文一"
+    assert DocIndex([second, first]).section("导航") == "正文二"
+
+
 # --- 统一结构 ----------------------------------------------------------------
 
 
 def test_to_dict_key_sets_are_fixed():
-    """to_dict 键集固定：Match 三键，Snippet 五键。"""
+    """to_dict 键集固定：Match 四键（单根时 root 为 None），Snippet 五键。"""
     match = Match(file="a.py", line=1, text="x")
-    assert set(match.to_dict()) == {"file", "line", "text"}
+    assert match.to_dict() == {"file": "a.py", "line": 1, "text": "x", "root": None}
     snippet = Snippet(file="a.py", line=1, text="x", snippet="x", truncated=False)
     assert set(snippet.to_dict()) == {"file", "line", "text", "snippet", "truncated"}
 
 
 def test_real_results_share_unified_structure(tmp_path):
-    """真实检索 / 片段结果都能 to_dict，且片段结果键集固定。"""
+    """真实检索 / 片段结果都能 to_dict，且键集固定。"""
     _write(tmp_path / "a.py", "needle\n")
     hit = search_files(tmp_path, "needle")[0]
-    assert hit.to_dict() == {"file": "a.py", "line": 1, "text": "needle"}
+    assert hit.to_dict() == {"file": "a.py", "line": 1, "text": "needle", "root": None}
     snip = read_snippet(tmp_path, "a.py", 1)
     assert set(snip.to_dict()) == {"file", "line", "text", "snippet", "truncated"}

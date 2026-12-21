@@ -6,6 +6,10 @@
 - `read_snippet`：按行号读片段，超长时以目标行为中心对称收缩；
 - `DocIndex`：markdown 文档索引（标题路径、按标题取段落、段落级搜索）。
 
+根口径：`search_files` / `DocIndex` 的 root 允许单个根或根序列；多根时按根
+顺序逐个检索并聚合（每根内仍按路径排序），命中带 `root` 字段标识所属根，
+单根行为与旧版一致（`root` 为 None）。
+
 路径口径：相对路径先过 `_normalize_rel`（拒绝绝对路径 / 盘符 / UNC /
 空段 / `.` / `..`），再复用 `toolkit.repo.safe_repo_path` 做 `resolve()`
 之后的「仍在 root 内」复检；符号链接按实际目标读，目标越界即拒绝。
@@ -15,6 +19,7 @@
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -47,15 +52,20 @@ class PathEscapeError(ValueError):
 
 @dataclass(frozen=True)
 class Match:
-    """一处文本命中：`file` 是相对 root 的 POSIX 路径，`line` 是 1-based 行号。"""
+    """一处文本命中：`file` 是相对 root 的 POSIX 路径，`line` 是 1-based 行号。
+
+    `root` 只在多根检索时填充（该命中所属的根，`str(Path)` 形式）；
+    单根检索保持 None，旧调用方的字段语义不变。
+    """
 
     file: str
     line: int
     text: str
+    root: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        """固定键集：`file` / `line` / `text`。"""
-        return {"file": self.file, "line": self.line, "text": self.text}
+        """固定键集：`file` / `line` / `text` / `root`。"""
+        return {"file": self.file, "line": self.line, "text": self.text, "root": self.root}
 
 
 @dataclass(frozen=True)
@@ -112,6 +122,26 @@ def _text_lines(text: str) -> list[str]:
     return lines
 
 
+def _normalize_roots(
+    root: str | Path | Sequence[str | Path],
+) -> tuple[tuple[Path, ...], bool]:
+    """规范化检索根：返回（根元组, 是否多根模式）。
+
+    单个 str / Path 视为单根（与旧版行为一致）；序列视为多根，保持给定顺序，
+    空序列得到空元组（检索结果为空）。序列元素必须是 str / Path。
+    """
+    if isinstance(root, (str, os.PathLike)):
+        return (Path(root),), False
+    if isinstance(root, Sequence) and not isinstance(root, (bytes, bytearray)):
+        roots: list[Path] = []
+        for item in root:
+            if not isinstance(item, (str, os.PathLike)):
+                raise TypeError(f"根必须是字符串或 Path：{item!r}")
+            roots.append(Path(item))
+        return tuple(roots), True
+    raise TypeError(f"root 必须是单个根或根序列：{root!r}")
+
+
 def _iter_files(root: str | Path, include: Sequence[str]) -> Iterator[tuple[Path, str]]:
     """遍历 root 下的普通文件：yield（真实路径, 相对 POSIX 路径）。
 
@@ -151,7 +181,7 @@ def _read_bounded(path: Path, max_bytes: int) -> str | None:
 
 
 def search_files(
-    root: str | Path,
+    root: str | Path | Sequence[str | Path],
     keyword: str,
     *,
     include: Sequence[str] = DEFAULT_INCLUDE,
@@ -160,7 +190,8 @@ def search_files(
 ) -> list[Match]:
     """在 root 下的文本文件里找含 `keyword` 的行（大小写不敏感子串）。
 
-    - 按路径排序遍历，跨文件命中，行号 1-based，满 `limit` 即停；
+    - `root` 允许单个根或根序列：多根时按根顺序逐个检索并聚合（每根内按路径
+      排序），命中带 `root`（所属根），`limit` 是跨根共享的总上限；
     - 空关键词或 `limit <= 0` 返回空列表；
     - 超过 `max_file_bytes` 或含 NUL 的文件跳过（不算错误）。
     """
@@ -168,17 +199,20 @@ def search_files(
         return []
     if max_file_bytes < 0:
         raise ValueError(f"max_file_bytes 不能为负：{max_file_bytes!r}")
+    roots, multi = _normalize_roots(root)
     needle = keyword.lower()
     matches: list[Match] = []
-    for path, rel in _iter_files(root, include):
-        text = _read_bounded(path, max_file_bytes)
-        if text is None:
-            continue
-        for lineno, line in enumerate(_text_lines(text), 1):
-            if needle in line.lower():
-                matches.append(Match(file=rel, line=lineno, text=line))
-                if len(matches) >= limit:
-                    return matches
+    for base in roots:
+        label = str(base) if multi else None
+        for path, rel in _iter_files(base, include):
+            text = _read_bounded(path, max_file_bytes)
+            if text is None:
+                continue
+            for lineno, line in enumerate(_text_lines(text), 1):
+                if needle in line.lower():
+                    matches.append(Match(file=rel, line=lineno, text=line, root=label))
+                    if len(matches) >= limit:
+                        return matches
     return matches
 
 
@@ -414,24 +448,32 @@ def _paragraphs(lines: list[str]) -> Iterator[tuple[int, str]]:
 
 
 class DocIndex:
-    """root 下 markdown 文档的标题索引。
+    """根下 markdown 文档的标题索引。
 
     标题路径逐级拼接（含 `#` 标记），如 `## 3. 会话 > ### 3.2 存储`；
     `section()` 按子串（大小写不敏感）取第一个命中标题的正文（含子节），
-    `search()` 以段落 / 标题块为单位返回命中。目录不存在时结果为空。
+    `search()` 以段落 / 标题块为单位返回命中。
+    `root` 允许单个根或根序列：多根按根顺序索引，`search()` 命中带 `root`，
+    `section()` 取根顺序上的第一个命中。目录不存在时结果为空。
     """
 
-    def __init__(self, root: str | Path) -> None:
-        self._root = Path(root)
+    def __init__(self, root: str | Path | Sequence[str | Path]) -> None:
+        self._roots, self._multi = _normalize_roots(root)
+
+    def _rooted(self) -> Iterator[tuple[Path, str | None]]:
+        """逐个根 yield（根路径, Match.root 标签）：单根时标签为 None。"""
+        for base in self._roots:
+            yield base, (str(base) if self._multi else None)
 
     def _sections(self) -> list[_DocSection]:
-        """按路径顺序解析 root 下全部 markdown 文件的标题段落。"""
+        """按根顺序、路径顺序解析全部 markdown 文件的标题段落。"""
         sections: list[_DocSection] = []
-        for path, rel in _iter_files(self._root, ("*.md",)):
-            text = _read_bounded(path, MAX_DOC_BYTES)
-            if text is None:
-                continue
-            sections.extend(_parse_doc(rel, _text_lines(text)))
+        for base, _label in self._rooted():
+            for path, rel in _iter_files(base, ("*.md",)):
+                text = _read_bounded(path, MAX_DOC_BYTES)
+                if text is None:
+                    continue
+                sections.extend(_parse_doc(rel, _text_lines(text)))
         return sections
 
     def sections(self) -> list[str]:
@@ -452,13 +494,14 @@ class DocIndex:
             return []
         needle = keyword.lower()
         matches: list[Match] = []
-        for path, rel in _iter_files(self._root, ("*.md",)):
-            text = _read_bounded(path, MAX_DOC_BYTES)
-            if text is None:
-                continue
-            for start, block in _paragraphs(_text_lines(text)):
-                if needle in block.lower():
-                    matches.append(Match(file=rel, line=start, text=block))
-                    if len(matches) >= limit:
-                        return matches
+        for base, label in self._rooted():
+            for path, rel in _iter_files(base, ("*.md",)):
+                text = _read_bounded(path, MAX_DOC_BYTES)
+                if text is None:
+                    continue
+                for start, block in _paragraphs(_text_lines(text)):
+                    if needle in block.lower():
+                        matches.append(Match(file=rel, line=start, text=block, root=label))
+                        if len(matches) >= limit:
+                            return matches
         return matches
