@@ -3,6 +3,20 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.3.4 - 2026-12-21
+
+### Added
+
+- `full_demo subscription`：`status`（真实登录态，进总剧本）/ `live`（经本地 OpenCode server 真实生成）/
+  `models`（列出 opencode-go 模型 id，不输出凭据）。
+
+### Fixed
+
+- **provider_login 登录检查**：`OpenCodeAuthBackend` 现在真的追加 `auth list`
+  （此前实际启动交互式 `opencode` 并永久等待）；`_run_auth_list` 改用临时文件捕获
+  stdout/stderr，孙进程继承管道句柄时不再挂住（超时仍有界清理进程树）。
+- `full_demo` 的 DAP 超时演示去竞态：fake adapter 等客户端超时后用 Event 放行，不依赖时间差。
+
 ## 0.3.3 - 2026-12-21
 
 ### Added
