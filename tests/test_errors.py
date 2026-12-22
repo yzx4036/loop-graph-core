@@ -11,6 +11,7 @@ from loop_graph_core.config import ConfigError
 from loop_graph_core.context import PathEscapeError
 from loop_graph_core.debug.cdp import CDPError
 from loop_graph_core.debug.dap import DAPError
+from loop_graph_core.decision import DecisionError
 from loop_graph_core.errors import (
     ConfigFailure,
     ExecutionFailure,
@@ -67,6 +68,7 @@ CASES: tuple[tuple[type[BaseException], type[BaseException], type[BaseException]
     (LLMConfigError, ValueError, ConfigFailure),
     (ProviderNotImplementedError, RuntimeError, ConfigFailure),
     (PathEscapeError, ValueError, ConfigFailure),
+    (DecisionError, ValueError, ConfigFailure),
     # --- ExecutionFailure：运行时执行 ---
     (StateValidationError, ValueError, ExecutionFailure),
     (RecursionLimitError, RuntimeError, ExecutionFailure),

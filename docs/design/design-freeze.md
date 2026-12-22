@@ -92,6 +92,7 @@ Exception
 | | `LLMConfigError` | `ValueError` | `llm` |
 | | `ProviderNotImplementedError` | `RuntimeError` | `llm` |
 | | `PathEscapeError` | `ValueError` | `context` |
+| | `DecisionError` | `ValueError` | `decision` |
 | ExecutionFailure | `StateValidationError` | `ValueError` | `graph.state` |
 | | `RecursionLimitError` | `RuntimeError` | `graph.minigraph_engine` |
 | | `NodeOutputError` | `RuntimeError` | `llm` |
