@@ -227,7 +227,8 @@ T12（独立）         T14（全部之后）
 | 迭代 19 · 类型与可观测 | #18 | #34 类型检查（mypy/pyright）· #35 可观测性钩子 · #36 跨模块异常层级 |
 | 迭代 20 · 并发与并行能力 | #19 | #7（升级为实施）· #37 interrupt / checkpointer / 并行 · #38 并行分支 GraphSpec 契约 |
 | 迭代 21 · 文档与生态 | #20 | #39 API 参考自动生成 · #40 迁移指南与弃用流程 · #41 CONTRIBUTING/SECURITY/CODE_OF_CONDUCT |
-| backlog | #6 | #42 决策原语（JEV 兼容，2026-12-22 暂停）· #43 服务化 · #44 多租户 · #45 benchmark |
+| 迭代 22 · 决策原语（JEV 兼容） | #21 | #42 决策原语（choice / noul / score → 概率 + 置信度，确定性启发式 + LLM 后端） |
+| backlog | #6 | #43 服务化 · #44 多租户 · #45 benchmark |
 
 **执行状态**：迭代 11 ✅（2026-12-21）：#17/#18/#19 交付 `c7452d6`；Codex 一轮 6 must_fix 全部闭合；全量 522 passed / 7 skipped；wheel 非 editable 冒烟通过。
 迭代 12 ✅（2026-12-21）：#20/#21/#22 交付 `44d07fe`；Codex 一轮 6 must_fix 全部闭合；全量 537 passed / 7 skipped。
