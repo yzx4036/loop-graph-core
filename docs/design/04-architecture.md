@@ -1,7 +1,7 @@
 # 04 架构：分层、模块、依赖、并发与测试
 
 > 目标：说明框架如何分层、模块职责、依赖方向（无环）、并发与错误语义、测试策略。
-> 版本 0.2.0 · 源码合计 4844 行（`find src/loop_graph_core -name '*.py' | xargs wc -l`）。
+> 版本 0.2.0 · 源码合计 9694 行 / 36 个 .py（`find src/loop_graph_core -name '*.py' | xargs wc -l`，2026-12-22 复核）。
 
 ## 1. 分层
 
@@ -39,12 +39,12 @@
 |---|---:|---|---|
 | `clock.py` | 51 | `Clock` 协议、`SystemClock`、`FixedClock`、`seeded_rng` | GDW 原样 |
 | `store.py` | 989 | 线程目录、原子写、体积守卫、线程锁（进程内互斥 + OS 锁）、路径守卫、工件事务、失败/快照/history/compare/rollback、仓库级锁目录 | GDW 提取 + BFL 锁加固 |
-| `graph/spec.py` | 82 | `GraphSpec`、`END`、构造期校验、预算公式 | GDW 子集 |
+| `graph/spec.py` | 106 | `GraphSpec`（含 `parallel_edges`）、`END`、构造期校验、预算公式 | GDW 子集 |
 | `graph/state.py` | 122 | `merge_state`（reducer）、`validate_state`（未知键/上限/枚举）、`extract_reducers`、`schema_keys` | GDW 机制化 + BFL reducer |
-| `graph/minigraph_engine.py` | 108 | 顺序执行、条件边/环、phase/events、异常现场 | GDW + 参数化 |
+| `graph/minigraph_engine.py` | 210 | BSP 超步执行、条件边/环、fan-out/fan-in、`apply_superstep`（两引擎共用的合并真源）、phase/events、异常现场 | GDW + 参数化 |
 | `graph/compiled.py` | 31 | 统一 `CompiledGraph(engine, invoke)` | 新增 |
 | `graph/engine.py` | 88 | `LOOP_ENGINE` 解析、`compile_graph` 分派 | 新增（BFL runtime 思路） |
-| `graph/langgraph_engine.py` | 188 | `GraphSpec → LangGraph StateGraph` 适配（单通道 + 包装器） | 新增（BFL graph/parity 思路） |
+| `graph/langgraph_engine.py` | 278 | `GraphSpec → LangGraph StateGraph` 适配（单通道批次 reducer + 包装器；并行多出边） | 新增（BFL graph/parity 思路） |
 | `gate.py` | 177 | `entry_node` 四入口、`gate_node`、`gate.json` | GDW 三合一 |
 | `interaction.py` | 52 | `Interaction` 协议、控制台/非交互适配器 | GDW |
 | `runtime.py` | 28 | `Runtime(home, clock, interaction, app_dir)` | 新增 |
@@ -71,11 +71,12 @@ GraphSpec ──compile_graph──► minigraph：run_graph（语义基准）
                         └──► langgraph：StateGraph(_LoopChannel) + _wrap_node/_wrap_router
 ```
 
-- 包装器职责：phase 注入、深拷贝、保留键检查、partial 校验、reducer 合并、events 记账、
+- 包装器职责：phase 注入、深拷贝、保留键检查、partial 校验、批次 reducer 合并、events 记账、
   失败现场记录、路由目标校验、END 哨兵映射、`GraphRecursionError → RecursionLimitError`。
 - 好处：LangGraph 的调度/校验/未来能力（checkpointer、interrupt）保留；语义权益不外流。
-- 代价：state 不作为 LangGraph 的多通道（无法用 LangGraph 原生 reducer / 并行分支写不同键）；
-  这是为 parity 与可移植性付的代价，记录在 `design-freeze`。
+- 代价：state 不作为 LangGraph 的多通道（不用它原生的 per-key reducer；并行分支的合并由
+  框架的批次 reducer 在单通道里完成，见 `15-native-parallel-adr.md` §2）；这是为 parity
+  与可移植性付的代价，记录在 `design-freeze`。
 
 ## 4. 并发与锁
 
@@ -135,6 +136,7 @@ GraphSpec ──compile_graph──► minigraph：run_graph（语义基准）
 | [05-milestones](05-milestones.md) | 里程碑与出口读数 |
 | [06-scaffold-guide](06-scaffold-guide.md) | 下游从零启动指南 |
 | [07-langgraph-native](07-langgraph-native.md) | LangGraph 原生能力评估（checkpointer/interrupt/并行/流式） |
+| [15-native-parallel-adr](15-native-parallel-adr.md) | 原生能力 ADR：并行 Go / interrupt·checkpointer No-Go；并行分支契约 |
 | [design-freeze](design-freeze.md) | 定案、遗留项、门禁读数 |
 | [usage](../usage.md) | 安装、demo、库用法、排障 |
 | [upstream-audit](../audit/upstream-audit.md) | 两仓审计与反哺矩阵 |
@@ -144,6 +146,6 @@ GraphSpec ──compile_graph──► minigraph：run_graph（语义基准）
 | 项 | 说明 |
 |---|---|
 | 下游迁移 | GDW（测试回归网）与 BFL 迁移到本框架，各自既有测试全绿 |
-| LangGraph 原生能力 | checkpointer / interrupt / 并行分支的适配需重新设计 parity 契约 |
+| LangGraph 原生能力 | 并行分支已实施（`parallel_edges` + BSP 超步 + 批次 reducer，ADR 15）；checkpointer / interrupt 维持 No-Go，若重开需重新设计 parity 契约 |
 | LLM 流式输出 | 已提供 `stream()`（SSE，首块前可重试）；结构化协议仍是一次性调用 |
 | 多语言 / 多平台 CI | 建议矩阵：Linux/macOS/Windows × Python 3.10/3.12/3.14 |

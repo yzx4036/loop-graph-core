@@ -1,7 +1,7 @@
-"""图规格：纯数据描述 entry / nodes / edges / conditional_edges。
+"""图规格：纯数据描述 entry / nodes / edges / conditional_edges / parallel_edges。
 
 规格是单一真源：执行器只读它，不反向依赖引擎；构造期校验引用完整，把
-「entry 不存在」「边指向未知节点」「同一节点两种出边」等错误挡在运行之前。
+「entry 不存在」「边指向未知节点」「同一节点多种出边」等错误挡在运行之前。
 
 提取自 game-design-workbench `graph/spec.py`：只保留通用数据模型、
 recursion 预算公式；业务节点与路由函数不进入本包。
@@ -30,17 +30,21 @@ class GraphSpecError(ValueError, ConfigFailure):
 
 @dataclass(frozen=True)
 class GraphSpec:
-    """一张图：入口节点、节点表、静态边与条件边。
+    """一张图：入口节点、节点表、静态边、条件边与并行边。
 
     - `edges`：`源节点 -> 目标节点|END` 的静态边；
     - `conditional_edges`：`源节点 -> 路由函数`，运行时按 state 选路；
-    - 同一节点不得同时出现在两种出边表里（路由二义）。
+    - `parallel_edges`：`源节点 -> 目标节点元组`，同一超步 fan-out 到多个分支；
+    - 同一节点不得同时出现在多种出边表里（路由二义）；
+    - 并行边的目标必须是已知节点且不得是 END（分支必须自己收敛或终止），
+      同一源下目标不得重复。
     """
 
     entry: str
     nodes: Mapping[str, NodeFn]
     edges: Mapping[str, str] = field(default_factory=dict)
     conditional_edges: Mapping[str, RouterFn] = field(default_factory=dict)
+    parallel_edges: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # END 是保留哨兵：只能出现在边的目标位，不能当节点名或入口。
@@ -61,9 +65,27 @@ class GraphSpec:
             if source not in self.nodes:
                 raise GraphSpecError(f"条件边源节点不存在：{source!r}")
 
+        for source, targets in self.parallel_edges.items():
+            if source not in self.nodes:
+                raise GraphSpecError(f"并行边源节点不存在：{source!r}")
+            duplicates = sorted({target for target in targets if tuple(targets).count(target) > 1})
+            if duplicates:
+                raise GraphSpecError(f"并行边目标重复：{source!r} -> {duplicates}")
+            for target in targets:
+                if target == END:
+                    raise GraphSpecError(f"并行边不得指向 {END!r}：{source!r}（分支必须自己收敛或终止）")
+                if target not in self.nodes:
+                    raise GraphSpecError(f"并行边指向未知节点：{source!r} -> {target!r}")
+
         both = sorted(set(self.edges) & set(self.conditional_edges))
         if both:
             raise GraphSpecError(f"同一节点不得同时有静态边与条件边：{both}")
+        fan_out = sorted(set(self.edges) & set(self.parallel_edges))
+        if fan_out:
+            raise GraphSpecError(f"同一节点不得同时有静态边与并行边：{fan_out}")
+        routed_fan_out = sorted(set(self.conditional_edges) & set(self.parallel_edges))
+        if routed_fan_out:
+            raise GraphSpecError(f"同一节点不得同时有条件边与并行边：{routed_fan_out}")
 
 
 # --- 预算 --------------------------------------------------------------------

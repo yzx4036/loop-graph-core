@@ -34,7 +34,7 @@
 
 - **引擎可换，语义不换**：LangGraph 负责拓扑与调度；框架在节点包装器里保持 state 语义，
   双引擎由 parity 测试锁定（[02-graph](02-graph.md) §4）。
-- **一个规格驱动全部**：`GraphSpec(entry, nodes, edges, conditional_edges)` 是单一真源，
+- **一个规格驱动全部**：`GraphSpec(entry, nodes, edges, conditional_edges, parallel_edges)` 是单一真源，
   两引擎都从它编译。
 - **线程即状态**：`<home>/<app_dir>/threads/<thread_id>/` 下是 state、快照、失败诊断、产物清单；
   跨进程恢复不依赖 checkpointer。

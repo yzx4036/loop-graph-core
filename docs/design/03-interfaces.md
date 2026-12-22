@@ -31,8 +31,9 @@ compiled = compile_graph(
 final = compiled.invoke(initial_state, config={"recursion_limit": 44})
 ```
 
-`GraphSpec(entry, nodes, edges={}, conditional_edges={})`；节点签名
-`NodeFn(state) -> Mapping | None`，路由签名 `RouterFn(state) -> str`。
+`GraphSpec(entry, nodes, edges={}, conditional_edges={}, parallel_edges={})`；节点签名
+`NodeFn(state) -> Mapping | None`，路由签名 `RouterFn(state) -> str`，并行边
+`parallel_edges: Mapping[str, tuple[str, ...]]`（目标不得是 `END`）。
 
 ### 1.2 `loop_graph_core.store`
 

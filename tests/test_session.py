@@ -278,3 +278,132 @@ def test_private_state_keys_are_not_persisted(tmp_path):
     )
     assert "_llm" in final
     assert "_llm" not in load_state(thread_dir(tmp_path, "t1"))
+
+
+# --- 并行超步的失败与恢复（#37，契约见 15-native-parallel-adr.md §2.2）---------------
+
+PARALLEL_ALLOWED = {
+    "thread_id",
+    "entry_mode",
+    "recover_phase",
+    "status",
+    "phase",
+    "events",
+    "fail",
+    "branched",
+    "left",
+    "right",
+    "joined",
+}
+
+
+def build_parallel_spec() -> GraphSpec:
+    """并行链：entry → fan →(left, right) → join；right 在 fail 时失败。
+
+    recover 时 entry 清掉故障开关并按 `recover_phase` 直接回到目标节点。
+    """
+
+    def entry(state):
+        if state.get("entry_mode") == "recover":
+            return {"status": "running", "fail": False}
+        return {"status": "running"}
+
+    def route_entry(state):
+        if state.get("entry_mode") == "recover" and state.get("recover_phase"):
+            return state["recover_phase"]
+        return "fan"
+
+    def fan(state):
+        return {"branched": True}
+
+    def left(state):
+        return {"left": 1}
+
+    def right(state):
+        if state.get("fail"):
+            raise RuntimeError("boom: right failed")
+        return {"right": 1}
+
+    def join(state):
+        return {"joined": state.get("left", 0) + state.get("right", 0)}
+
+    return GraphSpec(
+        entry="entry",
+        nodes={"entry": entry, "fan": fan, "left": left, "right": right, "join": join},
+        conditional_edges={"entry": route_entry},
+        parallel_edges={"fan": ("left", "right")},
+        edges={"left": "join", "right": "join", "join": END},
+    )
+
+
+def run_parallel(tmp_path, *, fail=True):
+    return run_thread(
+        build_parallel_spec(),
+        {"thread_id": "t1", "entry_mode": "run", "fail": fail},
+        home=tmp_path,
+        thread_id="t1",
+        clock=CLOCK,
+        max_steps=16,
+        allowed_keys=PARALLEL_ALLOWED,
+    )
+
+
+def test_parallel_failure_snapshot_then_recover(tmp_path):
+    """并行超步失败 → failure.json 完整 → recover 回到失败节点，成功分支不重跑。"""
+    with pytest.raises(RuntimeError, match="boom: right failed"):
+        run_parallel(tmp_path)
+
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    assert state["status"] == "failed"
+    assert state["phase"] == "right"  # 失败节点
+    assert "left" not in state  # 半超步失败：成功分支的写入不落盘（原子性）
+    assert state["events"] == ["entry", "fan"]  # events 停在失败超步之前
+
+    failure = load_failure(directory)
+    assert set(failure) == {
+        "phase",
+        "error",
+        "recoverable",
+        "recover_count",
+        "traceback",
+        "dirty_artifacts",
+        "timestamp",
+    }
+    assert failure["phase"] == "right"
+    assert failure["error"] == "node_error"
+    assert failure["recoverable"] is True
+    assert failure["recover_count"] == 0
+    assert failure["dirty_artifacts"] == []
+    assert "boom: right failed" in failure["traceback"]
+
+    final = resume_thread(
+        build_parallel_spec(),
+        "t1",
+        home=tmp_path,
+        clock=CLOCK,
+        decision="recover",
+        max_steps=16,
+        allowed_keys=PARALLEL_ALLOWED,
+        recoverable_phases=("right",),
+    )
+    assert final["status"] == "running"
+    assert final["joined"] == 1  # left 没有重跑，只补了 right
+    # 失败前的事件保留，恢复后从 entry 继续记账。
+    assert final["events"] == ["entry", "fan", "entry", "right", "join"]
+
+
+def test_parallel_recover_refused_outside_whitelist(tmp_path):
+    with pytest.raises(RuntimeError, match="boom: right failed"):
+        run_parallel(tmp_path)
+    with pytest.raises(RecoverRefusedError, match="recover 目标 phase 非法"):
+        resume_thread(
+            build_parallel_spec(),
+            "t1",
+            home=tmp_path,
+            clock=CLOCK,
+            decision="recover",
+            max_steps=16,
+            allowed_keys=PARALLEL_ALLOWED,
+            recoverable_phases=("join",),
+        )

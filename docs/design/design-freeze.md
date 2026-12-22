@@ -18,13 +18,13 @@
 | D9 | 门禁 | `gate → END` 静态边；审批在下一个进程；recover 目标由 `state["recover_phase"]` 注入 | GDW 的跨进程机制，不依赖 checkpointer |
 | D10 | 引擎缺省 | 装了 LangGraph 就默认用它 | BFL 的「LangGraph project first」；GDW 的 No-Go 被 D1 取代 |
 | D11 | 包形态 | `src` layout；`minimal_demo` 作为独立示例包随 editable 安装 | 现状 |
+| D12 | 并行分支执行 | **Go（ADR 15 取代 0.2 的 No-Go）**：BSP 超步执行（每超步计 1 步预算，frontier 全量跑完再合并）；同键并行写按节点名升序应用 reducer，无 reducer 的歧义写拒绝；`GraphSpec.parallel_edges` 表达 fan-out | 商业底座需要多路生成/验证；契约 `15-native-parallel-adr.md` §2，实现 #38/#37 |
 
 ## 2. 已知差异（不是缺陷，但必须记录）
 
 | # | 差异 | 影响 | 处理 |
 |---|---|---|---|
-| K1 | LangGraph 会在节点异常 message 后附加任务上下文 | stderr 文案不同 | 异常类型与 `exc.state` 一致；文档化（02 §4.3） |
-| K2 | LangGraph 原生支持多通道/并行 reducer，本适配器只用单通道 | 不能用并行分支写不同键 | 换取 parity 与可移植性；未来重评估见遗留项 |
+| K2 | 并行分支的 state 合并由框架的批次 reducer 完成（`data` 单通道，不外包给 LangGraph 原生通道 reducer） | 并行节点的调用顺序仍受线程调度影响；state / events / 合并顺序确定 | 换取 parity 与可移植性；ADR 15、02 §4.1 |
 | K3 | `events` 不接受调用方 reducer | 下游不能自定义 events 合并 | 引擎拥有记账权；文档化 |
 | K4 | 补丁落地依赖系统 `patch`（非 git 树） | 无 patch 的环境只能预览解析 | fail closed + 平台化安装提示 |
 
@@ -33,7 +33,7 @@
 | # | 项 | 说明 | 入口 |
 |---|---|---|---|
 | O1 | 下游迁移 | GDW 已迁移；BFL 的图装配与 LLM 层已并入 main，存储/锁/会话与补丁工具链待 BFL 收口 | `05-milestones` 0.3 并行线 |
-| O2 | LangGraph 原生能力 | 0.2 No-Go（interrupt / 并行；checkpointer 依赖 interrupt）；重评估触发 = 下游需求 | 0.3 迭代 8（T17） |
+| O2 | LangGraph 原生能力 | 0.4：并行分支 **Go 已实施**（ADR 15 取代 0.2 的 No-Go 结论）；interrupt / checkpointer 维持 No-Go | 已收口（并行） |
 | O3 | LLM 流式 | 已交付：`llm.stream()`（SSE、首块前重试、读取上限、脱敏），0.2.0 | 已收口 |
 | O4 | CI 矩阵 | 已交付：3 OS × Python 3.10/3.12/3.14 + langgraph 作业（`.github/workflows/ci.yml`） | 已收口 |
 | O5 | API 冻结 | 已定稿：分层与弃用策略见 §3-C，随 0.2.0 发布 | 已收口 |
@@ -53,7 +53,7 @@
 | T5 | 通用补丁 verify 助手 | **不做**：「测试先红后绿」依赖 `test_cmd` 与业务判定；`toolkit` 已提供沙箱/解析/落地三件机制 | 带判决的验证是业务；若将来有需求，形态应是中性的 `probe_patch`（只给 before/after 读数，不给结论） |
 | T6 | 0.2 API 分层 | 见 §3-C | 先分层，冻结在 BFL 迁移反馈之后 |
 | BFL `phase` 冲突 | BFL 改用独立控制字段（如 `mode`） | **BFL 改字段名**，框架不支持可配置 `phase_key`/`events_key` | `phase` 是框架的公共记账契约；为单个下游加永久旋钮违背简约原则。旧 state 用兼容读取过渡 |
-| LangGraph 原生能力 | interrupt / checkpointer / 并行 | **0.2 No-Go**（`07-langgraph-native.md`） | interrupt 需 checkpointer 且与现有门禁协议重复；并行需要改规格模型与确定性 reducer 契约；下游当前无需求 |
+| LangGraph 原生能力 | interrupt / checkpointer / 并行 | **0.4：并行 Go（已实施，ADR 15 取代 0.2 结论）；interrupt / checkpointer 维持 No-Go** | 并行由 `parallel_edges` + BSP 超步 + 批次 reducer 落地；interrupt 与门禁协议重复且依赖 checkpointer；checkpointer 会与现有 store 形成第二套检查点真源 |
 | 包发布 | PyPI 凭据 | **已推翻（2026-12-22，#31）：发布到 PyPI**，商业底座需要标准安装渠道。仓库侧已就绪：`.github/workflows/release.yml` 走 Trusted Publishing（OIDC，不保存 token）。启用步骤：① PyPI 侧为 `loop-graph-core` 加 trusted publisher（项目尚未创建时加 pending publisher）：Owner `yzx4036`、Repository `loop-graph-core`、Workflow `release.yml`、Environment `pypi`；② 仓库变量 `PYPI_TRUSTED_PUBLISHING=true`；③ 推 `v*` tag（或手动触发）。未启用前下游仍用 git tag / Release wheel | 凭据不再阻塞（OIDC）；只差 PyPI / 仓库侧一次性配置 |
 
 ## 3-C. API 稳定度分层（T6 草案）
@@ -208,7 +208,7 @@ span(name, **attributes)     # 便捷入口：自动记耗时 + 异常 record_er
 | GDW CI 既有红 | 编码断言 `file -I` 在 runner 上全量失败（v0.7 起即红）；已加诊断并暴露 stderr，待下一轮 CI 读数 |
 | BFL 迁移 | LLM 层与图装配均已合入 BFL main（`747a831`；`phase`→`mode` + GraphSpec/compile_graph，删除本地 minigraph，双引擎 190 tests OK，CI 9/9 绿）；工具链/runner 因上游并发开发推迟 |
 | 口径决策 | T4「Runtime 不加 rng/llm」、T5「不做通用 verify」= 默认拍板，**待确认** → 2026-12-20 无人值守裁定：以 §3-B 定案为准（本节为早期记录，已由 §3-B 取代；有异议再改） |
-| 原生能力 | interrupt / 并行 0.2 No-Go；checkpointer 不单独引入（`07-langgraph-native.md`） |
+| 原生能力 | interrupt / 并行 0.2 No-Go；checkpointer 不单独引入（`07-langgraph-native.md`）（0.4 更新：并行已 Go，见 D12 / ADR 15） |
 | 包索引发布 | 阻塞：无索引凭据 |
 | CI 硬化 | 两仓 action 升到 `checkout@v7` / `setup-python@v7` |
 

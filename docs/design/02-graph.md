@@ -11,16 +11,25 @@ GraphSpec(
     nodes: Mapping[str, NodeFn],                 # NodeFn(state) -> partial | None
     edges: Mapping[str, str] = {},                # 源 -> 目标 | END
     conditional_edges: Mapping[str, RouterFn] = {},  # 源 -> RouterFn(state) -> 目标 | END
+    parallel_edges: Mapping[str, tuple[str, ...]] = {},  # 源 -> 并行分支目标（fan-out）
 )
 ```
 
 构造期拒绝（`GraphSpecError`）：
 
 - 节点名 / entry 使用保留哨兵 `END`；
-- entry 不存在；静态边源/目标未知；条件边源未知；
-- 同一节点同时出现在静态边与条件边（路由二义）。
+- entry 不存在；静态边源/目标未知；条件边源未知；并行边源未知；
+- 并行边目标未知、指向 `END`（分支必须自己收敛或终止）或同一源下重复；
+- 同一节点同时出现在静态边 / 条件边 / 并行边中的任意两种（路由二义）。
 
-执行语义：从 `entry` 开始，每步执行一个节点；条件边优先于静态边；两者都没有 → `END`。
+执行语义（BSP 超步模型，两引擎一致）：从 `entry` 起，每个超步把当前 frontier
+的全部节点各跑一次（按节点名升序、读同一快照，彼此看不到对方的写入），收集
+partial 后统一按名序经 reducer 合并，合并后校验；下一 frontier = 本超步所有节点
+后继（静态边 / 条件路由 / fan-out 目标）的并集，去重后进入下一超步，空则结束。
+汇聚节点在同一超步被多条分支指向时只跑一次；不同超步到达则再次触发（与循环
+语义一致，由 recursion 预算兜底）。**每个超步计 1 步递归预算**（不是每个节点 1 步）。
+同一超步内对同一键的多次写入按节点名升序应用 reducer；无 reducer 的键被并行
+多写是歧义写，直接报错（`StateValidationError`）。
 
 ## 2. state 语义（框架拥有，不外包给引擎）
 
@@ -30,10 +39,10 @@ GraphSpec(
 |---|---|---|
 | 合并 | 缺省整键覆盖；有 reducer 的键 `reducer(旧, 新)` | `graph/state.py::merge_state` |
 | reducer 来源 | 显式 `reducers=`，或 `extract_reducers(TypedDict)` 提取 `Annotated[T, fn]` | `graph/state.py` |
-| 校验 | 每次节点 partial 合并前校验：未知键 / 枚举 / 列表上限 | `validate_state(limits, enums, allowed_keys)` |
+| 校验 | 每次节点 partial 合并前校验：未知键 / 枚举 / 列表上限；每个超步合并后再校验整份 state | `validate_state(limits, enums, allowed_keys)` |
 | 初始 state | invoke 前校验一次 | 两引擎 `invoke` |
 | 隔离 | 节点与路由函数拿到的是深拷贝；原地修改不生效 | 两引擎 |
-| 记账 | 引擎维护 `phase`（当前节点名）与 `events`（追加 + 环形截断） | 两引擎 |
+| 记账 | 引擎维护 `phase`（按名序最后执行的节点名）与 `events`（按执行顺序追加 + 环形截断） | 两引擎 |
 | 保留键 | 节点 partial 不得包含 `phase` / `events` | `ENGINE_OWNED_KEYS` |
 | 失败 | 异常上附最后的合并 state（`exc.state`） | 两引擎 |
 
@@ -59,42 +68,50 @@ LOOP_ENGINE=<其它> ────► ValueError（合法值列表）
 
 ### 4.1 适配器结构
 
-LangGraph 侧只有一个通道 `data: dict`：
+LangGraph 侧只有一个通道 `data`，它的值是**超步写入批次** `_BspBatch{base, step, writes}`
+（`base` = 批次前 state，`writes` = 节点名 → partial）：
 
 ```text
 compiled.invoke({"data": state}, config={"recursion_limit": n})
          │
          ▼
-  ┌─ LangGraph 调度（拓扑、条件边、步数上限）─┐
-  │  wrapped_node(state):                    │
-  │    current = state["data"]; current.phase = name
-  │    track = current                       │  # 失败现场
-  │    partial = node(deepcopy(current))      │
-  │    校验 reserved / limits / enums / keys  │
-  │    merged = merge(current, partial, reducers)
-  │    merged.phase = name; events += [name]   │
-  │    return {"data": merged}                │
-  │  wrapped_router(state): 校验目标 → 映射 END │
-  └──────────────────────────────────────────┘
+  ┌─ LangGraph 调度（拓扑、并行多出边、条件边、步数上限）─┐
+  │  wrapped_node(channel):                              │
+  │    batch = channel["data"]; current = flush(batch)    │  # 待落定批次先物化
+  │    current.phase = name                               │
+  │    partial = node(deepcopy(current))                   │
+  │    校验 reserved / limits / enums / keys               │
+  │    return {"data": (batch.step + 1, name, partial)}    │
+  │  data reducer(prev, write):                            │
+  │    同一批次号 → 收进 writes（与线程完成顺序无关）        │
+  │    新批次号   → 先落定上一批：apply_superstep(...)       │
+  │  wrapped_router(channel): flush → 校验目标 → 映射 END    │
+  └───────────────────────────────────────────────────────┘
 ```
 
-这样 LangGraph 提供执行器与未来能力，框架保留 state 契约。
+`flush` 就是 `apply_superstep`（`graph/minigraph_engine.py`）：按节点名升序合并、
+同键无 reducer 多写拒绝、追加 `events`、`phase`=最后执行的节点、合并后校验。这样
+LangGraph 提供执行器（并行分支是原生 superstep 并行），框架保留 state 契约，两个
+引擎的合并逻辑是同一份代码；批次号来自通道值自身，不依赖 LangGraph 内部步数元数据。
 
 ### 4.2 四面判据与读数
 
 | 面 | 判据 | 读数 |
 |---|---|---|
-| transition trace | 节点调用序列相同 | 全部 parity 场景一致（`tests/test_engine_parity.py`，15 项） |
+| transition trace | 节点调用序列相同（并行场景只比较多重集合：分支在线程池里完成顺序不定） | 全部 parity 场景一致（`tests/test_engine_parity.py`，含并行 6 项） |
 | 异常类型 | recursion 超限都映射为 `RecursionLimitError("recursion_limit")`，且 `exc.state` 相同 | 一致（含执行次数 n=5） |
-| resume | 同一 state 重新 invoke（entry_mode 注入）终态一致 | 一致（`tests/test_session.py`） |
-| 副作用 | 深拷贝隔离、逐步校验、未知键拒绝、reducer、phase/events | 全部一致（`tests/test_engine_parity.py`） |
+| resume | 同一 state 重新 invoke（entry_mode 注入）终态一致 | 一致（`tests/test_session.py`，含并行图 recover） |
+| 副作用 | 深拷贝隔离、逐步校验、未知键拒绝、reducer、phase/events、并行半超步原子性 | 全部一致（`tests/test_engine_parity.py`） |
 
 ### 4.3 已知差异（文档化，不掩盖）
 
-- LangGraph 对节点异常的 **message** 会附加任务上下文
-  （`During task with name ...`）；异常**类型**与 `exc.state` 保持一致。
 - LangGraph 的 recursion 异常原生是 `GraphRecursionError`（`RecursionError` 子类），
   适配器映射后对外只见框架错误类型。
+- 并行分支在 LangGraph 里真的是并发执行：**节点调用顺序**由线程调度决定；多分支同时
+  失败时哪个异常胜出也受调度影响。state、events 与合并顺序仍然确定（合并按节点名
+  升序在 reducer 里完成，见 §4.1；`phase` = 按名序最后执行的节点）。
+- 异常 message 逐字参与 parity 比较：在锁定的 langgraph 版本上两引擎一致
+  （`tests/test_engine_parity.py` 即判据）；升级后若出现任务上下文等附加内容，先红再归一化。
 
 ## 5. 门禁、恢复与失败
 

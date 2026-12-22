@@ -22,6 +22,7 @@ from loop_graph_core.graph import (
     END,
     HAS_LANGGRAPH,
     GraphSpec,
+    StateValidationError,
     compile_graph,
     extract_reducers,
 )
@@ -55,6 +56,20 @@ def assert_parity(observations, traces) -> None:
     for engine in ENGINES[1:]:
         assert observations[engine] == observations[first], f"{engine} 与 {first} 结果不一致"
         assert traces[engine] == traces[first], f"{engine} 与 {first} trace 不一致"
+
+
+def assert_observations_parity(observations) -> None:
+    """只比较可观测结果（终态 / 异常类型、文案、现场）：并行分支的 trace 顺序由线程调度决定。"""
+    first = ENGINES[0]
+    for engine in ENGINES[1:]:
+        assert observations[engine] == observations[first], f"{engine} 与 {first} 结果不一致"
+
+
+def assert_trace_multiset_parity(traces) -> None:
+    """并行场景的 trace 只比较多重集合（LangGraph 并行任务在线程池里完成顺序不定）。"""
+    first = ENGINES[0]
+    for engine in ENGINES[1:]:
+        assert sorted(traces[engine]) == sorted(traces[first]), f"{engine} 与 {first} trace 不一致"
 
 
 def test_linear_parity():
@@ -246,6 +261,209 @@ def test_events_tail_is_capped_in_both_engines():
     observations, traces = run_scenario(build, init={"n": 0}, limits={"events": 3})
     assert_parity(observations, traces)
     assert observations[ENGINES[0]]["final"]["events"] == ["bump", "bump", "bump"]
+
+
+# --- 并行分支 parity（#38，契约见 15-native-parallel-adr.md §2.3）----------------
+
+
+def test_parallel_diamond_parity():
+    """菱形 fan-out/fan-in：汇聚节点只跑一次，终态与 events 逐项一致。"""
+
+    def build(trace):
+        def node(name, payload=None):
+            def run(state):
+                trace.append(name)
+                return dict(payload or {})
+
+            return run
+
+        return GraphSpec(
+            entry="a",
+            nodes={
+                "a": node("a"),
+                "b": node("b", {"b": 1}),
+                "c": node("c", {"c": 2}),
+                "d": node("d"),
+            },
+            parallel_edges={"a": ("b", "c")},
+            edges={"b": "d", "c": "d", "d": END},
+        )
+
+    observations, traces = run_scenario(build)
+    assert_observations_parity(observations)
+    assert_trace_multiset_parity(traces)
+    final = observations[ENGINES[0]]["final"]
+    assert final["events"] == ["a", "b", "c", "d"]
+    assert final["phase"] == "d"
+
+
+def test_parallel_unequal_branches_parity():
+    """分支长度不等：汇聚节点在不同超步被再次触发，events 顺序一致。"""
+
+    def build(trace):
+        def node(name):
+            def run(state):
+                trace.append(name)
+                return {}
+
+            return run
+
+        return GraphSpec(
+            entry="a",
+            nodes={name: node(name) for name in "abcde"},
+            parallel_edges={"a": ("b", "c")},
+            edges={"b": "d", "c": "e", "e": "d", "d": END},
+        )
+
+    observations, traces = run_scenario(build)
+    assert_observations_parity(observations)
+    assert_trace_multiset_parity(traces)
+    assert observations[ENGINES[0]]["final"]["events"] == ["a", "b", "c", "d", "e", "d"]
+
+
+def test_parallel_same_key_reducer_parity():
+    """并行写同键（有 reducer）：按节点名升序合并，两引擎结果一致。"""
+
+    def build(trace):
+        def write(name):
+            def run(state):
+                trace.append(name)
+                return {"log": [name]}
+
+            return run
+
+        return GraphSpec(
+            entry="a",
+            nodes={"a": lambda s: {}, "m": write("m"), "n": write("n")},
+            parallel_edges={"a": ("n", "m")},
+            edges={"m": END, "n": END},
+        )
+
+    observations, traces = run_scenario(build, init={"log": []}, reducers={"log": operator.add})
+    assert_observations_parity(observations)
+    assert_trace_multiset_parity(traces)
+    assert observations[ENGINES[0]]["final"]["log"] == ["m", "n"]
+
+
+def test_parallel_same_key_without_reducer_parity():
+    """并行写同键（无 reducer）：两引擎都拒绝，异常类型、文案与失败现场一致。"""
+
+    def build(trace):
+        def write(name, value):
+            def run(state):
+                trace.append(name)
+                return {"k": value}
+
+            return run
+
+        return GraphSpec(
+            entry="a",
+            nodes={"a": lambda s: {}, "m": write("m", 1), "n": write("n", 2)},
+            parallel_edges={"a": ("m", "n")},
+            edges={"m": END, "n": END},
+        )
+
+    observations, traces = run_scenario(build)
+    assert_observations_parity(observations)
+    assert_trace_multiset_parity(traces)
+    first = observations[ENGINES[0]]
+    assert first["error"] == "StateValidationError"
+    assert "并行写同键" in first["message"]
+    assert first["state"]["phase"] == "a"
+    assert first["state"]["events"] == ["a"]
+
+
+def test_parallel_recursion_limit_parity():
+    """自 fan-out 的环：每超步计 1 步，超限时两引擎的失败现场一致。"""
+
+    def build(trace):
+        def node(name):
+            def run(state):
+                trace.append(name)
+                return {}
+
+            return run
+
+        return GraphSpec(
+            entry="a",
+            nodes={"a": node("a"), "b": node("b")},
+            parallel_edges={"a": ("a", "b")},
+            edges={"b": END},
+        )
+
+    observations, traces = run_scenario(build, max_steps=3)
+    assert_observations_parity(observations)
+    assert_trace_multiset_parity(traces)
+    first = observations[ENGINES[0]]
+    assert first["error"] == "RecursionLimitError"
+    assert first["message"] == "recursion_limit"
+    # 超步 1：[a]；超步 2、3：[a, b] 各一次。
+    assert first["state"]["events"] == ["a", "a", "b", "a", "b"]
+    assert first["state"]["phase"] == "b"
+
+
+def test_parallel_branch_failure_parity():
+    """并行超步内节点失败：异常类型、文案与失败现场（超步开始前 + phase=失败节点）一致。"""
+
+    def build(trace):
+        def node(name, payload=None, boom=False):
+            def run(state):
+                trace.append(name)
+                if boom:
+                    raise RuntimeError(f"boom: {name}")
+                return dict(payload or {})
+
+            return run
+
+        return GraphSpec(
+            entry="a",
+            nodes={"a": node("a"), "b": node("b", {"b": 1}), "c": node("c", boom=True)},
+            parallel_edges={"a": ("b", "c")},
+            edges={"b": END, "c": END},
+        )
+
+    observations, traces = run_scenario(build)
+    assert_observations_parity(observations)
+    assert_trace_multiset_parity(traces)
+    first = observations[ENGINES[0]]
+    assert first["error"] == "RuntimeError"
+    assert first["message"] == "boom: c"
+    assert first["state"] == {"events": ["a"], "phase": "c"}  # b 的写入被整批丢弃
+
+
+def test_initial_validation_failure_state_is_current_not_stale():
+    """同一 CompiledGraph 第二次 invoke 初始校验失败：exc.state 是本次入参，不是上一轮终态。"""
+    for engine in ENGINES:
+        spec = GraphSpec(entry="a", nodes={"a": lambda s: {"n": s.get("n", 0) + 1}}, edges={"a": END})
+        compiled = compile_graph(spec, max_steps=5, engine=engine, allowed_keys={"n", "phase", "events"})
+        assert compiled.invoke({"n": 0})["n"] == 1
+        with pytest.raises(StateValidationError) as info:
+            compiled.invoke({"n": 1, "bogus": True})
+        assert info.value.state == {"n": 1, "bogus": True}
+
+
+def test_reducer_error_mid_batch_state_is_pre_superstep():
+    """同超步第二次写入时 reducer 抛错：exc.state 不含本批任何写入（原子性），两引擎一致。"""
+
+    def bad_reducer(old, new):
+        raise StateValidationError("bad reducer")
+
+    def write(name):
+        return lambda s: {"k": name}
+
+    spec = GraphSpec(
+        entry="a",
+        nodes={"a": lambda s: {}, "m": write("m"), "n": write("n")},
+        parallel_edges={"a": ("m", "n")},
+        edges={"m": END, "n": END},
+    )
+    for engine in ENGINES:
+        compiled = compile_graph(spec, max_steps=10, engine=engine, reducers={"k": bad_reducer})
+        with pytest.raises(StateValidationError, match="bad reducer") as info:
+            compiled.invoke({})
+        state = info.value.state
+        assert "k" not in state  # 半超步前缀不得泄漏进失败现场
+        assert state == {"events": ["a"], "phase": "a"}
 
 
 def test_engine_resolution(monkeypatch):
