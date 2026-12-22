@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """从 docstring 生成 loop_graph_core 的 API 参考（pdoc → docs/api/）。
 
 用法（仓库根目录）：
