@@ -37,6 +37,8 @@ partial 后统一按名序经 reducer 合并，合并后校验；下一 frontier
 
 失败时 `exc.state` 是超步开始前的现场（`phase` = 失败节点），并记录该超步的
 `frontier`（引擎记账键，每次 invoke 开始时清掉）；半超步的写入整批丢弃。
+入口校验与超步后校验同口径：引擎自有键（`phase` / `events` / `frontier` /
+`frontier_source`）不参与 `allowed_keys` / `limits` / `enums`（G01）。
 
 ## 2. state 语义（框架拥有，不外包给引擎）
 
@@ -138,10 +140,15 @@ recover : entry(recover) → 目标 phase ∈ 白名单 → 回到该 phase
 ### 5.2 recover 门禁（`session.resume_thread`）
 
 1. `status == failed`；
-2. `failure.json` 存在且 `recoverable == true`；
-3. `recover_count < max_recover`（缺省 2：同一失败不许无限复活）；
-4. 目标 phase（`state.phase` 或 `failure.phase`）∈ 下游白名单（空 = 不额外限制）；
-5. 目标以 `state["recover_phase"]` 注入（引擎在 entry 前会把 phase 覆盖为 `entry`）。
+2. 失败可恢复：`state["failure"].recoverable`（授权元数据随失败 state 原子提交）；
+   **只有 `failure` 键真正缺失**（旧检查点）才回退 `failure.json`，且只接受旧格式记录（无 `id`）。
+   键存在但形状/类型无效 → 直接拒绝（`RecoverRefusedError`），不当成「没有元数据」；
+3. `recover_count < max_recover`（缺省 2：同一失败不许无限复活；计数同样以 state 元数据为准）；
+4. **失败节点授权**：目标 phase（`state.phase` 或失败记录里的 phase）∈
+   `recoverable_phases` 白名单（空 = 不额外限制）；
+5. **重放源授权**：若重放目标被替换为 fan-out 源（见下），它必须 ∈ `replay_sources`
+   （`None` = 不限制）；两项授权都在 session 入口一次性校验；
+6. 目标以 `state["recover_phase"]` 注入（引擎在 entry 执行前会把 phase 覆盖为 `entry`）。
 
 并行超步失败时还记录两个引擎记账键（每次 invoke 开始时清掉）：
 
@@ -157,6 +164,11 @@ recover 的重放规则：
 
 不满足 → `ThreadStateError` / `RecoverRefusedError`（不 invoke、不计数）。
 
+entry gate（`gate.entry_node`）同口径：`recoverable_phases` 缺省 `None` = 不限制（G06）；
+给定时对「重放目标」与失败元数据里的失败 phase 任一命中即放行，不会因会话已授权的
+重放目标二次拒绝（C04）。它同步的诊断记录核心字段（`id` / `phase` / `error` /
+`recoverable` / `recover_count`）必须与 `state["failure"]` 一致，不得把旧记录伪装成当前失败。
+
 ### 5.3 失败分类（缺省规则，可被下游覆盖）
 
 | 异常 | error 码 | recoverable |
@@ -167,16 +179,24 @@ recover 的重放规则：
 | `LockTimeoutError` | `lock_timeout` | true |
 | 其它 | `node_error` | true |
 
-`failure.json` 字段：`{phase, error, recoverable, recover_count, traceback, dirty_artifacts[], timestamp}`；
+业务失败（`business_errors`）不写 `failure.json`，但会把 `state["failure"]` 绑定到本次失败
+并置 `recoverable=false`（不继承旧的可恢复授权）。
+收尾快照失败用 `snapshot_error`（不可恢复）。
+
+`failure.json` 字段：`{id, phase, error, recoverable, recover_count, traceback, dirty_artifacts[], timestamp}`；
 traceback 先脱敏（Bearer / api_key / token / secret / password）再截断到 4000 字符。
-**state 是恢复依据，failure.json 只是诊断**：二者不一致时以 state 为准。
+**state 是恢复依据，failure.json 只是诊断**：恢复授权元数据（`state["failure"]`：
+`{id, phase, error, recoverable, recover_count}`）与失败 state 一起原子提交；诊断副本
+写失败不影响 recover，旧记录也不会被误认作本次失败（按 state 元数据判定）。
 
 ### 5.4 两次 invoke 的写序
 
 ```text
 成功 ：save_state(原子写) → save_snapshot(可恢复事务) → 返回
-业务失败：save_state(failed) → save_snapshot → 上抛（CLI 可折算 exit 0）
-运行失败：save_state(failed, exc.state) → failure.json → 上抛（exit 1）
+        └─ 快照失败：save_state(failed, snapshot_error 不可恢复) → 上抛（封死重复执行）
+           └─ 标记也写不进 state：failure.json 封条 → resume 对任何 decision 都拒绝
+业务失败：save_state(failed + failure 元数据, 不可恢复) → save_snapshot（失败不覆盖原始业务异常）→ 上抛（CLI 可折算 exit 0）
+运行失败：save_state(failed + failure 元数据) → failure.json（尽力）→ 上抛（exit 1）
 ```
 
 ## 6. 并发与锁

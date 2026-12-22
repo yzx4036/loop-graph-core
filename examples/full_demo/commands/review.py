@@ -45,6 +45,7 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
         "status",
         "phase",
         "events",
+        "failure",
         "recover_phase",
         "gate_reason",
         "gate_decision",

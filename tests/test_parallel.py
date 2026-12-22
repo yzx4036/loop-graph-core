@@ -482,6 +482,22 @@ def test_replay_source_nested_parallel():
     assert _replay_target(spec, state["frontier"], state["frontier_source"]) == "q"
 
 
+def test_engine_owned_keys_are_not_validated_at_entry():
+    """G01：入口校验与超步后校验同口径，引擎键不参与 allowed_keys。"""
+    calls: list[str] = []
+    node = _recorder(calls)
+    spec = GraphSpec(entry="a", nodes={"a": node("a")}, edges={"a": END})
+    result = _run(spec, {"x": 0, "phase": "a", "events": ["a"]}, allowed_keys={"x"})
+    assert result["x"] == 0
+    assert result["events"] == ["a", "a"]
+    assert result["phase"] == "a"
+
+
+def test_unknown_business_key_is_still_rejected_at_entry():
+    with pytest.raises(StateValidationError, match="未知 state 键"):
+        _run(GraphSpec(entry="a", nodes={"a": noop}), {"x": 0, "bogus": 1}, allowed_keys={"x"})
+
+
 def test_compile_graph_runs_parallel_branches():
     calls: list[str] = []
     compiled = compile_graph(_diamond(calls), max_steps=10, engine="minigraph")

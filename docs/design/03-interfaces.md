@@ -75,9 +75,17 @@ final = run_thread(
 final = resume_thread(spec, "t1", home=home, clock=clock,
                       decision="approve",      # approve | reject | recover
                       note="", max_steps=44,
-                      recoverable_phases=("work", "gate"), max_recover=2)
+                      recoverable_phases=("work", "gate"),  # 失败节点授权；空 = 不限制
+                      replay_sources=None,                 # 重放源授权；None = 不限制
+                      max_recover=2)
 summary = inspect_thread(home, "t1", history=True)
 ```
+
+恢复相关的 state 契约：`run_thread` / `resume_thread` 会向 state 注入
+`entry_mode` / `gate_note` / `recover_phase`；运行期失败时还会原子写入恢复元数据
+`state["failure"] = {id, phase, error, recoverable, recover_count}`（`failure.json` 只是
+诊断副本）。调用方若用 `allowed_keys` 限制键集，必须允许这些键；引擎自有键
+（`phase` / `events` / `frontier` / `frontier_source`）不参与该校验。
 
 ### 1.4 `loop_graph_core.gate` / `runtime` / `interaction` / `cli`
 
@@ -155,12 +163,19 @@ engine
 ### 3.1 `state.json`
 
 任意 JSON 对象（下游 schema）。框架维护 `phase`（字符串）与 `events`（字符串列表）；
-`_` 开头的键不会落盘。
+`_` 开头的键不会落盘。失败时另有会话元数据 `failure`
+（`{id, phase, error, recoverable, recover_count}`）：恢复授权的最小真源，与失败 state
+一起原子提交；并行失败现场还会有引擎键 `frontier` / `frontier_source`（下次 invoke 时清掉）。
+
+`failure` 键的判定：缺失 = 旧检查点（回退读 `failure.json` 的旧格式记录）；存在但形状/类型
+无效 = 拒绝恢复（fail closed），不回退。业务失败同样会绑定新的 `failure`（`recoverable=false`），
+不继承旧的可恢复授权。
 
 ### 3.2 `failure.json`
 
 ```json
 {
+  "id": 1,
   "phase": "work",
   "error": "node_error",
   "recoverable": true,
@@ -170,6 +185,12 @@ engine
   "timestamp": "2026-12-18T03:00:00+00:00"
 }
 ```
+
+纯诊断副本：`id` / `phase` / `error` / `recoverable` / `recover_count` 与
+`state["failure"]` 对齐（gate 回写时以 state 元数据为准），便于把文件归属到具体一次失败。
+恢复入口不依赖它（写失败不影响 recover）；只有 state 里没有 `failure` 键时才回退读它，
+且只接受旧格式（无 `id`）。收尾快照失败会写 `error=snapshot_error` 的封条：此时任何
+`resume` 都被拒绝（即使 state 标记没能落盘）。
 
 ### 3.3 `gate.json`
 

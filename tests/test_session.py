@@ -19,10 +19,13 @@ from loop_graph_core.session import (
     run_thread,
 )
 from loop_graph_core.store import (
+    FAILURE_FILE,
+    StateTooLargeError,
     ThreadConflictError,
     load_failure,
     load_history,
     load_state,
+    save_failure,
     save_state,
     thread_dir,
 )
@@ -34,6 +37,7 @@ ALLOWED = {
     "status",
     "phase",
     "events",
+    "failure",
     "n",
     "fail",
     "recover_phase",
@@ -290,6 +294,7 @@ PARALLEL_ALLOWED = {
     "status",
     "phase",
     "events",
+    "failure",
     "fail",
     "branched",
     "left",
@@ -365,6 +370,7 @@ def test_parallel_failure_snapshot_then_recover(tmp_path):
 
     failure = load_failure(directory)
     assert set(failure) == {
+        "id",
         "phase",
         "error",
         "recoverable",
@@ -373,6 +379,7 @@ def test_parallel_failure_snapshot_then_recover(tmp_path):
         "dirty_artifacts",
         "timestamp",
     }
+    assert failure["id"] == state["failure"]["id"]
     assert failure["phase"] == "right"
     assert failure["error"] == "node_error"
     assert failure["recoverable"] is True
@@ -507,3 +514,547 @@ def test_parallel_recover_old_checkpoint_unique_is_allowed(tmp_path):
         recoverable_phases=("right",),
     )
     assert final["joined"] == 2
+
+
+# --- 恢复与失败一致性（#47：审计 C03 / C04 / G04 / G06）-----------------------
+
+
+def test_failure_authorization_survives_diagnostic_write_failure(tmp_path, monkeypatch):
+    """C03：failure.json 只是诊断副本；写失败时 recover 仍可用（授权随 state 原子提交）。"""
+    from loop_graph_core import session as session_mod
+
+    def unwritable(*args, **kwargs):
+        raise OSError("failure.json unwritable")
+
+    monkeypatch.setattr(session_mod, "save_failure", unwritable)
+    with pytest.raises(RuntimeError, match="boom"):
+        run(tmp_path, initial={"fail": True})
+
+    directory = thread_dir(tmp_path, "t1")
+    assert load_failure(directory) is None  # 诊断副本没写成
+    state = load_state(directory)
+    assert state["status"] == "failed"
+    assert state["failure"]["phase"] == "work"
+    assert state["failure"]["recoverable"] is True
+
+    final = resume_thread(
+        build_spec(),
+        "t1",
+        home=tmp_path,
+        clock=CLOCK,
+        decision="recover",
+        max_steps=16,
+        allowed_keys=ALLOWED,
+        recoverable_phases=("work",),
+    )
+    assert final["status"] == "awaiting_approval"
+
+
+def test_stale_failure_json_is_not_used_for_recovery(tmp_path):
+    """C03：state 元数据是恢复授权真源，旧 failure.json 不被误认作本次失败。"""
+    with pytest.raises(RuntimeError, match="boom"):
+        run(tmp_path, initial={"fail": True})
+    directory = thread_dir(tmp_path, "t1")
+    stale = load_failure(directory)
+    assert stale["phase"] == "work"
+    # 旧记录（另一条失败谱系）已达 recover 上限：若被误认，本次 recover 会被拒。
+    stale["recover_count"] = 2
+    save_failure(directory, stale)
+
+    final = resume_thread(
+        build_spec(),
+        "t1",
+        home=tmp_path,
+        clock=CLOCK,
+        decision="recover",
+        max_steps=16,
+        allowed_keys=ALLOWED,
+        recoverable_phases=("work",),
+    )
+    assert final["status"] == "awaiting_approval"
+
+
+def _gate_parallel_spec(runtime):
+    """标准 gate 入口 + 并行分支：entry 依据 recover_phase 回到目标。"""
+    from functools import partial
+
+    from loop_graph_core.gate import entry_node
+
+    def route_entry(state):
+        if state.get("entry_mode") == "recover":
+            return state.get("recover_phase") or END
+        return "fan"
+
+    def fan(state):
+        return {"branched": True}
+
+    def left(state):
+        return {"left": 1}
+
+    def right(state):
+        if state.get("fail"):
+            raise RuntimeError("boom: right failed")
+        return {"right": 1}
+
+    def join(state):
+        return {"joined": state.get("left", 0) + state.get("right", 0)}
+
+    return GraphSpec(
+        entry="entry",
+        nodes={
+            "entry": partial(entry_node, runtime=runtime),
+            "fan": fan,
+            "left": left,
+            "right": right,
+            "join": join,
+        },
+        conditional_edges={"entry": route_entry},
+        parallel_edges={"fan": ("left", "right")},
+        edges={"left": "join", "right": "join", "join": END},
+    )
+
+
+def test_parallel_recover_with_gate_accepts_failed_branch_whitelist(tmp_path):
+    """C04：只把失败分支列进白名单时，entry gate 不因重放目标（fan）拒绝。"""
+    from loop_graph_core.runtime import Runtime
+    from loop_graph_core.testing import FakeInteraction
+
+    runtime = Runtime(home=tmp_path, clock=CLOCK, interaction=FakeInteraction())
+    with pytest.raises(RuntimeError, match="boom: right failed"):
+        run_thread(
+            _gate_parallel_spec(runtime),
+            {"thread_id": "t1", "entry_mode": "run", "fail": True},
+            home=tmp_path,
+            thread_id="t1",
+            clock=CLOCK,
+            max_steps=16,
+            allowed_keys=PARALLEL_ALLOWED,
+        )
+    # 人已修好故障原因。
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    state["fail"] = False
+    save_state(directory, state)
+
+    final = resume_thread(
+        _gate_parallel_spec(runtime),
+        "t1",
+        home=tmp_path,
+        clock=CLOCK,
+        decision="recover",
+        max_steps=16,
+        allowed_keys=PARALLEL_ALLOWED,
+        recoverable_phases=("right",),  # 只授权失败分支
+    )
+    assert final["joined"] == 2
+    assert final["failure"]["recover_count"] == 1  # entry 的计数随 state 回写
+
+
+def test_parallel_recover_unauthorized_replay_source_is_refused(tmp_path):
+    """C04：「重放源授权」独立于「失败节点授权」。"""
+    with pytest.raises(RuntimeError, match="boom: right failed"):
+        run_parallel(tmp_path)
+    with pytest.raises(RecoverRefusedError, match="重放源不在白名单"):
+        resume_thread(
+            build_parallel_spec(),
+            "t1",
+            home=tmp_path,
+            clock=CLOCK,
+            decision="recover",
+            max_steps=16,
+            allowed_keys=PARALLEL_ALLOWED,
+            recoverable_phases=("right",),
+            replay_sources=("other",),
+        )
+
+
+def test_snapshot_failure_after_success_marks_thread_failed(tmp_path, monkeypatch):
+    """G04：成功后快照失败不得留下「已跑完且可再次 resume」的状态（防重复执行）。"""
+    from loop_graph_core import session as session_mod
+
+    calls: list[int] = []
+
+    def counting_work(state):
+        calls.append(1)
+        return {"n": state.get("n", 0) + 1, "status": "awaiting_approval"}
+
+    spec = GraphSpec(
+        entry="entry",
+        nodes={"entry": entry, "work": counting_work, "finalize": finalize},
+        edges={"work": END, "finalize": END},
+        conditional_edges={"entry": route_entry},
+    )
+
+    def sabotage(*args, **kwargs):
+        raise OSError("snapshot directory corrupted")
+
+    monkeypatch.setattr(session_mod, "save_snapshot", sabotage)
+    with pytest.raises(OSError, match="corrupted"):
+        run_thread(
+            spec,
+            {"thread_id": "t1", "entry_mode": "run"},
+            home=tmp_path,
+            thread_id="t1",
+            clock=CLOCK,
+            max_steps=16,
+            allowed_keys=ALLOWED,
+        )
+
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    assert state["status"] == "failed"  # 不再是可重入的成功态
+    assert state["failure"]["error"] == "snapshot_error"
+    assert state["failure"]["recoverable"] is False
+    with pytest.raises(RecoverRefusedError):
+        resume_thread(spec, "t1", home=tmp_path, clock=CLOCK, decision="recover", max_steps=16, allowed_keys=ALLOWED)
+    assert len(calls) == 1  # 业务节点没有重复执行
+
+
+def test_business_failure_snapshot_error_keeps_original_exception(tmp_path, monkeypatch):
+    """G04：业务失败分支的快照异常不得吞掉原始业务异常。"""
+    from loop_graph_core import session as session_mod
+
+    class BizError(RuntimeError):
+        pass
+
+    def fail(state):
+        raise BizError("business boom")
+
+    spec = GraphSpec(entry="fail", nodes={"fail": fail}, edges={"fail": END})
+
+    def sabotage(*args, **kwargs):
+        raise OSError("snapshot directory corrupted")
+
+    monkeypatch.setattr(session_mod, "save_snapshot", sabotage)
+    with pytest.raises(BizError, match="business boom"):
+        run_thread(
+            spec,
+            {"thread_id": "t1"},
+            home=tmp_path,
+            thread_id="t1",
+            clock=CLOCK,
+            max_steps=8,
+            business_errors=(BizError,),
+        )
+
+
+def test_entry_recover_default_has_no_phase_restriction(tmp_path):
+    """G06：entry 的 recoverable_phases 缺省 None = 不限制（与 session 的空白名单同口径）。"""
+    from loop_graph_core.gate import entry_node
+    from loop_graph_core.runtime import Runtime
+    from loop_graph_core.testing import FakeInteraction
+
+    runtime = Runtime(home=tmp_path, clock=CLOCK, interaction=FakeInteraction())
+    update = entry_node(
+        {"thread_id": "t1", "entry_mode": "recover", "status": "failed", "recover_phase": "work"},
+        runtime,
+    )
+    assert update["status"] == "running"
+
+
+def test_entry_recover_explicit_whitelist_rejects(tmp_path):
+    from loop_graph_core.gate import entry_node
+    from loop_graph_core.runtime import Runtime
+    from loop_graph_core.testing import FakeInteraction
+
+    runtime = Runtime(home=tmp_path, clock=CLOCK, interaction=FakeInteraction())
+    update = entry_node(
+        {"thread_id": "t1", "entry_mode": "recover", "status": "failed", "recover_phase": "work"},
+        runtime,
+        recoverable_phases=("gate",),
+    )
+    assert update["status"] == "failed"
+
+
+def test_session_recover_default_has_no_phase_restriction(tmp_path):
+    """G06：session 的空白名单同样 = 不限制（与 entry 同口径）。"""
+    with pytest.raises(RuntimeError, match="boom"):
+        run(tmp_path, initial={"fail": True})
+    final = resume_thread(build_spec(), "t1", home=tmp_path, clock=CLOCK, decision="recover", max_steps=16, allowed_keys=ALLOWED)
+    assert final["status"] == "awaiting_approval"
+
+
+# --- 对抗审查 must_fix（#47 二轮：M1–M4）----------------------------------------
+
+
+def test_business_failure_does_not_inherit_recovery_authorization(tmp_path):
+    """M1：业务失败绑定当前失败并 fail closed，不继承旧的 recoverable 元数据。"""
+
+    class BizError(RuntimeError):
+        pass
+
+    def work(state):
+        if state.get("fail"):
+            raise RuntimeError("boom: work")
+        return {"n": state.get("n", 0) + 1, "status": "awaiting_approval"}
+
+    def finalize_boom(state):
+        raise BizError("business boom")
+
+    spec = GraphSpec(
+        entry="entry",
+        nodes={"entry": entry, "work": work, "finalize": finalize_boom},
+        edges={"work": END, "finalize": END},
+        conditional_edges={"entry": route_entry},
+    )
+    with pytest.raises(RuntimeError, match="boom: work"):
+        run_thread(
+            spec,
+            {"thread_id": "t1", "entry_mode": "run", "fail": True},
+            home=tmp_path,
+            thread_id="t1",
+            clock=CLOCK,
+            max_steps=16,
+            allowed_keys=ALLOWED,
+        )
+    directory = thread_dir(tmp_path, "t1")
+    old = load_failure(directory)
+    assert old["recoverable"] is True
+
+    # 先成功恢复一次：旧的可恢复元数据仍留在 state 里。
+    recovered = resume_thread(
+        spec,
+        "t1",
+        home=tmp_path,
+        clock=CLOCK,
+        decision="recover",
+        max_steps=16,
+        allowed_keys=ALLOWED,
+        recoverable_phases=("work",),
+    )
+    assert recovered["status"] == "awaiting_approval"
+    assert load_state(directory)["failure"]["recoverable"] is True
+
+    # 再让 approve invoke 抛业务异常：新失败必须 fail closed。
+    with pytest.raises(BizError, match="business boom"):
+        resume_thread(
+            spec,
+            "t1",
+            home=tmp_path,
+            clock=CLOCK,
+            decision="approve",
+            max_steps=16,
+            allowed_keys=ALLOWED,
+            business_errors=(BizError,),
+        )
+    state = load_state(directory)
+    assert state["status"] == "failed"
+    assert state["failure"]["recoverable"] is False  # 不继承旧授权
+    assert state["failure"]["id"] != old["id"]  # 绑定的是新失败
+    assert load_failure(directory)["id"] == old["id"]  # 业务失败不写 failure.json
+    with pytest.raises(RecoverRefusedError, match="不可恢复"):
+        resume_thread(spec, "t1", home=tmp_path, clock=CLOCK, decision="recover", max_steps=16, allowed_keys=ALLOWED)
+
+
+def test_empty_failure_metadata_is_refused_not_treated_as_old(tmp_path):
+    """M2：failure 键存在但无效 → 拒绝恢复，不回退旧格式。"""
+    with pytest.raises(RuntimeError, match="boom"):
+        run(tmp_path, initial={"fail": True})
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    state["failure"] = {}  # 键存在但无效
+    save_state(directory, state)
+    with pytest.raises(RecoverRefusedError, match="失败元数据无效"):
+        resume_thread(build_spec(), "t1", home=tmp_path, clock=CLOCK, decision="recover", max_steps=16, allowed_keys=ALLOWED)
+
+
+def test_missing_metadata_with_new_format_json_is_refused(tmp_path):
+    """M2：state 缺失败元数据、failure.json 却是带 id 的新格式 → 拒绝恢复。"""
+    with pytest.raises(RuntimeError, match="boom"):
+        run(tmp_path, initial={"fail": True})
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    state.pop("failure")
+    save_state(directory, state)
+    with pytest.raises(RecoverRefusedError, match="新格式"):
+        resume_thread(build_spec(), "t1", home=tmp_path, clock=CLOCK, decision="recover", max_steps=16, allowed_keys=ALLOWED)
+
+
+def test_missing_metadata_with_old_format_json_still_recovers(tmp_path):
+    """M2：真正的旧检查点（无 failure 键 + 无 id 的旧记录）仍可恢复。"""
+    with pytest.raises(RuntimeError, match="boom"):
+        run(tmp_path, initial={"fail": True})
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    state.pop("failure")
+    save_state(directory, state)
+    legacy = load_failure(directory)
+    legacy.pop("id")
+    save_failure(directory, legacy)
+    final = resume_thread(
+        build_spec(),
+        "t1",
+        home=tmp_path,
+        clock=CLOCK,
+        decision="recover",
+        max_steps=16,
+        allowed_keys=ALLOWED,
+        recoverable_phases=("work",),
+    )
+    assert final["status"] == "awaiting_approval"
+
+
+def _gate_spec(runtime):
+    """标准 gate 入口的顺序图：recover 时 entry 会把计数回写 state 与诊断文件。"""
+    from functools import partial
+
+    from loop_graph_core.gate import entry_node
+
+    def route_entry(state):
+        if state.get("entry_mode") == "recover":
+            return state.get("recover_phase") or END
+        return "work"
+
+    def work(state):
+        if state.get("fail"):
+            raise RuntimeError("boom: work")
+        return {"status": "awaiting_approval", "n": state.get("n", 0) + 1}
+
+    return GraphSpec(
+        entry="entry",
+        nodes={"entry": partial(entry_node, runtime=runtime), "work": work},
+        conditional_edges={"entry": route_entry},
+        edges={"work": END},
+    )
+
+
+def _run_gate_spec(tmp_path):
+    """跑一次带 gate 的失败，返回 (runtime, directory, state)。"""
+    from loop_graph_core.runtime import Runtime
+    from loop_graph_core.testing import FakeInteraction
+
+    runtime = Runtime(home=tmp_path, clock=CLOCK, interaction=FakeInteraction())
+    with pytest.raises(RuntimeError, match="boom: work"):
+        run_thread(
+            _gate_spec(runtime),
+            {"thread_id": "t1", "entry_mode": "run", "fail": True},
+            home=tmp_path,
+            thread_id="t1",
+            clock=CLOCK,
+            max_steps=16,
+            allowed_keys=GATE_ALLOWED,
+        )
+    directory = thread_dir(tmp_path, "t1")
+    return runtime, directory, load_state(directory)
+
+
+def _resume_gate(runtime, tmp_path, *, max_recover=2):
+    return resume_thread(
+        _gate_spec(runtime),
+        "t1",
+        home=tmp_path,
+        clock=CLOCK,
+        decision="recover",
+        max_steps=16,
+        allowed_keys=GATE_ALLOWED,
+        recoverable_phases=("work",),
+        max_recover=max_recover,
+    )
+
+
+GATE_ALLOWED = {
+    "thread_id",
+    "entry_mode",
+    "recover_phase",
+    "status",
+    "phase",
+    "events",
+    "failure",
+    "fail",
+    "n",
+}
+
+
+def test_recover_diagnostic_record_matches_state_metadata(tmp_path):
+    """M3：诊断记录核心字段与 state.failure 一致，旧记录不得伪装成当前失败。"""
+    runtime, directory, state = _run_gate_spec(tmp_path)
+    save_failure(
+        directory,
+        {
+            "id": 99,
+            "phase": "other",
+            "error": "other_error",
+            "recoverable": True,
+            "recover_count": 0,
+            "traceback": "old traceback",
+            "dirty_artifacts": [],
+            "timestamp": "old",
+        },
+    )
+    state["fail"] = False
+    save_state(directory, state)
+
+    _resume_gate(runtime, tmp_path)
+    failure = load_failure(directory)
+    meta = state["failure"]
+    assert (failure["id"], failure["phase"], failure["error"], failure["recoverable"]) == (
+        meta["id"],
+        meta["phase"],
+        meta["error"],
+        meta["recoverable"],
+    )
+    assert failure["recover_count"] == 1
+    assert failure["traceback"] == ""  # 旧记录的诊断内容不冒充当前失败
+
+
+def test_recover_diagnostic_record_rebuilt_from_metadata_when_missing(tmp_path):
+    """M3：failure.json 缺失时，恢复写回的记录也来自 state 元数据（不是空 id/phase）。"""
+    runtime, directory, state = _run_gate_spec(tmp_path)
+    (directory / FAILURE_FILE).unlink()
+    state["fail"] = False
+    save_state(directory, state)
+
+    _resume_gate(runtime, tmp_path)
+    failure = load_failure(directory)
+    meta = state["failure"]
+    assert (failure["id"], failure["phase"], failure["error"]) == (meta["id"], meta["phase"], meta["error"])
+    assert failure["recover_count"] == 1
+
+
+def test_snapshot_failure_marker_unwritable_still_blocks_resume(tmp_path, monkeypatch):
+    """M4：失败标记写不进 state 时，不得留下可再次 approve / recover 的成功状态。"""
+    from loop_graph_core import session as session_mod
+
+    calls: list[int] = []
+
+    def counting_work(state):
+        calls.append(1)
+        return {"n": state.get("n", 0) + 1, "status": "awaiting_approval"}
+
+    spec = GraphSpec(
+        entry="entry",
+        nodes={"entry": entry, "work": counting_work, "finalize": finalize},
+        edges={"work": END, "finalize": END},
+        conditional_edges={"entry": route_entry},
+    )
+
+    def snapshot_sabotage(*args, **kwargs):
+        raise OSError("snapshot directory corrupted")
+
+    real_save_state = session_mod.save_state
+
+    def marker_sabotage(directory, state, **kwargs):
+        meta = state.get("failure")
+        if isinstance(meta, dict) and meta.get("error") == "snapshot_error":
+            raise StateTooLargeError("state 体积超上限：拒绝写入")
+        return real_save_state(directory, state, **kwargs)
+
+    monkeypatch.setattr(session_mod, "save_snapshot", snapshot_sabotage)
+    monkeypatch.setattr(session_mod, "save_state", marker_sabotage)
+    with pytest.raises(OSError, match="corrupted"):
+        run_thread(
+            spec,
+            {"thread_id": "t1", "entry_mode": "run"},
+            home=tmp_path,
+            thread_id="t1",
+            clock=CLOCK,
+            max_steps=16,
+            allowed_keys=ALLOWED,
+        )
+
+    # state 仍是成功态（标记写失败），但 failure.json 封条让任何 decision 都拒绝。
+    with pytest.raises(ThreadStateError, match="收尾快照失败"):
+        resume_thread(spec, "t1", home=tmp_path, clock=CLOCK, decision="approve", max_steps=16, allowed_keys=ALLOWED)
+    with pytest.raises(RecoverRefusedError, match="收尾快照失败"):
+        resume_thread(spec, "t1", home=tmp_path, clock=CLOCK, decision="recover", max_steps=16, allowed_keys=ALLOWED)
+    assert len(calls) == 1  # 业务节点没有重复执行

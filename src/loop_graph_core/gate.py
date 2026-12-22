@@ -7,7 +7,7 @@
   | run | — | 进主链 |
   | approve | `status=awaiting_approval` | 回写 `gate.json.decision=approved` |
   | reject | `awaiting_approval` | 回写 `decision=rejected` + 理由，注入 `revision_source=gate` |
-  | recover | 目标 phase ∈ 调用方白名单 | 累加 `failure.json.recover_count`，回到该 phase |
+  | recover | 目标 phase ∈ 调用方白名单（None = 不限制） | 累加 recover 次数，回到该 phase |
 
   状态不符 / 非法 mode → `status=failed`，由路由直接 END。
 - `gate_node`：人审门禁落盘（`gate.json`，decision=none）后立即 END，
@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Collection, Mapping
 from pathlib import Path
@@ -79,27 +80,58 @@ def _write_gate(
     save_json_atomic(directory, GATE_FILE, gate_payload(state, runtime.clock, decision=decision, note=note))
 
 
-def _bump_recover_count(directory: Path, runtime: Runtime) -> int:
-    """`failure.json.recover_count += 1` 并返回新值（快照不存在时按 0 起算）。"""
+def _bump_recover_count(directory: Path, runtime: Runtime, state: Mapping[str, Any]) -> int:
+    """recover 次数 +1 并返回新值。
+
+    权威是失败 state 里的元数据（随 state 原子提交）；`failure.json` 只是诊断副本，
+    尽力同步，写失败不影响恢复（C03）。
+    """
+    meta = state.get("failure")
+    meta = dict(meta) if isinstance(meta, Mapping) else {}
+    base = meta.get("recover_count")
+    if not isinstance(base, int) or isinstance(base, bool):
+        # 旧检查点没有 state 元数据：只能从诊断文件承接。
+        try:
+            failure = load_failure(directory)
+        except StoreError:
+            failure = None
+        fallback = (failure or {}).get("recover_count", 0)
+        base = fallback if isinstance(fallback, int) and not isinstance(fallback, bool) else 0
+    count = base + 1
+
     try:
-        failure = load_failure(directory)
+        record = dict(load_failure(directory) or {})
     except StoreError:
-        failure = None
-    record = dict(failure or {})
-    count = record.get("recover_count", 0)
-    count = count + 1 if isinstance(count, int) and not isinstance(count, bool) else 1
-    record.update(
-        {
-            "recover_count": count,
-            "timestamp": runtime.clock.now().isoformat(),
-            "recoverable": bool(record.get("recoverable", True)),
-        }
-    )
-    record.setdefault("phase", "")
-    record.setdefault("error", "")
+        record = {}
+    if meta:
+        # 诊断记录的核心字段必须与 state 元数据一致：不得把旧记录伪装成当前失败。
+        same_failure = record.get("id") == meta.get("id")
+        record.update(
+            {
+                "id": meta.get("id"),
+                "phase": meta.get("phase", ""),
+                "error": meta.get("error", ""),
+                "recoverable": bool(meta.get("recoverable", True)),
+                "recover_count": count,
+            }
+        )
+        if not same_failure:
+            record["traceback"] = ""
+            record["dirty_artifacts"] = []
+    else:
+        record.update(
+            {
+                "recover_count": count,
+                "recoverable": bool(record.get("recoverable", True)),
+            }
+        )
+        record.setdefault("phase", "")
+        record.setdefault("error", "")
+    record["timestamp"] = runtime.clock.now().isoformat()
     record.setdefault("traceback", "")
     record.setdefault("dirty_artifacts", [])
-    save_failure(directory, record)
+    with contextlib.suppress(StoreError, OSError):
+        save_failure(directory, record)
     return count
 
 
@@ -108,11 +140,14 @@ def entry_node(
     runtime: Runtime,
     *,
     recover_phase: str | None = None,
-    recoverable_phases: Collection[str] = (),
+    recoverable_phases: Collection[str] | None = None,
 ) -> dict[str, Any]:
     """按 entry_mode 分流：落 `entry.json`，返回 status 与必要的审计字段。
 
-    `recoverable_phases`：recover 可回到的 phase 白名单（下游定义；默认空 = 全部拒绝）。
+    `recoverable_phases`：recover 可回到的 phase 白名单（下游定义）。缺省 `None` =
+    不额外限制，与 `session.resume_thread` 的空白名单同口径（G06）；给定时对
+    「重放目标」与失败现场记录的失败 phase（`state["failure"]["phase"]`）任一命中即放行
+    （C04：会话层已授权的重放不因替换后的目标被拒）。
     `recover_phase`：引擎在调用 entry 前会把 `state.phase` 覆盖为 `"entry"`，
     因此 recover 的真实目标由调用方显式注入（参数或 `state["recover_phase"]`）；
     都不传时退化为读 `state.phase`。
@@ -148,15 +183,22 @@ def entry_node(
         # 引擎在调用 entry 前会把 state.phase 覆盖为 "entry"：真实目标优先用显式参数，
         # 其次用会话层注入的 state["recover_phase"]，最后才退回 state.phase。
         phase = recover_phase if recover_phase is not None else state.get("recover_phase") or state.get("phase")
+        failure = state.get("failure")
+        failure_phase = failure.get("phase") if isinstance(failure, Mapping) else None
+        # 失败节点授权：重放目标或失败现场记录的失败 phase 任一命中即可（C04）。
+        candidates = sorted({str(item) for item in (phase, failure_phase) if item})
         if status != "failed":
             reason = "recover 需要 status=failed"
             new_status = "failed"
-        elif phase not in recoverable_phases:
-            reason = f"recover 目标 phase 不在白名单：{phase!r}"
+        elif recoverable_phases is not None and not set(candidates) & set(recoverable_phases):
+            reason = f"recover 目标 phase 不在白名单：{candidates}"
             new_status = "failed"
         else:
-            _bump_recover_count(directory, runtime)
+            count = _bump_recover_count(directory, runtime, state)
             new_status = "running"
+            if isinstance(failure, Mapping):
+                # 元数据随 state 走：诊断文件丢了也不丢授权与计数。
+                update["failure"] = {**failure, "recover_count": count}
     else:
         reason = f"非法 entry_mode：{mode!r}（合法值 run/approve/reject/recover）"
         new_status = "failed"

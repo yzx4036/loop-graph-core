@@ -605,6 +605,25 @@ def test_parallel_replay_source_parity():
     assert_observations_parity(observations)
 
 
+def test_engine_owned_keys_at_entry_parity():
+    """G01：带引擎键的入口 state 在 allowed_keys 下两引擎都可 invoke。"""
+
+    def build(trace):
+        def node(state):
+            trace.append("node")
+            return {"x": state.get("x", 0) + 1}
+
+        return GraphSpec(entry="node", nodes={"node": node}, edges={"node": END})
+
+    observations, traces = run_scenario(
+        build, init={"x": 0, "phase": "seed", "events": ["seed"]}, allowed_keys={"x"}
+    )
+    first = observations[ENGINES[0]]
+    assert first["final"]["x"] == 1
+    assert first["final"]["events"] == ["seed", "node"]
+    assert_parity(observations, traces)
+
+
 def test_initial_validation_failure_state_is_current_not_stale():
     """同一 CompiledGraph 第二次 invoke 初始校验失败：exc.state 是本次入参，不是上一轮终态。"""
     for engine in ENGINES:

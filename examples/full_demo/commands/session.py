@@ -43,8 +43,8 @@ from ..common import (
     thread_seed,
 )
 
-#: state 上限（events 环形保留条数）。
-LIMITS: dict[str, int] = {"events": 50}
+#: state 上限（events 环形保留条数；notes 由 reducer 保留最后 10 条）。
+LIMITS: dict[str, int] = {"events": 50, "notes": 10}
 #: state 枚举（demo 自己的业务契约）。
 ENUMS: dict[str, tuple[str, ...]] = {
     "status": ("running", "awaiting_approval", "done", "failed", "escalated"),
@@ -60,6 +60,7 @@ ALLOWED_KEYS: frozenset[str] = frozenset(
         "status",
         "phase",
         "events",
+        "failure",
         "seed",
         "gate_rejections",
         "max_gate_rejections",

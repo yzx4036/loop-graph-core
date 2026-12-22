@@ -381,6 +381,77 @@ python -m pytest -q --cov=loop_graph_core --cov-report=term-missing
 
 **受影响 API 层**：开发侧，不涉及运行时 API。
 
+### M18 · `failure` 成为 state 里的恢复授权元数据（#47 C03）
+
+**改了什么**：运行期失败时，`state["failure"] = {id, phase, error, recoverable, recover_count}`
+与失败 state 一起原子提交；`failure.json` 增加 `id`，降级为纯诊断副本（写失败不影响恢复）。
+`resume --recover` 按 state 元数据判定，且**严格校验**：键存在但形状/类型无效即拒绝；
+只有键真正缺失（旧检查点）才回退 `failure.json`，且只接受旧格式记录（无 `id`）。
+业务失败同样绑定新的 `failure`（`recoverable=false`），不继承旧的可恢复授权。
+
+**为什么**：恢复入口曾强制要求诊断文件存在且 `recoverable=true`，诊断写失败会让恢复不可用。
+
+**怎么改**：用 `allowed_keys` 限制键集的调用方需要允许 `failure` 键（与 `entry_mode` /
+`recover_phase` 等会话键同等待遇）；读 `failure.json` 的下游代码应把它当诊断，不要作为授权来源。
+
+```diff
+- ALLOWED = {"thread_id", "entry_mode", "status", "phase", "events"}
++ ALLOWED = {"thread_id", "entry_mode", "status", "phase", "events", "failure"}
+```
+
+**受影响 API 层**：稳定（`session` 的恢复语义、`state.json` / `failure.json` 形状）。
+
+### M19 · recover 双授权与 entry gate 的缺省口径（#47 C04 / G06）
+
+**改了什么**：
+
+- `resume_thread` 新增 `replay_sources: Collection[str] | None = None`：在「失败节点授权」
+  （`recoverable_phases`）之外单独授权「重放源」；两项都在 session 入口一次性校验。
+- `gate.entry_node` 的 `recoverable_phases` 缺省从 `()`（全拒绝）改为 `None`（不限制），
+  与 `resume_thread` 的空白名单同口径；给定时对「重放目标」与失败元数据里的失败 phase
+  任一命中即放行。
+
+**为什么**：并行失败后 `recover_phase` 会被替换为 fan-out 源，只授权失败分支的调用方
+会在 entry gate 被二次拒绝；两处白名单缺省语义相反也容易踩坑。
+
+**怎么改**：依赖 entry 缺省「全拒绝」的下游显式传白名单；只想授权失败分支时无需再授权
+重放源（`replay_sources=None`），要收紧时显式给集合。
+
+```diff
+- entry = partial(entry_node, runtime=runtime)                       # 旧：缺省全拒绝
++ entry = partial(entry_node, runtime=runtime, recoverable_phases=()) # 显式全拒绝
+```
+
+**受影响 API 层**：稳定（`session.resume_thread`、`gate.entry_node`）。
+
+### M20 · 收尾快照失败会把线程标为 failed（#47 G04）
+
+**改了什么**：成功 invoke 后写快照失败，不再留下「已跑完且可再次 resume」的状态：state 标
+`failed` 并写入 `snapshot_error`（不可恢复）的失败元数据，重试不会重复执行业务节点。
+若该标记也写不进 state（接近大小上限 / 磁盘错误），退到 `failure.json` 的 `snapshot_error`
+封条：`approve` / `reject` / `recover` 一律拒绝；两条路都失败则显式上抛，不静默。
+业务失败分支的快照异常不再覆盖原始业务异常。
+
+**为什么**：旧行为下重试 `resume` 会从成功态再跑一遍业务节点。
+
+**怎么改**：快照目录损坏时按失败处理：修复目录后不要盲目 resume；需要重跑时显式换新
+thread 或人工清失败标记（会重复执行节点，先确认副作用）。
+
+**受影响 API 层**：稳定（`session` 的失败分类新增 `snapshot_error`）。
+
+### M21 · 入口校验不再检查引擎键（#47 G01）
+
+**改了什么**：invoke 的初始 state 校验与超步后校验同口径：`phase` / `events` /
+`frontier` / `frontier_source` 不参与 `allowed_keys` / `limits` / `enums`。
+
+**为什么**：恢复时 state 自带 `phase` / `events`，旧口径下 `allowed_keys` 会把它当未知键，
+resume 必失败。
+
+**怎么改**：不要把引擎键列进 `allowed_keys` 来「绕过」；读 `state.json` 时它们由引擎维护。
+超长 `events` 输入不再在入口报错，而是在首个超步后被环形截断。
+
+**受影响 API 层**：稳定（`graph` 的入口校验）。
+
 ## 弃用流程
 
 > 策略来源：design-freeze §3-C「弃用策略」与 §5「变更纪律」：0.x 内不静默删除；

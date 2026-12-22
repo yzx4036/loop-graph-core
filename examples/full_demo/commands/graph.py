@@ -48,7 +48,8 @@ def _initial(thread_id: str, seed: int, *, fail: bool, invalid: str | None) -> d
     elif invalid == "enum":
         initial["status"] = "not-a-valid-status"
     elif invalid == "limit":
-        initial["events"] = [f"old-{index}" for index in range(session.LIMITS["events"] + 1)]
+        # events 是引擎记账键（入口不校验），这里用有上限的业务键演示 limits。
+        initial["notes"] = [f"note-{index}" for index in range(session.LIMITS["notes"] + 1)]
     return initial
 
 

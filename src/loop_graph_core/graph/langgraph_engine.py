@@ -232,7 +232,13 @@ def compile_langgraph(
         # 不能取到同一个 CompiledGraph 上一轮 invoke 的终态。
         track.update({"state": dict(merged), "step": 0, "batch": None, "limit": limit})
         try:
-            validate_state(merged, limits=limits, enums=enums, allowed_keys=allowed_keys)
+            # 入口校验与超步后校验同口径：引擎自有键不参与 allowed_keys / limits / enums（G01）。
+            validate_state(
+                {key: value for key, value in merged.items() if key not in ENGINE_OWNED_KEYS},
+                limits=limits,
+                enums=enums,
+                allowed_keys=allowed_keys,
+            )
             run_config = dict(config or {})
             # LangGraph 的 tick 在「恰好用完预算」时也判超限（先查步数再查任务），
             # 多给 1 步把边界对齐到 minigraph（恰好用完且收敛 = 成功）。

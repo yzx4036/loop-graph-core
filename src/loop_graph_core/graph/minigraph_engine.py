@@ -178,7 +178,14 @@ def run_graph(
     pending_origin: tuple[str, ...] = ()
 
     try:
-        validate_state(merged, limits=limits, enums=enums, allowed_keys=allowed_keys)
+        # 入口校验与超步后校验同口径：引擎自有键（phase/events/frontier…）不参与
+        # allowed_keys / limits / enums 校验（它们是引擎记账，不是业务键，G01）。
+        validate_state(
+            {key: value for key, value in merged.items() if key not in ENGINE_OWNED_KEYS},
+            limits=limits,
+            enums=enums,
+            allowed_keys=allowed_keys,
+        )
         while frontier:
             if steps >= max_steps:
                 raise RecursionLimitError("recursion_limit")

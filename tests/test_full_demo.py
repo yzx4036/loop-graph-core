@@ -545,7 +545,7 @@ def test_graph_run_append_reducer_and_gate(tmp_path):
     ],
 )
 def test_graph_run_invalid_state_fails_clearly(tmp_path, invalid, message):
-    """未知键、枚举和 events 上限都由框架 state 校验拒绝。"""
+    """未知键、枚举和业务列表上限都由框架 state 校验拒绝（events 是引擎键，入口不校验）。"""
     proc = run_demo(
         tmp_path / "home", "graph", "run", "--thread-id", f"invalid-{invalid}", "--invalid", invalid
     )
