@@ -102,6 +102,13 @@ def test_parallel_targets_must_be_unique():
         GraphSpec(entry="a", nodes={"a": noop, "b": noop}, parallel_edges={"a": ("b", "b")})
 
 
+def test_parallel_targets_must_be_tuple():
+    """字符串 / 列表 / 生成器会被逐元素静默拆图，只接受元组（#46 O4）。"""
+    for bad in ("b", ["b"], iter(["b"])):
+        with pytest.raises(GraphSpecError, match="并行边目标必须是元组"):
+            GraphSpec(entry="a", nodes={"a": noop, "b": noop}, parallel_edges={"a": bad})
+
+
 # --- BSP 超步语义 --------------------------------------------------------------
 
 
@@ -216,18 +223,52 @@ def test_empty_parallel_targets_end():
     assert result["events"] == ["a"]
 
 
-def test_router_runs_on_merged_superstep_state():
-    calls: list[str] = []
-    node = _recorder(calls)
+def test_conditional_edge_on_fan_out_target_is_rejected():
+    """并行可达节点不得有条件边（#46 M1）：并行超步里路由输入不完整，两引擎无法一致。"""
+    with pytest.raises(GraphSpecError, match="并行可达节点不得有条件边"):
+        GraphSpec(
+            entry="a",
+            nodes={"a": noop, "b": noop, "c": lambda s: {"flag": True}, "d": noop},
+            parallel_edges={"a": ("b", "c")},
+            conditional_edges={"b": lambda s: "d" if s.get("flag") else END},
+            edges={"c": END, "d": END},
+        )
+
+
+def test_conditional_edge_downstream_of_fan_out_is_rejected():
+    """从 fan-out 目标可达的节点同样拒绝（不只直接目标）。"""
+    with pytest.raises(GraphSpecError, match="并行可达节点不得有条件边"):
+        GraphSpec(
+            entry="a",
+            nodes={"a": noop, "b": noop, "c": noop, "d": noop, "e": noop},
+            parallel_edges={"a": ("b", "c")},
+            conditional_edges={"d": lambda s: "e"},
+            edges={"b": "d", "c": "d", "e": END},
+        )
+
+
+def test_conditional_edge_reachable_via_cycle_is_rejected():
+    """环路把条件边源带回并行超步：同样拒绝。"""
+    with pytest.raises(GraphSpecError, match="并行可达节点不得有条件边"):
+        GraphSpec(
+            entry="entry",
+            nodes={"entry": noop, "a": noop, "b": noop, "c": noop},
+            conditional_edges={"entry": lambda s: "a"},
+            parallel_edges={"a": ("b", "c")},
+            edges={"b": END, "c": "entry"},
+        )
+
+
+def test_conditional_edge_before_fan_out_is_allowed():
+    """fan-out 之前的路由不受限制（路由在单节点超步里看到完整 state）。"""
     spec = GraphSpec(
-        entry="a",
-        nodes={"a": node("a"), "b": node("b"), "c": node("c", {"flag": True}), "d": node("d")},
+        entry="entry",
+        nodes={"entry": noop, "a": noop, "b": noop, "c": noop},
+        conditional_edges={"entry": lambda s: "a"},
         parallel_edges={"a": ("b", "c")},
-        conditional_edges={"b": lambda s: "d" if s.get("flag") else END},
-        edges={"c": END, "d": END},
+        edges={"b": END, "c": END},
     )
-    result = _run(spec)
-    assert result["events"] == ["a", "b", "c", "d"]
+    assert _run(spec)["events"] == ["entry", "a", "b", "c"]
 
 
 def test_events_records_branches_without_partial():
@@ -308,6 +349,7 @@ def test_superstep_counts_as_one_step():
     assert str(info.value) == "recursion_limit"
     assert info.value.state["events"] == ["a", "b", "c"]
     assert info.value.state["phase"] == "c"  # 超步内最后执行的节点
+    assert "frontier" not in info.value.state  # 递归超限不是可重放的超步失败
 
 
 def test_failed_parallel_batch_is_atomic():
@@ -336,6 +378,7 @@ def test_failed_parallel_batch_is_atomic():
     assert state["seed"] == 0
     assert state["phase"] == "zfail"  # phase = 失败节点
     assert state["events"] == ["a"]  # events 停在失败超步之前
+    assert state["frontier"] == ["ok", "zfail"]  # 失败超步的名单（recover 重放入口）
     assert calls == ["ok", "boom"]
 
 

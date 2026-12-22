@@ -20,7 +20,11 @@ GraphSpec(
 - 节点名 / entry 使用保留哨兵 `END`；
 - entry 不存在；静态边源/目标未知；条件边源未知；并行边源未知；
 - 并行边目标未知、指向 `END`（分支必须自己收敛或终止）或同一源下重复；
-- 同一节点同时出现在静态边 / 条件边 / 并行边中的任意两种（路由二义）。
+- 并行边目标不是元组（字符串 / 生成器会被逐元素静默拆图）；空元组 = 无分支，等价于直接 `END`；
+- 同一节点同时出现在静态边 / 条件边 / 并行边中的任意两种（路由二义）；
+- **并行可达的节点带条件边**：fan-out 源本身，或从任一 fan-out 目标可达的节点。
+  并行超步里路由输入不完整，两引擎无法给出一致的路由快照（#46 M1）；
+  替代方案是把路由放在 fan-out 之前，或让汇合节点直接写判定键、用静态边分流。
 
 执行语义（BSP 超步模型，两引擎一致）：从 `entry` 起，每个超步把当前 frontier
 的全部节点各跑一次（按节点名升序、读同一快照，彼此看不到对方的写入），收集
@@ -30,6 +34,9 @@ partial 后统一按名序经 reducer 合并，合并后校验；下一 frontier
 语义一致，由 recursion 预算兜底）。**每个超步计 1 步递归预算**（不是每个节点 1 步）。
 同一超步内对同一键的多次写入按节点名升序应用 reducer；无 reducer 的键被并行
 多写是歧义写，直接报错（`StateValidationError`）。
+
+失败时 `exc.state` 是超步开始前的现场（`phase` = 失败节点），并记录该超步的
+`frontier`（引擎记账键，每次 invoke 开始时清掉）；半超步的写入整批丢弃。
 
 ## 2. state 语义（框架拥有，不外包给引擎）
 
@@ -43,8 +50,8 @@ partial 后统一按名序经 reducer 合并，合并后校验；下一 frontier
 | 初始 state | invoke 前校验一次 | 两引擎 `invoke` |
 | 隔离 | 节点与路由函数拿到的是深拷贝；原地修改不生效 | 两引擎 |
 | 记账 | 引擎维护 `phase`（按名序最后执行的节点名）与 `events`（按执行顺序追加 + 环形截断） | 两引擎 |
-| 保留键 | 节点 partial 不得包含 `phase` / `events` | `ENGINE_OWNED_KEYS` |
-| 失败 | 异常上附最后的合并 state（`exc.state`） | 两引擎 |
+| 保留键 | 节点 partial 不得包含 `phase` / `events` / `frontier` | `ENGINE_OWNED_KEYS` |
+| 失败 | 异常上附最后的合并 state（`exc.state`）；并行超步失败时附失败超步的 `frontier` | 两引擎 |
 
 设计取舍：
 
@@ -136,6 +143,11 @@ recover : entry(recover) → 目标 phase ∈ 白名单 → 回到该 phase
 4. 目标 phase（`state.phase` 或 `failure.phase`）∈ 下游白名单（空 = 不额外限制）；
 5. 目标以 `state["recover_phase"]` 注入（引擎在 entry 前会把 phase 覆盖为 `entry`）。
 
+并行超步失败时还记录 `state["frontier"]`（失败超步的节点名单，引擎记账键）：
+
+- 若 frontier 恰是某个 fan-out 的全部目标，`recover_phase` 指向该 fan-out 源，**整个失败超步被重放**（源节点会再次执行，必须可重入）；白名单仍按失败 phase 判定；
+- 否则退回只补失败节点：兄弟分支的写入已整批作废且**不会重做**，下游的 join 必须能接受不完整输入（这是明确的限制，不是隐含行为）。
+
 不满足 → `ThreadStateError` / `RecoverRefusedError`（不 invoke、不计数）。
 
 ### 5.3 失败分类（缺省规则，可被下游覆盖）
@@ -179,6 +191,18 @@ recursion_limit(N,G) = L(N,G) + 6
 
 N=3、G=3 → L=38，limit=44；上限 N∈[1,10]、G∈[1,5] → 122。
 公式来自 GDW 的最长路径推导；作为框架的预算工具保留，参数越界由下游校验。
+
+### 7.1 超步口径与 LangGraph 换算
+
+两个引擎都按**超步**计 1 步：恰好用完预算且 frontier 为空 = 成功；第 `max_steps + 1`
+个超步要开始时抛 `RecursionLimitError("recursion_limit")`。
+
+LangGraph 的 tick 先查步数上限再查任务：图恰好在第 `max_steps` 个超步收敛时也会抛
+`GraphRecursionError`。适配器因此给 LangGraph 传 `recursion_limit = max_steps + 1`，
+并在包装器入口拦下「多给的 1 步」（第 `max_steps + 1` 个超步的节点不执行，直接抛
+`RecursionLimitError`，`exc.state` = 用完预算时的 state）。这样两引擎的 trace、
+失败现场与最终判定完全一致；代价是 LangGraph 侧会为这一步做任务准备（路由函数会
+像 minigraph 计算后继那样执行一次），但节点本身不跑。
 
 ## 8. 快照与回滚
 

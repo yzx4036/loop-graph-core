@@ -51,18 +51,40 @@ def run_scenario(build, *, init=None, max_steps=20, config=None, **options):
     return observations, traces
 
 
+def _skip_if_parity_unverified() -> None:
+    """离线（未装 langgraph）时在断言之后显式 skip：让「没验 parity」在输出里可见。
+
+    放在比较逻辑之后：minigraph 一侧的断言已经执行过，失败仍然是失败，只是标记
+    「双引擎 parity 未验证」而不是静默通过（#46 O2）。
+    """
+    if len(ENGINES) == 1:
+        pytest.skip("langgraph 未安装：parity 未验证（只跑了 minigraph 一侧）")
+
+
 def assert_parity(observations, traces) -> None:
+    _engines_agree(observations, traces)
+    _skip_if_parity_unverified()
+
+
+def _engines_agree(observations, traces) -> None:
+    """严格比较两引擎的结果与 trace（不 skip：循环场景里可多次调用）。"""
+    _observations_agree(observations)
+    first = ENGINES[0]
+    for engine in ENGINES[1:]:
+        assert traces[engine] == traces[first], f"{engine} 与 {first} trace 不一致"
+
+
+def _observations_agree(observations) -> None:
+    """只比较可观测结果（终态 / 异常类型、文案、现场）。"""
     first = ENGINES[0]
     for engine in ENGINES[1:]:
         assert observations[engine] == observations[first], f"{engine} 与 {first} 结果不一致"
-        assert traces[engine] == traces[first], f"{engine} 与 {first} trace 不一致"
 
 
 def assert_observations_parity(observations) -> None:
     """只比较可观测结果（终态 / 异常类型、文案、现场）：并行分支的 trace 顺序由线程调度决定。"""
-    first = ENGINES[0]
-    for engine in ENGINES[1:]:
-        assert observations[engine] == observations[first], f"{engine} 与 {first} 结果不一致"
+    _observations_agree(observations)
+    _skip_if_parity_unverified()
 
 
 def assert_trace_multiset_parity(traces) -> None:
@@ -88,8 +110,8 @@ def test_linear_parity():
         )
 
     observations, traces = run_scenario(build, init={"a": 0})
-    assert_parity(observations, traces)
     assert traces[ENGINES[0]] == ["a", "b", "c"]
+    assert_parity(observations, traces)
 
 
 def test_conditional_branch_parity():
@@ -115,7 +137,8 @@ def test_conditional_branch_parity():
 
     for go in (True, False):
         observations, traces = run_scenario(build, init={"go": go})
-        assert_parity(observations, traces)
+        _engines_agree(observations, traces)
+    _skip_if_parity_unverified()
 
 
 def test_loop_and_events_parity():
@@ -131,11 +154,11 @@ def test_loop_and_events_parity():
         )
 
     observations, traces = run_scenario(build, init={"n": 0})
-    assert_parity(observations, traces)
     final = observations[ENGINES[0]]["final"]
     assert final["n"] == 3
     assert final["events"] == ["bump", "bump", "bump"]
     assert final["phase"] == "bump"
+    assert_parity(observations, traces)
 
 
 def test_recursion_limit_parity():
@@ -147,12 +170,12 @@ def test_recursion_limit_parity():
         return GraphSpec(entry="loop", nodes={"loop": loop}, edges={"loop": "loop"})
 
     observations, traces = run_scenario(build, init={"n": 0}, max_steps=5)
-    assert_parity(observations, traces)
     first = observations[ENGINES[0]]
     assert first["error"] == "RecursionLimitError"
     assert first["message"] == "recursion_limit"
     assert first["state"]["n"] == 5
     assert len(first["state"]["events"]) == 5
+    assert_parity(observations, traces)
 
 
 def test_in_place_mutation_isolation_parity():
@@ -167,9 +190,9 @@ def test_in_place_mutation_isolation_parity():
 
     initial = {"brief": {"k": 1}, "assumptions": ["base"]}
     observations, traces = run_scenario(build, init=initial)
-    assert_parity(observations, traces)
     assert initial == {"brief": {"k": 1}, "assumptions": ["base"]}
     assert observations[ENGINES[0]]["final"]["brief"] == {"k": 1}
+    assert_parity(observations, traces)
 
 
 @pytest.mark.parametrize(
@@ -190,8 +213,8 @@ def test_partial_validation_parity(name, partial, options):
         return GraphSpec(entry="node", nodes={"node": node}, edges={"node": END})
 
     observations, traces = run_scenario(build, init={"status": "running"}, **options)
-    assert_parity(observations, traces)
     assert observations[ENGINES[0]]["error"] == "StateValidationError"
+    assert_parity(observations, traces)
 
 
 def test_initial_state_validation_parity():
@@ -203,8 +226,8 @@ def test_initial_state_validation_parity():
         return GraphSpec(entry="node", nodes={"node": node}, edges={"node": END})
 
     observations, traces = run_scenario(build, init={"unknown": 1}, allowed_keys={"known"})
-    assert_parity(observations, traces)
     assert observations[ENGINES[0]]["error"] == "StateValidationError"
+    assert_parity(observations, traces)
 
 
 def test_router_unknown_target_parity():
@@ -220,8 +243,8 @@ def test_router_unknown_target_parity():
         )
 
     observations, traces = run_scenario(build)
-    assert_parity(observations, traces)
     assert observations[ENGINES[0]]["error"] == "GraphSpecError"
+    assert_parity(observations, traces)
 
 
 def test_reducer_parity():
@@ -242,8 +265,8 @@ def test_reducer_parity():
         reducers=extract_reducers(Schema),
         allowed_keys=Schema.__annotations__,
     )
-    assert_parity(observations, traces)
     assert observations[ENGINES[0]]["final"]["log"] == ["start", "x"]
+    assert_parity(observations, traces)
 
 
 def test_events_tail_is_capped_in_both_engines():
@@ -259,8 +282,8 @@ def test_events_tail_is_capped_in_both_engines():
         )
 
     observations, traces = run_scenario(build, init={"n": 0}, limits={"events": 3})
-    assert_parity(observations, traces)
     assert observations[ENGINES[0]]["final"]["events"] == ["bump", "bump", "bump"]
+    assert_parity(observations, traces)
 
 
 # --- 并行分支 parity（#38，契约见 15-native-parallel-adr.md §2.3）----------------
@@ -290,11 +313,11 @@ def test_parallel_diamond_parity():
         )
 
     observations, traces = run_scenario(build)
-    assert_observations_parity(observations)
-    assert_trace_multiset_parity(traces)
     final = observations[ENGINES[0]]["final"]
     assert final["events"] == ["a", "b", "c", "d"]
     assert final["phase"] == "d"
+    assert_trace_multiset_parity(traces)
+    assert_observations_parity(observations)
 
 
 def test_parallel_unequal_branches_parity():
@@ -316,9 +339,9 @@ def test_parallel_unequal_branches_parity():
         )
 
     observations, traces = run_scenario(build)
-    assert_observations_parity(observations)
-    assert_trace_multiset_parity(traces)
     assert observations[ENGINES[0]]["final"]["events"] == ["a", "b", "c", "d", "e", "d"]
+    assert_trace_multiset_parity(traces)
+    assert_observations_parity(observations)
 
 
 def test_parallel_same_key_reducer_parity():
@@ -340,9 +363,9 @@ def test_parallel_same_key_reducer_parity():
         )
 
     observations, traces = run_scenario(build, init={"log": []}, reducers={"log": operator.add})
-    assert_observations_parity(observations)
-    assert_trace_multiset_parity(traces)
     assert observations[ENGINES[0]]["final"]["log"] == ["m", "n"]
+    assert_trace_multiset_parity(traces)
+    assert_observations_parity(observations)
 
 
 def test_parallel_same_key_without_reducer_parity():
@@ -364,13 +387,13 @@ def test_parallel_same_key_without_reducer_parity():
         )
 
     observations, traces = run_scenario(build)
-    assert_observations_parity(observations)
-    assert_trace_multiset_parity(traces)
     first = observations[ENGINES[0]]
     assert first["error"] == "StateValidationError"
     assert "并行写同键" in first["message"]
     assert first["state"]["phase"] == "a"
     assert first["state"]["events"] == ["a"]
+    assert_trace_multiset_parity(traces)
+    assert_observations_parity(observations)
 
 
 def test_parallel_recursion_limit_parity():
@@ -392,14 +415,14 @@ def test_parallel_recursion_limit_parity():
         )
 
     observations, traces = run_scenario(build, max_steps=3)
-    assert_observations_parity(observations)
-    assert_trace_multiset_parity(traces)
     first = observations[ENGINES[0]]
     assert first["error"] == "RecursionLimitError"
     assert first["message"] == "recursion_limit"
     # 超步 1：[a]；超步 2、3：[a, b] 各一次。
     assert first["state"]["events"] == ["a", "a", "b", "a", "b"]
     assert first["state"]["phase"] == "b"
+    assert_trace_multiset_parity(traces)
+    assert_observations_parity(observations)
 
 
 def test_parallel_branch_failure_parity():
@@ -423,12 +446,123 @@ def test_parallel_branch_failure_parity():
         )
 
     observations, traces = run_scenario(build)
-    assert_observations_parity(observations)
-    assert_trace_multiset_parity(traces)
     first = observations[ENGINES[0]]
     assert first["error"] == "RuntimeError"
     assert first["message"] == "boom: c"
-    assert first["state"] == {"events": ["a"], "phase": "c"}  # b 的写入被整批丢弃
+    # b 的写入被整批丢弃；frontier = 失败超步的名单（recover 重放入口）。
+    assert first["state"] == {"events": ["a"], "phase": "c", "frontier": ["b", "c"]}
+    assert_trace_multiset_parity(traces)
+    assert_observations_parity(observations)
+
+
+def test_recursion_boundary_parity():
+    """恰好用完预算且收敛 = 成功（两引擎同判；LangGraph 侧多给 1 步对齐它的 tick 检查）。"""
+
+    def single(trace):
+        def run(state):
+            trace.append("a")
+            return {}
+
+        return GraphSpec(entry="a", nodes={"a": run}, edges={"a": END})
+
+    def chain(trace):
+        def node(name):
+            def run(state):
+                trace.append(name)
+                return {}
+
+            return run
+
+        return GraphSpec(entry="a", nodes={"a": node("a"), "b": node("b")}, edges={"a": "b", "b": END})
+
+    def diamond(trace):
+        def node(name):
+            def run(state):
+                trace.append(name)
+                return {}
+
+            return run
+
+        return GraphSpec(
+            entry="a",
+            nodes={name: node(name) for name in "abcd"},
+            parallel_edges={"a": ("b", "c")},
+            edges={"b": "d", "c": "d", "d": END},
+        )
+
+    for builder, limit, expected, parallel in (
+        (single, 1, ["a"], False),
+        (chain, 2, ["a", "b"], False),
+        (diamond, 3, ["a", "b", "c", "d"], True),
+    ):
+        observations, traces = run_scenario(builder, max_steps=limit)
+        assert observations[ENGINES[0]]["final"]["events"] == expected
+        if parallel:
+            _observations_agree(observations)
+            assert_trace_multiset_parity(traces)
+        else:
+            _engines_agree(observations, traces)
+    _skip_if_parity_unverified()
+
+
+def test_recursion_budget_exhausted_parity():
+    """预算不够时两引擎同判：exc.state 都停在恰好用完预算处（LangGraph 多跑的超步不算）。"""
+
+    def build(trace):
+        def node(name):
+            def run(state):
+                trace.append(name)
+                return {"last": name}
+
+            return run
+
+        return GraphSpec(
+            entry="a",
+            nodes={name: node(name) for name in "abc"},
+            edges={"a": "b", "b": "c", "c": END},
+        )
+
+    for limit in (1, 2):
+        observations, traces = run_scenario(build, max_steps=limit)
+        first = observations[ENGINES[0]]
+        assert first["error"] == "RecursionLimitError"
+        assert first["state"]["events"] == ["a", "b"][:limit]
+        assert first["state"]["phase"] == ["a", "b"][limit - 1]
+        _engines_agree(observations, traces)
+    _skip_if_parity_unverified()
+
+
+def test_ambiguous_parallel_write_before_recursion_parity():
+    """票面 M3 复现：并行歧义写先于 recursion 判定，exc.state 不携带半超步写入。"""
+
+    def build(trace):
+        def writer(name, value):
+            def run(state):
+                trace.append(name)
+                return {"k": value}
+
+            return run
+
+        return GraphSpec(
+            entry="a",
+            nodes={"a": writer("a", 1), "b": writer("b", 2)},
+            parallel_edges={"a": ("a", "b")},
+        )
+
+    # 歧义写发生在预算内的第 2 个超步：两引擎都抛 StateValidationError。
+    observations, traces = run_scenario(build, max_steps=2)
+    first = observations[ENGINES[0]]
+    assert first["error"] == "StateValidationError"
+    assert first["state"] == {"k": 1, "events": ["a"], "phase": "a", "frontier": ["a", "b"]}
+    _engines_agree(observations, traces)
+
+    # 歧义写发生在「多给的」第 2 个超步（预算 1）：两引擎都判超限，现场 = 用完预算处。
+    observations, traces = run_scenario(build, max_steps=1)
+    first = observations[ENGINES[0]]
+    assert first["error"] == "RecursionLimitError"
+    assert first["state"] == {"k": 1, "events": ["a"], "phase": "a"}
+    _engines_agree(observations, traces)
+    _skip_if_parity_unverified()
 
 
 def test_initial_validation_failure_state_is_current_not_stale():
@@ -463,7 +597,7 @@ def test_reducer_error_mid_batch_state_is_pre_superstep():
             compiled.invoke({})
         state = info.value.state
         assert "k" not in state  # 半超步前缀不得泄漏进失败现场
-        assert state == {"events": ["a"], "phase": "a"}
+        assert state == {"events": ["a"], "phase": "a", "frontier": ["m", "n"]}
 
 
 def test_engine_resolution(monkeypatch):

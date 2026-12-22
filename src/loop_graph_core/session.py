@@ -262,6 +262,22 @@ def _thread_exists(directory: Path) -> bool:
     return (directory / STATE_FILE).is_file()
 
 
+def _replay_target(spec: GraphSpec, frontier: Any) -> str | None:
+    """失败超步的 frontier 恰是某个 fan-out 的全部目标时，返回该 fan-out 源。
+
+    返回 None 表示无法整步重放：调用方退回「只补失败节点」。源节点会被再次执行，
+    因此它必须可重入 / 幂等（并行重放的已知代价，见 02-graph §5.2）。
+    """
+    if not isinstance(frontier, (list, tuple)) or not frontier:
+        return None
+    wanted = set(frontier)
+    for source in sorted(spec.parallel_edges):
+        targets = spec.parallel_edges[source]
+        if targets and set(targets) == wanted:
+            return source
+    return None
+
+
 def run_thread(
     spec: GraphSpec,
     initial: Mapping[str, Any],
@@ -353,7 +369,9 @@ def resume_thread(
       `gate_note`，entry 节点据此回写 `gate.json`；
     - recover：要求 `status=failed`、failure 可恢复、`recover_count < max_recover`，
       且目标 phase（`state.phase` 或 failure.phase）在 `recoverable_phases` 白名单内
-      （白名单为空 = 不额外限制）。目标 phase 以 `state["recover_phase"]` 注入。
+      （白名单为空 = 不额外限制）。目标 phase 以 `state["recover_phase"]` 注入；若失败
+      现场记录了并行超步的 `frontier` 且它能由单个 fan-out 重放，`recover_phase` 取该
+      fan-out 源（重放整个超步，源节点需可重入），白名单仍按失败 phase 判定。
 
     前置校验全部在锁内完成；不满足时抛 `ThreadStateError` / `RecoverRefusedError`。
     """
@@ -403,8 +421,11 @@ def resume_thread(
                 raise RecoverRefusedError(
                     f"recover 目标 phase 非法：{target!r}（白名单 {sorted(recoverable_phases)}）"
                 )
+            # 并行超步失败：frontier 是整批的节点名单。若它恰是某个 fan-out 的全部目标，
+            # 就把重入点放回该 fan-out 源，重放整个失败超步（兄弟分支的写入已整批作废）。
+            replay = _replay_target(spec, state.get("frontier"))
             state["entry_mode"] = "recover"
-            state["recover_phase"] = target
+            state["recover_phase"] = replay or target
 
         return invoke_thread(
             compiled,

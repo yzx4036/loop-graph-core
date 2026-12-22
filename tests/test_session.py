@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from loop_graph_core.clock import FixedClock
-from loop_graph_core.graph import END, GraphSpec
+from loop_graph_core.graph import END, GraphSpec, StateValidationError
 from loop_graph_core.session import (
     RecoverRefusedError,
     SessionError,
@@ -349,7 +349,7 @@ def run_parallel(tmp_path, *, fail=True):
 
 
 def test_parallel_failure_snapshot_then_recover(tmp_path):
-    """并行超步失败 → failure.json 完整 → recover 回到失败节点，成功分支不重跑。"""
+    """并行超步失败 → failure.json 完整 → recover 重放整个失败超步（与无故障成功一致）。"""
     with pytest.raises(RuntimeError, match="boom: right failed"):
         run_parallel(tmp_path)
 
@@ -359,6 +359,7 @@ def test_parallel_failure_snapshot_then_recover(tmp_path):
     assert state["phase"] == "right"  # 失败节点
     assert "left" not in state  # 半超步失败：成功分支的写入不落盘（原子性）
     assert state["events"] == ["entry", "fan"]  # events 停在失败超步之前
+    assert state["frontier"] == ["left", "right"]  # 失败超步名单（recover 重放入口）
 
     failure = load_failure(directory)
     assert set(failure) == {
@@ -388,9 +389,12 @@ def test_parallel_failure_snapshot_then_recover(tmp_path):
         recoverable_phases=("right",),
     )
     assert final["status"] == "running"
-    assert final["joined"] == 1  # left 没有重跑，只补了 right
+    # 整个失败超步被重放：left 与 right 都重跑，结果与无故障成功一致。
+    assert final["joined"] == 2
+    assert final["left"] == 1 and final["right"] == 1
+    assert "left" in final["events"] and "right" in final["events"]
     # 失败前的事件保留，恢复后从 entry 继续记账。
-    assert final["events"] == ["entry", "fan", "entry", "right", "join"]
+    assert final["events"] == ["entry", "fan", "entry", "fan", "left", "right", "join"]
 
 
 def test_parallel_recover_refused_outside_whitelist(tmp_path):
@@ -407,3 +411,31 @@ def test_parallel_recover_refused_outside_whitelist(tmp_path):
             allowed_keys=PARALLEL_ALLOWED,
             recoverable_phases=("join",),
         )
+
+
+def test_parallel_ambiguous_write_failure_state_is_atomic(tmp_path):
+    """票面 M3：并行歧义写先于递归边界落定，failed state 不含本超步的分支写入。"""
+
+    def writer(name, value):
+        def run(state):
+            return {"k": value}
+
+        return run
+
+    spec = GraphSpec(
+        entry="a",
+        nodes={"a": writer("a", 1), "b": writer("b", 2)},
+        parallel_edges={"a": ("a", "b")},
+    )
+    with pytest.raises(StateValidationError, match="并行写同键"):
+        run_thread(spec, {"thread_id": "t1"}, home=tmp_path, thread_id="t1", clock=CLOCK, max_steps=2)
+
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    assert state["status"] == "failed"
+    assert state["k"] == 1  # 第 1 超步的写入保留
+    assert state["events"] == ["a"]  # 第 2 超步整批作废
+    assert state["phase"] == "a"
+    failure = load_failure(directory)
+    assert failure["error"] == "schema_invalid"
+    assert failure["recoverable"] is False

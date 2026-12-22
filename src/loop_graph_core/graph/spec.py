@@ -34,10 +34,13 @@ class GraphSpec:
 
     - `edges`：`源节点 -> 目标节点|END` 的静态边；
     - `conditional_edges`：`源节点 -> 路由函数`，运行时按 state 选路；
-    - `parallel_edges`：`源节点 -> 目标节点元组`，同一超步 fan-out 到多个分支；
+    - `parallel_edges`：`源节点 -> 目标节点元组`，同一超步 fan-out 到多个分支
+      （空元组 = 无分支，等价于直接 END）；
     - 同一节点不得同时出现在多种出边表里（路由二义）；
     - 并行边的目标必须是已知节点且不得是 END（分支必须自己收敛或终止），
-      同一源下目标不得重复。
+      同一源下目标不得重复；
+    - 并行可达的节点（fan-out 源本身或从任一 fan-out 目标可达）不得有条件边：
+      并行超步里路由输入不完整，两引擎无法给出一致的路由快照（#46，ADR 15）。
     """
 
     entry: str
@@ -68,7 +71,12 @@ class GraphSpec:
         for source, targets in self.parallel_edges.items():
             if source not in self.nodes:
                 raise GraphSpecError(f"并行边源节点不存在：{source!r}")
-            duplicates = sorted({target for target in targets if tuple(targets).count(target) > 1})
+            if not isinstance(targets, tuple):
+                # 字符串/生成器会被逐元素静默拆图（'bc' → 'b','c'），必须是元组。
+                raise GraphSpecError(
+                    f"并行边目标必须是元组：{source!r} -> {type(targets).__name__!r}（形如 ('b', 'c')）"
+                )
+            duplicates = sorted({target for target in targets if targets.count(target) > 1})
             if duplicates:
                 raise GraphSpecError(f"并行边目标重复：{source!r} -> {duplicates}")
             for target in targets:
@@ -86,6 +94,38 @@ class GraphSpec:
         routed_fan_out = sorted(set(self.conditional_edges) & set(self.parallel_edges))
         if routed_fan_out:
             raise GraphSpecError(f"同一节点不得同时有条件边与并行边：{routed_fan_out}")
+
+        # 并行可达节点不得有条件边：并行超步里路由只能看到不完整批次
+        # （LangGraph 与 minigraph 的路由输入会不一致，见 #46 / ADR 15）。
+        if self.parallel_edges:
+            reachable = _parallel_reachable(self) | set(self.parallel_edges)
+            unsafe = sorted(set(self.conditional_edges) & reachable)
+            if unsafe:
+                raise GraphSpecError(
+                    f"并行可达节点不得有条件边：{unsafe}"
+                    "（并行超步里路由输入不完整；把路由挪到 fan-out 之前，"
+                    "或让汇合节点直接写判定键、用静态边分流）"
+                )
+
+
+def _parallel_reachable(spec: GraphSpec) -> set[str]:
+    """从任一 fan-out 目标出发可达的节点集合（含目标本身）。
+
+    只沿静态边与并行边扩展：条件边的运行期目标不可静态得知，但条件边的源
+    一旦被触达就会在 `GraphSpec.__post_init__` 里被拒绝，无需继续穿透。
+    """
+    reachable: set[str] = set()
+    stack = [target for targets in spec.parallel_edges.values() for target in targets]
+    while stack:
+        name = stack.pop()
+        if name in reachable:
+            continue
+        reachable.add(name)
+        target = spec.edges.get(name)
+        if target is not None and target != END:
+            stack.append(target)
+        stack.extend(spec.parallel_edges.get(name, ()))
+    return reachable
 
 
 # --- 预算 --------------------------------------------------------------------

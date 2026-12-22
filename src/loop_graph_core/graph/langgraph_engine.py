@@ -30,7 +30,13 @@ from collections.abc import Mapping
 from typing import Annotated, Any
 
 from .compiled import CompiledGraph
-from .minigraph_engine import ENGINE_OWNED_KEYS, EVENTS_TAIL, RecursionLimitError, apply_superstep
+from .minigraph_engine import (
+    ENGINE_OWNED_KEYS,
+    EVENTS_TAIL,
+    RecursionLimitError,
+    apply_superstep,
+    next_frontier,
+)
 from .spec import END, GraphSpec, GraphSpecError
 from .state import (
     ReducerFn,
@@ -126,6 +132,7 @@ def compile_langgraph(
             # state 也经 operator 进来（不是直接设为通道值），这里直接当 base。
             return _BspBatch(dict(write) if isinstance(write, Mapping) else {}, 0, {})
         step, name, partial = write
+        track["step"] = step
         if not isinstance(prev, _BspBatch):
             prev = _BspBatch(dict(prev) if isinstance(prev, Mapping) else {}, 0, {})
         if step != prev.step:
@@ -134,7 +141,10 @@ def compile_langgraph(
             try:
                 base = flush(prev)
             except BaseException as exc:
-                _attach_state(exc, prev.base)
+                if not hasattr(exc, "state"):
+                    _attach_state(
+                        exc, {**prev.base, "frontier": sorted(prev.writes)}
+                    )
                 raise
             prev = _BspBatch(base, step, {})
         if name in prev.writes:
@@ -142,6 +152,7 @@ def compile_langgraph(
         writes = dict(prev.writes)
         writes[name] = partial
         batch = _BspBatch(prev.base, prev.step, writes)
+        track["batch"] = batch
         # 供 recursion 失败现场使用：批内逐步物化。物化失败 = 半超步不可用：
         # track 回退到超步前现场，异常连带 base 上抛（#37 的原子性）。
         try:
@@ -149,7 +160,7 @@ def compile_langgraph(
         except BaseException as exc:
             track["state"] = dict(batch.base)
             if not hasattr(exc, "state"):
-                _attach_state(exc, batch.base)
+                _attach_state(exc, {**batch.base, "frontier": sorted(batch.writes)})
             raise
         return batch
 
@@ -161,6 +172,7 @@ def compile_langgraph(
             _wrap_node(
                 name,
                 fn,
+                spec=spec,
                 read=read,
                 track=track,
                 limits=limits,
@@ -196,13 +208,18 @@ def compile_langgraph(
         state: Mapping[str, Any], config: Mapping[str, Any] | None = None
     ) -> dict[str, Any]:
         merged: dict[str, Any] = merge_state(state, None)
+        # 失败现场里的 frontier 只在一次失败之内有效：重入时先清掉（同 minigraph）。
+        merged.pop("frontier", None)
+        limit = int((config or {}).get("recursion_limit", max_steps))
         # 失败现场先指向本次入参：初始校验失败时 exc.state 必须是本次 state，
         # 不能取到同一个 CompiledGraph 上一轮 invoke 的终态。
-        track["state"] = dict(merged)
+        track.update({"state": dict(merged), "step": 0, "batch": None, "limit": limit})
         try:
             validate_state(merged, limits=limits, enums=enums, allowed_keys=allowed_keys)
             run_config = dict(config or {})
-            run_config.setdefault("recursion_limit", max_steps)
+            # LangGraph 的 tick 在「恰好用完预算」时也判超限（先查步数再查任务），
+            # 多给 1 步把边界对齐到 minigraph（恰好用完且收敛 = 成功）。
+            run_config["recursion_limit"] = max(1, limit + 1)
             final = compiled.invoke({"data": merged}, config=run_config)
         except BaseException as exc:
             # 失败现场：合并/落定阶段的错误已经自带确定性 state，不覆盖。
@@ -210,11 +227,26 @@ def compile_langgraph(
                 _attach_state(exc, track.get("state") or merged)
             if isinstance(exc, GraphRecursionError):
                 # 异常类型映射：下游只认本框架的 RecursionLimitError / recursion_limit。
+                # 现场取最后一批之前的 state = 用完预算时的 state（与 minigraph 一致）。
                 error = RecursionLimitError("recursion_limit")
-                _attach_state(error, track.get("state") or merged)
+                _attach_state(error, _budget_state(track, merged))
+                raise error from exc
+            if _over_budget(track) and isinstance(exc, (StateValidationError, GraphSpecError)):
+                # 多跑的那个超步不算：其中的校验错误不改变「预算已耗尽」的判定。
+                scene = dict(getattr(exc, "state", None) or track.get("state") or merged)
+                scene.pop("frontier", None)
+                error = RecursionLimitError("recursion_limit")
+                _attach_state(error, scene)
                 raise error from exc
             raise
-        return read(final.get("data"))
+        value = final.get("data")
+        result = read(value)
+        if isinstance(value, _BspBatch) and value.step > limit:
+            # 恰好在「预算 + 1」个超步才收敛：minigraph 会判超限，这里同判且不返回该结果。
+            error = RecursionLimitError("recursion_limit")
+            _attach_state(error, value.base)
+            raise error
+        return result
 
     return CompiledGraph(engine="langgraph", _invoke=invoke, node_count=len(spec.nodes))
 
@@ -223,6 +255,7 @@ def _wrap_node(
     name: str,
     fn: Any,
     *,
+    spec: GraphSpec,
     read,
     track: dict[str, Any],
     limits: Mapping[str, int] | None,
@@ -234,9 +267,18 @@ def _wrap_node(
     def wrapped(channel: Mapping[str, Any]) -> dict[str, Any]:
         value = channel.get("data")
         step = value.step + 1 if isinstance(value, _BspBatch) else 1
-        current = read(value)
+        base = read(value)
+        limit = track.get("limit")
+        if isinstance(limit, int) and step > limit:
+            # 预算已用完：LangGraph 侧多给的 1 步（见 invoke 的 tick 换算）不许真的
+            # 执行节点，保证两引擎的 trace / 失败现场一致（#46 M2）。
+            error = RecursionLimitError("recursion_limit")
+            _attach_state(error, base)
+            raise error
+        current = dict(base)
         current["phase"] = name
         track["state"] = dict(current)
+        track["step"] = step
         try:
             partial = fn(copy.deepcopy(current))
             if partial:
@@ -246,13 +288,48 @@ def _wrap_node(
                 validate_state(partial, limits=limits, enums=enums, allowed_keys=allowed_keys)
         except BaseException as exc:
             # 失败现场在失败节点自己的线程里挂载：并行兄弟节点也写 track，靠它取
-            # phase 会有竞态；这里与 minigraph 一致，「超步开始前 state + phase=失败节点」。
+            # phase 会有竞态；这里与 minigraph 一致：「超步开始前 state + phase=失败节点」。
             if not hasattr(exc, "state"):
-                _attach_state(exc, current)
+                frontier = _failed_frontier(spec, value, base)
+                scene = {**base, "phase": name}
+                if frontier is not None:
+                    scene["frontier"] = list(frontier)
+                _attach_state(exc, scene)
             raise
         return {"data": (step, name, partial)}
 
     return wrapped
+
+
+def _failed_frontier(
+    spec: GraphSpec, value: Any, state: Mapping[str, Any]
+) -> tuple[str, ...] | None:
+    """失败超步的节点名单 = 上一批写入的后继（含 fan-out 目标）。
+
+    路由函数在这里会被再次求值（纯函数契约；失败则放弃记录，recover 退回失败节点）。
+    """
+    executed = tuple(value.writes) if isinstance(value, _BspBatch) else ()
+    if not executed:
+        return (spec.entry,)
+    try:
+        return next_frontier(spec, executed, state)
+    except Exception:  # noqa: BLE001 - 路由再次求值失败就放弃记录，不掩盖原始失败
+        return None
+
+
+def _over_budget(track: Mapping[str, Any]) -> bool:
+    """当前执行到的超步是否已超出本次预算（LangGraph 侧多给 1 步的余量）。"""
+    step = track.get("step")
+    limit = track.get("limit")
+    return isinstance(step, int) and isinstance(limit, int) and step > limit
+
+
+def _budget_state(track: Mapping[str, Any], fallback: Mapping[str, Any]) -> Mapping[str, Any]:
+    """预算耗尽时的现场：最后一个批次之前的 state（= 用完预算时的 state）。"""
+    batch = track.get("batch")
+    if isinstance(batch, _BspBatch):
+        return batch.base
+    return track.get("state") or fallback
 
 
 def _wrap_router(source: str, router: Any, spec: GraphSpec, lg_end: str, *, read, track: dict[str, Any]):
