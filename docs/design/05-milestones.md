@@ -242,6 +242,7 @@ T12（独立）         T14（全部之后）
 **迭代 18 执行状态**：✅ #33/#32 交付 `7b32f4e`；#31 仓库侧就绪（PyPI trusted publisher 为门外项，保持 open）。Codex 一轮 3 must_fix 全部闭合；713 passed / 9 skipped（连续两次）；ruff 双版本绿。
 **迭代 19 执行状态**：✅（2026-12-21）：#34/#36/#35 交付 `c61408f`；锻 B 降级（Codex 额度上限 → general 子代理），1 must_fix 闭合；811 passed / 9 skipped；ruff 与 mypy（36 文件）全绿。
 **迭代 20 执行状态**：✅（2026-12-22）：#7（ADR 15）/ #38 / #37 交付 `1c32bb8`；#46 收口 `7496e27`（并行 parity 四问题）；锻 B 经 oc 备援通道，全部 must_fix 闭合；834 passed / 31 skipped（无 langgraph）、866 passed / 5 skipped（langgraph 双引擎）；ruff 与 mypy 全绿。
+**迭代 21 执行状态**：✅（2026-12-22）：#39/#40/#41 交付 `d3bca65`；Codex 一轮 8 must_fix + 3 optional 闭合；API 文档可生成、MIGRATION 17 条、协作文件齐；834 passed / 31 skipped；ruff 绿。
 
 **执行状态**：迭代 11 ✅（2026-12-21）：#17/#18/#19 交付 `c7452d6`；Codex 一轮 6 must_fix 全部闭合；全量 522 passed / 7 skipped；wheel 非 editable 冒烟通过。
 迭代 12 ✅（2026-12-21）：#20/#21/#22 交付 `44d07fe`；Codex 一轮 6 must_fix 全部闭合；全量 537 passed / 7 skipped。
