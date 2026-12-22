@@ -3,6 +3,16 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.4.1 - 2026-12-23
+
+### Fixed
+
+- `scripts/build-api-docs.py` 去掉 shebang：git 无可执行位时 Linux 上 ruff 报 EXE001（v0.4.0 的 CI 与 Release verify 因此红）。
+
+### Changed
+
+- CodeQL Action v3 → v4（v3 于 2026-12 弃用）。
+
 ## 0.4.0 - 2026-12-23
 
 ### Added
