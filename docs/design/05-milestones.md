@@ -234,6 +234,7 @@ T12（独立）         T14（全部之后）
 **迭代拆分（2026-12-22 重排，每迭代 2 票）**：迭代 23 恢复与存储边界（#47 #48）→ 迭代 24 发布与质量治理（#50 #51）→ 迭代 25 运行时边界与小修（#49 #53）→ 迭代 26 文档漂移清扫（#52）。P0 集中在迭代 23–24。依赖复核：无自指、无游离票；#31（PyPI）仍等外部配置。
 **迭代 23 执行状态**：✅（2026-12-22）：#47 交付 `ad9a7a8`、#48 交付 `ca6a254`；Codex 两轮 must_fix 全部闭合（恢复元数据 fail-closed、替换重试仅限 Windows、受信根全覆盖、TOCTOU 承诺收窄、断电保证分级、mutex 分段循环）；948 passed / 33 skipped（无 langgraph）、982 passed / 5 skipped（双引擎）；ruff 与 mypy 全绿。
 **迭代 24 执行状态**：✅（2026-12-22）：#50 交付 `c7e334a`、#51 交付 `2ba6187`；开发线版本 0.4.0.dev0、发布门禁（tag==版本==产物、拒 .dev、verify 依赖）、wheel/extras 验收、供应链（dependabot/CodeQL/SBOM/attestation）、示例独立发行、覆盖率 83.92% + 模块下限、CDP 作业、nightly 矩阵、skip 基线；Codex 两轮 must_fix 全部闭合；980 passed / 33 skipped（无 langgraph）、1014 passed / 5 skipped（双引擎）；ruff 与 mypy 全绿。
+**迭代 25 执行状态**：✅（2026-12-23）：#49 交付 `ff1119c`、#53 交付 `2e6efaf`；共享子进程执行件（总时限/可中断 stdin/有界输出/进程树清理）、SSE/DAP/CDP 摄取上限、CLI 兜底口径、env 覆盖语义、LLM 配置显式错误、补丁回滚漂移检测、api_key 序列化剥离、诊断只落安全摘要；Codex 两轮 must_fix 全部闭合；1016 passed / 34 skipped（无 langgraph）、1051 passed / 5 skipped（双引擎）；ruff 与 mypy 全绿。
 
 **批序（2026-12-22 重排）**：
 - 迭代 18：B1 #33 → B2 #32 → B3 #31（PyPI publisher 外部配置可并行启动；最长外部周期排头）
