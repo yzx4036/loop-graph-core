@@ -239,6 +239,8 @@ T12（独立）         T14（全部之后）
 **迭代 23 执行状态**：✅（2026-12-22）：#47 交付 `ad9a7a8`、#48 交付 `ca6a254`；Codex 两轮 must_fix 全部闭合（恢复元数据 fail-closed、替换重试仅限 Windows、受信根全覆盖、TOCTOU 承诺收窄、断电保证分级、mutex 分段循环）；948 passed / 33 skipped（无 langgraph）、982 passed / 5 skipped（双引擎）；ruff 与 mypy 全绿。
 **迭代 24 执行状态**：✅（2026-12-22）：#50 交付 `c7e334a`、#51 交付 `2ba6187`；开发线版本 0.4.0.dev0、发布门禁（tag==版本==产物、拒 .dev、verify 依赖）、wheel/extras 验收、供应链（dependabot/CodeQL/SBOM/attestation）、示例独立发行、覆盖率 83.92% + 模块下限、CDP 作业、nightly 矩阵、skip 基线；Codex 两轮 must_fix 全部闭合；980 passed / 33 skipped（无 langgraph）、1014 passed / 5 skipped（双引擎）；ruff 与 mypy 全绿。
 **迭代 25 执行状态**：✅（2026-12-23）：#49 交付 `ff1119c`、#53 交付 `2e6efaf`；共享子进程执行件（总时限/可中断 stdin/有界输出/进程树清理）、SSE/DAP/CDP 摄取上限、CLI 兜底口径、env 覆盖语义、LLM 配置显式错误、补丁回滚漂移检测、api_key 序列化剥离、诊断只落安全摘要；Codex 两轮 must_fix 全部闭合；1016 passed / 34 skipped（无 langgraph）、1051 passed / 5 skipped（双引擎）；ruff 与 mypy 全绿。
+**迭代 26 执行状态**：✅（2026-12-23）：#52 交付 `6f78aa6`；接口文档补 decision/observability/errors 并自动对账（14 模块 / 153 导入 / 签名校验）、版本状态表、迁移指南副作用条件、发布检查表、release verify 对齐全部门禁；Codex 两轮 10 must_fix 全部闭合；1021 passed / 34 skipped（无 langgraph）、1056 passed / 5 skipped（双引擎）；覆盖率 84.68%；ruff 与 mypy 全绿。
+**审计修复战果**（迭代 23–26）：42 条审计发现中 P0/P1 全部修复，P2 大部分随票修复；剩余 #31（PyPI 外部配置）、#54（持久化 schema 演进 / 外部副作用语义，backlog）、#43–#45（backlog）。
 
 **批序（2026-12-22 重排）**：
 - 迭代 18：B1 #33 → B2 #32 → B3 #31（PyPI publisher 外部配置可并行启动；最长外部周期排头）
