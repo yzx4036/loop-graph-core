@@ -525,6 +525,30 @@ resume 必失败。
 
 **受影响 API 层**：开发侧与发布流程（运行期 API 不变）。
 
+### M25 · 测试与覆盖率治理（#51，开发侧）
+
+**改了什么**：
+
+- 模块级覆盖率下限（`[tool.loop-graph-core.coverage]`）+ `scripts/check-coverage.py`，CI 的
+  coverage 作业执行（总门禁 `fail_under = 70` 保留）；
+- `required(env)` 必跑用例标记（`tests/conftest.py`）：能力可用却被 skip 的用例会让整个会话失败；
+- CI 生成 JUnit XML，`scripts/skip-report.py` 按 job 汇总 skip 类别；
+- 新增 `test-cdp` 作业；夜间扩展矩阵（`.github/workflows/nightly.yml`：Ubuntu 3.11/3.14、
+  Windows 3.12 的 LangGraph parity）。
+
+**为什么**：总覆盖率门禁挡不住单模块低覆盖率（toolkit/repo 曾 29%）；skip 会让 CI 静默少跑；
+LangGraph 此前只在单平台单版本验证。
+
+**怎么改**：新增关键模块时在 `[tool.loop-graph-core.coverage]` 登记下限；给必须真跑的用例加
+`@pytest.mark.required("<能力>")`；本地覆盖率改为输出 `coverage.json` 再跑检查脚本。
+
+```bash
+python -m pytest -q --cov=loop_graph_core --cov-report=json:coverage.json
+python scripts/check-coverage.py coverage.json
+```
+
+**受影响 API 层**：开发侧，不涉及运行时 API。
+
 ## 弃用流程
 
 > 策略来源：design-freeze §3-C「弃用策略」与 §5「变更纪律」：0.x 内不静默删除；

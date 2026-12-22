@@ -53,7 +53,10 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev]" -e ./examples/full_demo
-      - run: pytest -q
+      - run: pytest -q --junitxml="${{ runner.temp }}/junit.xml"
+      - name: skip 汇总（按 job）
+        if: always()
+        run: python scripts/skip-report.py "${{ runner.temp }}/junit.xml"
 
   test-langgraph:
     # LangGraph 执行器：装上后两引擎都必须通过 parity。
@@ -69,11 +72,33 @@ jobs:
       - run: pip install -e ".[dev,langgraph]" -e ./examples/full_demo
       - name: LangGraph 可用性守卫
         run: python -c "from loop_graph_core.graph import HAS_LANGGRAPH; assert HAS_LANGGRAPH, 'langgraph extra did not install'"
-      - run: pytest -q
+      - run: pytest -q --junitxml="${{ runner.temp }}/junit.xml"
+      - name: skip 汇总（按 job）
+        if: always()
+        run: python scripts/skip-report.py "${{ runner.temp }}/junit.xml"
       - name: 双引擎 demo 冒烟
         run: |
           python -m full_demo --home "$RUNNER_TEMP/demo-home" --engine langgraph session run --thread-id ci-lg --seed 42
           python -m full_demo --home "$RUNNER_TEMP/demo-home" --engine minigraph session run --thread-id ci-mini --seed 42
+
+  test-cdp:
+    # T02（#51）：CDP extra 的独立安装与执行门（浏览器真实集成不在本作业）。
+    name: test-cdp (ubuntu, py3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev,cdp]" -e ./examples/full_demo
+      - name: websocket 传输可用性守卫
+        run: python -c "import websocket; print('websocket-client', websocket.__version__)"
+      - run: pytest -q tests/test_cdp.py --junitxml="${{ runner.temp }}/junit.xml"
+      - name: skip 汇总（按 job）
+        if: always()
+        run: python scripts/skip-report.py "${{ runner.temp }}/junit.xml"
 
   coverage:
     # 覆盖率门禁：阈值 fail_under = 70（pyproject [tool.coverage.report]，#32），低于阈值本作业即失败。
@@ -87,7 +112,12 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev]" -e ./examples/full_demo
-      - run: python -m pytest -q --cov=loop_graph_core --cov-report=term-missing
+      - run: python -m pytest -q --cov=loop_graph_core --cov-report=term-missing --cov-report=json:coverage.json --junitxml="${{ runner.temp }}/junit.xml"
+      - name: 模块级覆盖率门禁（T01）
+        run: python scripts/check-coverage.py coverage.json
+      - name: skip 汇总（按 job）
+        if: always()
+        run: python scripts/skip-report.py "${{ runner.temp }}/junit.xml"
 
   wheel-smoke:
     # P02（#50）：CI 不能只测 editable。构建 wheel → 干净 venv 安装 → 仓库外目录执行。

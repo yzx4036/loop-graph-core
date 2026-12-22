@@ -94,6 +94,7 @@ def assert_trace_multiset_parity(traces) -> None:
         assert sorted(traces[engine]) == sorted(traces[first]), f"{engine} 与 {first} trace 不一致"
 
 
+@pytest.mark.required("langgraph")
 def test_linear_parity():
     def build(trace):
         def node(name):
@@ -289,6 +290,7 @@ def test_events_tail_is_capped_in_both_engines():
 # --- 并行分支 parity（#38，契约见 15-native-parallel-adr.md §2.3）----------------
 
 
+@pytest.mark.required("langgraph")
 def test_parallel_diamond_parity():
     """菱形 fan-out/fan-in：汇聚节点只跑一次，终态与 events 逐项一致。"""
 
@@ -344,6 +346,7 @@ def test_parallel_unequal_branches_parity():
     assert_observations_parity(observations)
 
 
+@pytest.mark.required("langgraph")
 def test_parallel_same_key_reducer_parity():
     """并行写同键（有 reducer）：按节点名升序合并，两引擎结果一致。"""
 

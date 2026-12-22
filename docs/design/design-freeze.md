@@ -193,6 +193,32 @@ span(name, **attributes)     # 便捷入口：自动记耗时 + 异常 record_er
 
 环境：macOS（darwin），Python 3.14.6，pytest 9.2.0，ruff 0.17.8，langgraph 1.3.4。
 
+### 4.1 测试稳定性与 skip 口径（0.4 线，#51）
+
+- **模块级覆盖率门禁**（T01）：`[tool.loop-graph-core.coverage]` 登记关键模块下限，
+  CI 的 coverage 作业用 `scripts/check-coverage.py` 读 `coverage.json` 检查
+  （store ≥72、session ≥88、subscription ≥88、toolkit/repo ≥90、toolkit/process ≥95；
+  `graph/langgraph_engine.py` 因覆盖取决于是否安装 langgraph，不登记，由 test-langgraph 覆盖）。
+  补测前后读数（2026-12-22 本机）：总计 82.02% → 83.91%，toolkit/repo 29% → 98.21%，
+  toolkit/process 69% → 100%。
+- **必跑用例标记**（T05）：`tests/conftest.py` 的 `required(env)` 标记。被标记的用例在对应能力
+  （offline / langgraph / patch / cdp）可用时被 skip → 整个会话失败。CI 各作业输出 JUnit XML，
+  `scripts/skip-report.py` 按 job 汇总 skip 类别。
+- **夜间扩展矩阵**（T04）：`.github/workflows/nightly.yml` 每天跑 Ubuntu 3.11/3.14 与 Windows 3.12
+  的 LangGraph parity（PR 仍只跑 ubuntu 3.12，保留快速反馈）。
+- **时间敏感测试读数**（T06，2026-12-22，Windows 本机，10 次重复）：对象是三个时间敏感
+  文件 `tests/test_subscription.py`、`tests/test_provider_login.py`、`tests/test_cdp.py`
+  （212 个用例、0 失败，单轮墙钟 34.6–46.7s）。复跑方式：
+  `1..10 | % { python -m pytest tests/test_subscription.py tests/test_provider_login.py tests/test_cdp.py -q --junitxml="junit-$_.xml" }`，
+  再按每个 testcase 的 `time` 汇总；分位数取排序样本的 nearest-rank
+  （`index = round(q × (n−1))`，n=10 时 P95/P99 都等于最大值，只能当上界看）。
+  最慢用例的均值 / P95 / P99：
+  `test_cli_timeout_terminates_spawned_tree` 1.34 / 2.24 / 2.24s；
+  `test_redirects_are_not_followed[302]` 1.13 / 1.52 / 1.52s；
+  `test_default_factory_reports_unreachable_endpoint` 1.03 / 1.04 / 1.04s；
+  `test_timeout_cleanup_is_bounded[list-child-already-exited]` 0.85 / 2.04 / 2.04s。
+  残余等待都是「等子进程退出 / 端口就绪」的真实等待（已有就绪文件 + 有界轮询），未观察到抖动失败。
+
 ## 5. 变更纪律
 
 1. 任何契约变更（合并、校验、异常、退出码、JSON 字段、环境变量）必须先改本文件与 `01-requirements`。

@@ -774,6 +774,109 @@ def test_session_recover_default_has_no_phase_restriction(tmp_path):
     assert final["status"] == "awaiting_approval"
 
 
+# --- 恢复路径的失败分支（T01：session 覆盖补强）---------------------------------
+
+
+def test_resume_rejects_invalid_decision(tmp_path):
+    run(tmp_path)
+    with pytest.raises(ValueError, match="非法 decision"):
+        resume_thread(build_spec(), "t1", home=tmp_path, clock=CLOCK, decision="nope", max_steps=16)
+
+
+def test_recover_without_authorization_is_refused(tmp_path):
+    """failed 但既无 state 元数据也无 failure.json：拒绝恢复，不 invoke。"""
+    directory = thread_dir(tmp_path, "t1")
+    save_state(directory, {"thread_id": "t1", "status": "failed", "phase": "work"})
+    with pytest.raises(RecoverRefusedError, match="failure.json 缺失"):
+        resume_thread(build_spec(), "t1", home=tmp_path, clock=CLOCK, decision="recover", max_steps=16)
+
+
+def test_recover_count_limit_is_enforced(tmp_path):
+    """同一失败谱系最多 recover 两次：计数随 state 元数据承接。"""
+    from loop_graph_core.runtime import Runtime
+    from loop_graph_core.testing import FakeInteraction
+
+    runtime = Runtime(home=tmp_path, clock=CLOCK, interaction=FakeInteraction())
+    with pytest.raises(RuntimeError, match="boom: work"):
+        run_thread(
+            _gate_spec(runtime),
+            {"thread_id": "t1", "entry_mode": "run", "fail": True},
+            home=tmp_path,
+            thread_id="t1",
+            clock=CLOCK,
+            max_steps=16,
+            allowed_keys=GATE_ALLOWED,
+        )
+    for attempt in (1, 2):
+        with pytest.raises(RuntimeError, match="boom: work"):
+            _resume_gate(runtime, tmp_path)
+        assert load_state(thread_dir(tmp_path, "t1"))["failure"]["recover_count"] == attempt
+    with pytest.raises(RecoverRefusedError, match="次数已达上限"):
+        _resume_gate(runtime, tmp_path)
+
+
+def test_inspect_missing_thread(tmp_path):
+    with pytest.raises(ThreadNotFoundError):
+        inspect_thread(tmp_path, "nope")
+
+
+def test_negative_recover_count_in_state_is_refused(tmp_path):
+    """M5：新格式元数据里的负 recover_count 直接拒绝（不 invoke）。"""
+    with pytest.raises(RuntimeError, match="boom"):
+        run(tmp_path, initial={"fail": True})
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    state["failure"]["recover_count"] = -1
+    save_state(directory, state)
+    with pytest.raises(RecoverRefusedError, match="失败元数据无效"):
+        resume_thread(
+            build_spec(),
+            "t1",
+            home=tmp_path,
+            clock=CLOCK,
+            decision="recover",
+            max_steps=16,
+            allowed_keys=ALLOWED,
+            recoverable_phases=("work",),
+        )
+
+
+def test_negative_recover_count_in_legacy_failure_json_is_refused(tmp_path):
+    """M5：旧格式 failure.json 的负计数同样拒绝；非负旧检查点行为不变。"""
+    with pytest.raises(RuntimeError, match="boom"):
+        run(tmp_path, initial={"fail": True})
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    state.pop("failure")
+    save_state(directory, state)
+    legacy = load_failure(directory)
+    legacy.pop("id")
+    legacy["recover_count"] = -1
+    save_failure(directory, legacy)
+    with pytest.raises(RecoverRefusedError, match="recover_count"):
+        resume_thread(
+            build_spec(),
+            "t1",
+            home=tmp_path,
+            clock=CLOCK,
+            decision="recover",
+            max_steps=16,
+            allowed_keys=ALLOWED,
+            recoverable_phases=("work",),
+        )
+
+
+def test_snapshot_meta_callable_is_applied(tmp_path):
+    """snapshot_meta 可以是函数：拿到最终 state，返回值并入 history 条目。"""
+
+    def meta(state):
+        return {"status": state.get("status")}
+
+    run(tmp_path, snapshot_meta=meta)
+    entry = load_history(thread_dir(tmp_path, "t1"))[0]
+    assert entry["status"] == "awaiting_approval"
+
+
 # --- 对抗审查 must_fix（#47 二轮：M1–M4）----------------------------------------
 
 

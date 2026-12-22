@@ -28,6 +28,8 @@ dev = [
     "ruff==0.17.8",
     "mypy==2.5.0",
     "pdoc==16.0.0",
+    # Python 3.10 没有 tomllib：覆盖率门禁脚本的兼容导入（M6）。
+    "tomli==2.2.1; python_version < '3.11'",
 ]
 
 [tool.setuptools]
@@ -52,6 +54,16 @@ skip_covered = false
 # CI 覆盖门（#32）：0.3 线基线 71%（2026-12-20），取略低于基线的 70 防读数抖动。
 # 只统计 source = ["loop_graph_core"]；无 patch 环境读数 63% 属环境缺陷，不降阈值。
 fail_under = 70
+
+[tool.loop-graph-core.coverage]
+# 模块级最低覆盖率（%）：总门禁挡不住单模块低覆盖（审计 T01，#51）。
+# scripts/check-coverage.py 在 CI 的 coverage 作业里读取本表；键是模块路径后缀。
+# 阈值取读数之下的安全值（缺口应是失败路径，不是平台差异）。
+"store.py" = 72
+"session.py" = 88
+"subscription.py" = 88
+"toolkit/repo.py" = 90
+"toolkit/process.py" = 95
 
 [tool.ruff]
 target-version = "py310"

@@ -157,7 +157,8 @@ def validate_failure_meta(state: Mapping[str, Any]) -> dict[str, Any] | None:
         "phase": lambda v: isinstance(v, str),
         "error": lambda v: isinstance(v, str),
         "recoverable": lambda v: isinstance(v, bool),
-        "recover_count": lambda v: isinstance(v, int) and not isinstance(v, bool),
+        # 负数会凭空多出恢复次数：拒绝（M5）。
+        "recover_count": lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0,
     }
     bad = sorted(key for key, check in checks.items() if not check(meta.get(key)))
     if bad:
@@ -180,7 +181,7 @@ def _previous_recover_count(directory: Path, phase: str, code: str) -> int:
     if not failure or failure.get("phase") != phase or failure.get("error") != code:
         return 0
     value = failure.get("recover_count", 0)
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+    return max(0, value) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 def _carried_recover_count(
@@ -192,7 +193,7 @@ def _carried_recover_count(
         if meta.get("phase") != phase or meta.get("error") != code:
             return 0
         count = meta.get("recover_count", 0)
-        return count if isinstance(count, int) and not isinstance(count, bool) else 0
+        return max(0, count) if isinstance(count, int) and not isinstance(count, bool) else 0
     return _previous_recover_count(directory, phase, code)
 
 
@@ -333,15 +334,20 @@ def invoke_thread(
     except Exception as exc:
         phase = _phase_of(exc, state)
         info = classify_failure(exc, rules=failure_rules)
-        failure = _new_failure_meta(state, directory, phase, info.code)
-        failure["recoverable"] = info.recoverable
         try:
             failed = persistable_state(failed_state(state, exc, phase))
+        except SessionError:
+            failed = None
+        # 谱系/id 以合并后的失败现场为准（entry 可能在本轮已回写计数）。
+        failure = _new_failure_meta(failed or state, directory, phase, info.code)
+        failure["recoverable"] = info.recoverable
+        if failed is not None:
             failed[FAILURE_KEY] = failure
-            # 恢复授权与失败 state 一起原子提交：诊断文件丢了也能 recover。
-            save_state(directory, failed)
-        except (StoreError, OSError, SessionError):
-            pass
+            try:
+                # 恢复授权与失败 state 一起原子提交：诊断文件丢了也能 recover。
+                save_state(directory, failed)
+            except (StoreError, OSError, SessionError):
+                pass
         save_failure_best_effort(
             directory,
             failure_record(directory, exc, phase, clock, rules=failure_rules, meta=failure),
@@ -628,6 +634,9 @@ def resume_thread(
                 recoverable = bool(failure.get("recoverable"))
                 count = failure.get("recover_count", 0)
                 failure_phase = failure.get("phase")
+            if isinstance(count, int) and not isinstance(count, bool) and count < 0:
+                # 负数会凭空多出恢复次数：新旧两种格式都拒绝（M5）。
+                raise RecoverRefusedError(f"recover_count 非法（负数）：{count!r}：拒绝恢复")
             if not recoverable:
                 raise RecoverRefusedError("不可恢复的失败：recoverable=false")
             if isinstance(count, int) and not isinstance(count, bool) and count >= max_recover:

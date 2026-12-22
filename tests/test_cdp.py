@@ -277,6 +277,7 @@ def test_missing_websocket_dependency_raises_with_install_guidance(monkeypatch):
         CDPClient("ws://127.0.0.1:1").send("Runtime.enable")
 
 
+@pytest.mark.required("cdp")
 def test_default_factory_reports_unreachable_endpoint():
     pytest.importorskip("websocket", reason=MISSING_WEBSOCKET)
     with socket.socket() as probe:

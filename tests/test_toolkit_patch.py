@@ -100,6 +100,7 @@ def make_repo(tmp_path):
 
 
 @requires_patch
+@pytest.mark.required("patch")
 def test_apply_then_revert(tmp_path):
     repo = make_repo(tmp_path)
     backup_root = tmp_path / "backups"

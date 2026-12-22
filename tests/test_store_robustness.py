@@ -402,6 +402,84 @@ def test_save_state_directory_fsync_failure_is_tolerated(tmp_path, monkeypatch):
     assert load_state(directory) == {"n": 2}
 
 
+# --- 快照 / 回滚 / 事务日志的失败与恢复路径（T01：store 覆盖补强）----------------
+
+
+def test_snapshot_compare_and_restore(tmp_path):
+    """快照 diff / 回滚：state 回到目标快照并置 awaiting_approval，快照不删除。"""
+    from loop_graph_core.store import (
+        compare_snapshots,
+        current_snapshot,
+        list_snapshots,
+        restore_snapshot,
+    )
+
+    directory = tmp_path / "thread"
+    save_snapshot(directory, {"status": "running", "n": 1}, clock=CLOCK)
+    save_snapshot(directory, {"status": "running", "n": 2}, clock=CLOCK)
+    diff = compare_snapshots(directory, 1, 2)
+    assert diff["n"] == {"from": 1, "to": 2}
+
+    restored = restore_snapshot(directory, 1)
+    assert restored == {"status": "awaiting_approval", "n": 1}
+    assert load_state(directory) == restored
+    assert current_snapshot(directory) == 1
+    assert list_snapshots(directory) == [1, 2]  # 回滚不删除快照
+
+
+def test_pending_rollback_is_the_effective_state_view(tmp_path):
+    """回滚事务中断时，读者按事务日志看到目标快照的视图（不撕裂）。"""
+    from loop_graph_core.store import (
+        CURRENT_FILE,
+        PENDING_FILE,
+        finish_pending,
+        iterations_dir,
+        load_effective_state,
+        save_json_atomic,
+    )
+
+    directory = tmp_path / "thread"
+    save_snapshot(directory, {"status": "running", "n": 1}, clock=CLOCK)
+    save_state(directory, {"status": "running", "n": 99})
+    root = iterations_dir(directory)
+    save_json_atomic(root, PENDING_FILE, {"op": "rollback", "n": 1})
+
+    view = load_effective_state(directory)
+    assert view == {"status": "awaiting_approval", "n": 1}
+
+    finish_pending(directory)  # 补完事务后读回真实 state
+    assert load_state(directory)["n"] == 1
+    assert not (root / PENDING_FILE).exists()
+    assert (root / CURRENT_FILE).is_file()
+
+
+def test_snapshot_publish_failure_wraps_and_cleans(tmp_path, monkeypatch):
+    """快照发布失败：StoreError，且不留半成品快照或事务日志。"""
+    import loop_graph_core.store as store_mod
+
+    directory = tmp_path / "thread"
+    real_replace = os.replace
+
+    def refuse_directory_rename(source, target):
+        # 只拒绝「暂存目录 → iterations/<n>」这一步，前面的 JSON 原子写照常。
+        if Path(source).is_dir():
+            raise PermissionError(13, "denied", str(target))
+        return real_replace(source, target)
+
+    monkeypatch.setattr(store_mod, "REPLACE_RETRY_S", 0.0)
+    monkeypatch.setattr(store_mod, "_REPLACE_RETRIES", True)
+    monkeypatch.setattr(os, "replace", refuse_directory_rename)
+    with pytest.raises(StoreError, match="快照发布失败"):
+        save_snapshot(directory, {"n": 1}, clock=CLOCK)
+    monkeypatch.undo()
+
+    from loop_graph_core.store import PENDING_FILE, iterations_dir, list_snapshots
+
+    assert list_snapshots(directory) == []
+    assert not (iterations_dir(directory) / PENDING_FILE).exists()
+    assert not list(iterations_dir(directory).glob(".staging-*"))
+
+
 # --- G02：thread_id 的 Windows 保留名 / 尾点 -----------------------------------
 
 

@@ -1,0 +1,45 @@
+name: Nightly
+
+# T04（#51）：PR 只跑快速矩阵（test-langgraph = ubuntu 3.12）。夜间补跑
+# Ubuntu 3.11 / 3.14 与 Windows 3.12 的 LangGraph parity：
+# 3.11 是 langgraph extra 的最低支持版本，3.14 是最新解释器，Windows 覆盖另一平台。
+# 成本：每天 3 个作业 × 约 5–8 分钟；失败不阻塞 PR，但会在 Actions 里显式变红。
+on:
+  schedule:
+    - cron: "30 18 * * *" # 每天 18:30 UTC（北京时间 02:30）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  parity:
+    name: parity (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.11"
+          - os: ubuntu-latest
+            python: "3.14"
+          - os: windows-latest
+            python: "3.12"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev,langgraph]" -e ./examples/full_demo
+      - name: LangGraph 可用性守卫
+        run: python -c "from loop_graph_core.graph import HAS_LANGGRAPH; assert HAS_LANGGRAPH, 'langgraph extra did not install'"
+      - run: pytest -q --junitxml="${{ runner.temp }}/junit.xml"
+      - name: skip 汇总（按 job）
+        if: always()
+        run: python scripts/skip-report.py "${{ runner.temp }}/junit.xml"
