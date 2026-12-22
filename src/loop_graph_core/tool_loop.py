@@ -34,7 +34,9 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .clock import Clock, SystemClock
+from .errors import ExecutionFailure
 from .graph.spec import NodeFn
+from .observability import safe_count, span
 from .redact import redact_secrets
 
 #: 工具历史在 state 里的默认键名。
@@ -163,7 +165,7 @@ def _safe_tool_name(name: Any) -> str:
 # --- 错误 ---------------------------------------------------------------------
 
 
-class ToolLoopError(RuntimeError):
+class ToolLoopError(RuntimeError, ExecutionFailure):
     """工具循环相关错误的基类。"""
 
 
@@ -293,70 +295,74 @@ def tool_loop_node(
 
         for step in range(1, config.max_steps + 1):
             check_deadline(step, "决策前")
-            choice = llm.choose_tool(messages=tuple(messages), tools=tuple(schemas))
-            # LLM 调用本身可能很慢：返回后立刻复检，终答与工具执行都不能绕过预算。
-            check_deadline(step, "决策后")
-            if choice.tool is None:
-                return {
-                    config.history_key: records,
-                    config.final_key: choice.content or None,
-                }
+            safe_count("tool_loop.step")
+            with span("tool_loop.step", step=step) as step_span:
+                choice = llm.choose_tool(messages=tuple(messages), tools=tuple(schemas))
+                # LLM 调用本身可能很慢：返回后立刻复检，终答与工具执行都不能绕过预算。
+                check_deadline(step, "决策后")
+                if choice.tool is None:
+                    step_span.set_attribute("converged", True)
+                    return {
+                        config.history_key: records,
+                        config.final_key: choice.content or None,
+                    }
 
-            arguments = dict(choice.arguments or {})
-            display_name = _safe_tool_name(choice.tool)
-            result = ""
-            error: str | None = None
-            archive_error: str | None = None
-            tool = registry.get(choice.tool) if isinstance(choice.tool, str) else None
-            if tool is None:
-                # 未知工具诊断在 try 之外由本包构造：只有它允许保留脱敏限长摘要。
-                error = _diagnostic_summary(UnknownToolError(choice.tool, registry.names()))
-            else:
-                try:
-                    full = _result_text(tool.executor(arguments))
-                except Exception as exc:  # noqa: BLE001 - 工具失败不得中断循环：记为错误观察值继续
-                    error = _untrusted_summary(exc)
+                arguments = dict(choice.arguments or {})
+                display_name = _safe_tool_name(choice.tool)
+                result = ""
+                error: str | None = None
+                archive_error: str | None = None
+                tool = registry.get(choice.tool) if isinstance(choice.tool, str) else None
+                if tool is None:
+                    # 未知工具诊断在 try 之外由本包构造：只有它允许保留脱敏限长摘要。
+                    error = _diagnostic_summary(UnknownToolError(choice.tool, registry.names()))
                 else:
-                    result = _truncate(full, config.result_limit)
-                    if config.archive is not None and len(full) > config.result_limit:
-                        try:
-                            config.archive(tool.name, full)
-                        except Exception as exc:  # noqa: BLE001 - 归档失败不得丢弃已成功的结果
-                            archive_error = _untrusted_summary(exc)
+                    try:
+                        full = _result_text(tool.executor(arguments))
+                    except Exception as exc:  # noqa: BLE001 - 工具失败不得中断循环：记为错误观察值继续
+                        error = _untrusted_summary(exc)
+                        step_span.record_error(exc)
+                    else:
+                        result = _truncate(full, config.result_limit)
+                        if config.archive is not None and len(full) > config.result_limit:
+                            try:
+                                config.archive(tool.name, full)
+                            except Exception as exc:  # noqa: BLE001 - 归档失败不得丢弃已成功的结果
+                                archive_error = _untrusted_summary(exc)
 
-            record: dict[str, Any] = {
-                "step": step,
-                "tool": display_name,
-                "arguments": arguments,
-                "result": result,
-                "error": error,
-            }
-            if archive_error is not None:
-                record["archive_error"] = archive_error
-            records.append(record)
-            suffix = f" error={error!r}" if error else ""
-            if archive_error:
-                suffix += f" archive_error={archive_error!r}"
-            last_step = f"#{step} tool={display_name!r}{suffix}"
-            check_deadline(step, "工具执行后")
-            messages.append(
-                {
-                    "role": "assistant",
-                    "content": choice.content,
+                record: dict[str, Any] = {
+                    "step": step,
                     "tool": display_name,
                     "arguments": arguments,
+                    "result": result,
+                    "error": error,
                 }
-            )
-            observation = result if error is None else f"错误：{error}"
-            if archive_error is not None:
-                observation = f"{observation}\n（归档失败：{archive_error}）"
-            messages.append(
-                {
-                    "role": "tool",
-                    "name": display_name,
-                    "content": observation,
-                }
-            )
+                if archive_error is not None:
+                    record["archive_error"] = archive_error
+                records.append(record)
+                suffix = f" error={error!r}" if error else ""
+                if archive_error:
+                    suffix += f" archive_error={archive_error!r}"
+                last_step = f"#{step} tool={display_name!r}{suffix}"
+                check_deadline(step, "工具执行后")
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": choice.content,
+                        "tool": display_name,
+                        "arguments": arguments,
+                    }
+                )
+                observation = result if error is None else f"错误：{error}"
+                if archive_error is not None:
+                    observation = f"{observation}\n（归档失败：{archive_error}）"
+                messages.append(
+                    {
+                        "role": "tool",
+                        "name": display_name,
+                        "content": observation,
+                    }
+                )
 
         raise ToolLoopLimitError(
             f"工具循环超出步数上限（max_steps={config.max_steps}）：最后一步 {last_step}",

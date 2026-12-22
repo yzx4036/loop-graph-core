@@ -24,8 +24,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal, get_args, get_origin, get_type_hints
 
+from .errors import ConfigFailure
 
-class ConfigError(ValueError):
+
+class ConfigError(ValueError, ConfigFailure):
     """配置解析 / 校验失败（未知字段、非法路径、类型不符）；消息带字段名。"""
 
 
@@ -79,8 +81,8 @@ def _field_default(item: Field[Any]) -> Any:
     """字段缺省值：显式 default 或调用 default_factory；必填字段返回哨兵。"""
     if item.default is not MISSING:
         return item.default
-    if item.default_factory is not MISSING:  # type: ignore[misc]
-        return item.default_factory()  # type: ignore[misc]
+    if item.default_factory is not MISSING:
+        return item.default_factory()
     return _NO_DEFAULT
 
 

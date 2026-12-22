@@ -84,5 +84,5 @@ def compile_graph(
                 reducers=reducers,
             )
 
-        return CompiledGraph(engine="minigraph", _invoke=invoke)
+        return CompiledGraph(engine="minigraph", _invoke=invoke, node_count=len(spec.nodes))
     raise ValueError(f"未知引擎：{name!r}（合法值：{', '.join(ENGINES)}）")

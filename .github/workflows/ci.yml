@@ -13,7 +13,7 @@ env:
 
 jobs:
   lint:
-    name: lint (ruff)
+    name: lint (ruff, mypy)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -24,6 +24,8 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev]"
       - run: ruff check .
+      # 类型检查只覆盖框架源码（src/），examples/tests 起步不查；配置见 [tool.mypy]。
+      - run: mypy src
 
   test:
     # 零依赖基线：不装 langgraph，parity 只跑 minigraph。

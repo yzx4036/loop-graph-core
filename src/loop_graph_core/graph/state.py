@@ -22,11 +22,13 @@ import typing
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any, get_args, get_origin, get_type_hints
 
+from ..errors import ExecutionFailure
+
 #: 归并函数：`(旧值, 新值) -> 合并值`。
 ReducerFn = Callable[[Any, Any], Any]
 
 
-class StateValidationError(ValueError):
+class StateValidationError(ValueError, ExecutionFailure):
     """state 违反 schema：超上限、非法枚举、未知键等。"""
 
 

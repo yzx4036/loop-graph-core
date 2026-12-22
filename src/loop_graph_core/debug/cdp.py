@@ -20,8 +20,10 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
+from ..errors import ProtocolFailure
 
-class CDPError(RuntimeError):
+
+class CDPError(RuntimeError, ProtocolFailure):
     """传输发来垃圾数据、请求失败，或连接失去响应。"""
 
 

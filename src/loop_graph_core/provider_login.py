@@ -36,13 +36,16 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Protocol
+from typing import IO, Any, Protocol
 
+from .errors import ExternalServiceFailure
+from .observability import span
 from .redact import redact_secrets
 
 #: 只有这两种来源算「已登录」（其余来源列出但不算）。
@@ -131,11 +134,11 @@ class ProviderLoginStatus:
         }
 
 
-class ProviderLoginError(RuntimeError):
+class ProviderLoginError(RuntimeError, ExternalServiceFailure):
     """provider 未登录；消息含可操作指引，不含原始 CLI 输出。"""
 
 
-class LoginBackendError(RuntimeError):
+class LoginBackendError(RuntimeError, ExternalServiceFailure):
     """后端探测失败（可由核心降级）。
 
     消息必须是对调用方安全、可直接展示的受控说明：不得包含原始 CLI
@@ -420,7 +423,7 @@ def _reap_bounded(process: subprocess.Popen[str]) -> None:
         pass
 
 
-def _terminate_tree(process: subprocess.Popen[str]) -> None:
+def _terminate_tree(process: subprocess.Popen[Any]) -> None:
     """超时清理：终止整棵进程树，并有界回收管道。
 
     Windows 上直接 `kill()` 只杀 `cmd.exe`；孙进程（如 node）仍持有
@@ -428,7 +431,7 @@ def _terminate_tree(process: subprocess.Popen[str]) -> None:
     POSIX 上用独立会话 + `killpg` 达到同样效果。taskkill 本身带超时：
     它卡住或失败时，后面的回收也必须按时返回。
     """
-    if os.name == "nt":
+    if sys.platform == "win32":
         try:
             subprocess.run(
                 ["taskkill", "/F", "/T", "/PID", str(process.pid)],
@@ -464,41 +467,41 @@ def _run_auth_list(command: Sequence[str], env: Mapping[str, str]) -> str:
     退出即可读回。超时仍走 `_terminate_tree`（有界进程树清理）。
     """
     timeout = _timeout_seconds(env)
-    options: dict[str, object] = {}
-    if os.name != "nt":
-        # 独立会话：超时可整组 kill，连孙进程一起清理。
-        options["start_new_session"] = True
-    with (
-        tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as out_file,
-        tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err_file,
-    ):
-        process = subprocess.Popen(
-            command,
-            stdout=out_file,
-            stderr=err_file,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            **options,
-        )
-        try:
-            process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            _terminate_tree(process)
+    # 只记超时这类安全元数据；CLI 输出与命令路径不进观测字段。
+    with span("provider_login.auth_list", timeout_s=timeout):
+        # POSIX：独立会话，超时可整组 kill（Windows 上该参数无效果）。
+        start_new_session = os.name != "nt"
+        with (
+            tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as out_file,
+            tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err_file,
+        ):
+            process = subprocess.Popen(
+                command,
+                stdout=out_file,
+                stderr=err_file,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                start_new_session=start_new_session,
+            )
+            try:
+                process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _terminate_tree(process)
+                raise LoginBackendError(
+                    f"`opencode auth list` 超时（{timeout:g}s）：CLI 无响应，可调大 {TIMEOUT_ENV}。"
+                ) from None
+            stdout = _read_capture(out_file)
+            stderr = _read_capture(err_file)
+        if process.returncode != 0:
+            excerpt = _stderr_excerpt(stderr)
+            detail = f"：{excerpt}" if excerpt else ""
             raise LoginBackendError(
-                f"`opencode auth list` 超时（{timeout:g}s）：CLI 无响应，可调大 {TIMEOUT_ENV}。"
-            ) from None
-        stdout = _read_capture(out_file)
-        stderr = _read_capture(err_file)
-    if process.returncode != 0:
-        excerpt = _stderr_excerpt(stderr)
-        detail = f"：{excerpt}" if excerpt else ""
-        raise LoginBackendError(
-            f"`opencode auth list` 失败（退出码 {process.returncode}）{detail}；"
-            "请运行 `opencode auth login` 或检查安装。"
-        )
-    return stdout
+                f"`opencode auth list` 失败（退出码 {process.returncode}）{detail}；"
+                "请运行 `opencode auth login` 或检查安装。"
+            )
+        return stdout
 
 
 def _parse_auth_list(output: str, *, backend: str) -> list[Integration]:

@@ -128,7 +128,7 @@ def compile_langgraph(
             raise
         return dict(final.get("data") or {})
 
-    return CompiledGraph(engine="langgraph", _invoke=invoke)
+    return CompiledGraph(engine="langgraph", _invoke=invoke, node_count=len(spec.nodes))
 
 
 def _wrap_node(

@@ -13,6 +13,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..errors import ConfigFailure
+
 #: 终点哨兵：边指向它表示结束。
 END = "END"
 
@@ -22,7 +24,7 @@ NodeFn = Callable[[Mapping[str, Any]], Mapping[str, Any] | None]
 RouterFn = Callable[[Mapping[str, Any]], str]
 
 
-class GraphSpecError(ValueError):
+class GraphSpecError(ValueError, ConfigFailure):
     """图规格非法：引用缺失、同一节点双出边、路由到未知节点等。"""
 
 

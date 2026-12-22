@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .errors import ConfigFailure
 from .toolkit.repo import safe_repo_path
 
 #: `search_files` 默认检索的文件名模式（只看常见文本后缀；空序列表示不过滤）。
@@ -46,7 +47,7 @@ _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
-class PathEscapeError(ValueError):
+class PathEscapeError(ValueError, ConfigFailure):
     """相对路径不合法或逃出 root（绝对路径 / 盘符 / UNC / `..` / 符号链接解析后越界）。"""
 
 

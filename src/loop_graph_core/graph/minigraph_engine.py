@@ -15,6 +15,7 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
+from ..errors import ExecutionFailure
 from .spec import END, GraphSpec, GraphSpecError
 from .state import (
     ReducerFn,
@@ -30,7 +31,7 @@ ENGINE_OWNED_KEYS = ("phase", "events")
 EVENTS_TAIL = 50
 
 
-class RecursionLimitError(RuntimeError):
+class RecursionLimitError(RuntimeError, ExecutionFailure):
     """超过最大步数。错误码 `recursion_limit` 供下游写进 failure.json。"""
 
 

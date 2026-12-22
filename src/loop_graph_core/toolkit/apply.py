@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..errors import ExecutionFailure
 from .patch import (
     check_rel_path,
     parse_patch,
@@ -55,7 +56,7 @@ def _new_apply_id() -> str:
     return f"{stamp}-{os.getpid()}-{next(_APPLY_SEQUENCE)}"
 
 
-class PatchApplyError(RuntimeError):
+class PatchApplyError(RuntimeError, ExecutionFailure):
     """补丁落地 / 回滚失败（校验不通过、备份损坏、后端写入失败等）。"""
 
 

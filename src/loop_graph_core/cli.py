@@ -19,7 +19,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, NoReturn, TextIO
 
 from .store import ThreadIdError, validate_thread_id
 
@@ -30,7 +30,7 @@ EXIT_RUNTIME_ERROR = 1
 class Parser(argparse.ArgumentParser):
     """argparse 用法错误统一退出码 1（不是 argparse 缺省的 2）。"""
 
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> NoReturn:
         self.print_usage(sys.stderr)
         print(f"{self.prog}: error: {message}", file=sys.stderr)
         raise SystemExit(EXIT_RUNTIME_ERROR)

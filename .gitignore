@@ -10,6 +10,7 @@ dist/
 .coverage
 coverage.xml
 htmlcov/
+.mypy_cache/
 
 # 线程目录（demo / 下游运行产物）
 .loop-graph-core/

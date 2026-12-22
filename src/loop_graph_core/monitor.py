@@ -27,6 +27,7 @@ from types import MappingProxyType
 from typing import Any
 
 from .clock import Clock, SystemClock
+from .errors import ExecutionFailure
 from .store import save_json_atomic
 
 #: 快照文件名模板：三位零填充序号（超过 999 自然扩位）+ `.json`。
@@ -59,7 +60,7 @@ def _safe_repr(value: object) -> str:
     return f"{text[:_REPR_LIMIT]}…（共 {len(text)} 字符）"
 
 
-class SamplingError(RuntimeError):
+class SamplingError(RuntimeError, ExecutionFailure):
     """采样失败：`index` 是失败的采样序号，`metric` 是能定位到的指标名（如可得）。"""
 
     def __init__(self, message: str, *, index: int, metric: str | None = None) -> None:

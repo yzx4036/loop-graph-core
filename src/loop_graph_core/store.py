@@ -26,6 +26,7 @@ import os
 import random
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -37,6 +38,8 @@ from pathlib import Path
 from typing import Any
 
 from .clock import Clock
+from .errors import StorageFailure
+from .observability import safe_count, safe_observe
 
 #: home 下的应用目录名（框架默认用自己的名字；下游可传自己的）。
 DEFAULT_APP_DIR = ".loop-graph-core"
@@ -85,7 +88,7 @@ HISTORY_FILE = "history.json"
 CURRENT_FILE = "current.json"
 
 
-class StoreError(RuntimeError):
+class StoreError(RuntimeError, StorageFailure):
     """存储层运行错误（目录 / 读写 / 锁环境变量非法）。"""
 
 
@@ -101,16 +104,16 @@ class StateTooLargeError(StoreError):
     """state 序列化后超过 `MAX_STATE_BYTES`：拒绝写入（不产生半成品）。"""
 
 
-class ThreadIdError(ValueError):
+class ThreadIdError(ValueError, StorageFailure):
     """thread_id 非法（格式不符或可能路径逃逸）。"""
 
 
-class UnsafePathError(ValueError):
+class UnsafePathError(ValueError, StorageFailure):
     """路径不合法或逃出允许根目录（绝对路径 / `..` / 符号链接）。"""
 
 
 @dataclass
-class ArtifactCommitError(RuntimeError):
+class ArtifactCommitError(RuntimeError, StorageFailure):
     """产物暂存提交失败；`dirty` 是暂存目录里未提交的文件名。
 
     原异常挂在 `__cause__` 上，暂存目录保留以便排查 / 手工恢复。
@@ -235,7 +238,7 @@ def _lock_timeout(timeout_s: float | None) -> float:
 
 def _try_acquire(fd: int) -> bool:
     """尝试非阻塞加锁一次；成功 True，被别人占用 False。"""
-    if os.name == "nt":  # pragma: no cover - 本机是 POSIX，Windows 分支由 CI 真跑
+    if sys.platform == "win32":  # pragma: no cover - 本机是 POSIX，Windows 分支由 CI 真跑
         import msvcrt
 
         os.lseek(fd, 0, os.SEEK_SET)
@@ -261,7 +264,7 @@ def _try_acquire(fd: int) -> bool:
 
 def _release(fd: int) -> None:
     """释放锁（关闭 fd 也会释放，但显式解锁语义更清楚）。"""
-    if os.name == "nt":  # pragma: no cover - Windows 分支由 CI 真跑
+    if sys.platform == "win32":  # pragma: no cover - Windows 分支由 CI 真跑
         import msvcrt
 
         os.lseek(fd, 0, os.SEEK_SET)
@@ -373,12 +376,21 @@ def thread_lock(
     lock_path = directory / LOCK_FILE
 
     mutex = _process_lock_for(lock_path)
+    started = time.perf_counter()
     if not mutex.acquire(timeout=min(timeout, _MAX_MUTEX_WAIT_S)):
+        safe_count("store.thread_lock", outcome="timeout")
         raise LockTimeoutError(f"等待线程锁超时（{timeout}s）：{lock_path}")
     try:
         deadline = time.monotonic() + max(timeout, 0.0)
-        fd = _acquire_lock_fd(lock_path, timeout=max(0.0, deadline - time.monotonic()))
         try:
+            fd = _acquire_lock_fd(lock_path, timeout=max(0.0, deadline - time.monotonic()))
+        except LockTimeoutError:
+            safe_count("store.thread_lock", outcome="timeout")
+            raise
+        try:
+            # 只记等待时长与结果，不记锁文件路径（路径内容不进观测字段）。
+            safe_observe("store.thread_lock.wait_ms", (time.perf_counter() - started) * 1000.0)
+            safe_count("store.thread_lock", outcome="acquired")
             yield
         finally:
             # 清理必须在仍持有 OS 锁时进行：否则别的进程可能已拿到锁，
@@ -399,26 +411,36 @@ def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | No
     不 `os.replace`，旧 `state.json` 保持不变。其余失败同样清理临时文件、保留旧文件。
     """
     directory = Path(directory)
+    started = time.perf_counter()
     payload = json.dumps(dict(state), ensure_ascii=False, indent=2) + "\n"
     size = len(payload.encode("utf-8"))
     limit = MAX_STATE_BYTES if max_bytes is None else max_bytes
-    if size > limit:
-        raise StateTooLargeError(f"state 体积超上限：{size} 字节 > {limit} 字节，拒绝写入")
-
-    directory.mkdir(parents=True, exist_ok=True)
-    target = directory / STATE_FILE
-
-    fd, tmp_name = tempfile.mkstemp(prefix=".state-", suffix=".tmp", dir=directory)
-    tmp_path = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(payload)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_path, target)
+        if size > limit:
+            raise StateTooLargeError(f"state 体积超上限：{size} 字节 > {limit} 字节，拒绝写入")
+
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / STATE_FILE
+
+        fd, tmp_name = tempfile.mkstemp(prefix=".state-", suffix=".tmp", dir=directory)
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(payload)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, target)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
     except BaseException:
-        tmp_path.unlink(missing_ok=True)
+        safe_count("store.save_state", outcome="error")
         raise
+    else:
+        safe_count("store.save_state", outcome="ok")
+        safe_observe("store.save_state.bytes", float(size))
+    finally:
+        safe_observe("store.save_state.duration_ms", (time.perf_counter() - started) * 1000.0)
 
 
 def load_state(directory: Path) -> dict[str, Any]:

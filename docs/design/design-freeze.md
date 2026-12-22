@@ -40,6 +40,7 @@
 | O6 | 包发布 | **已推翻（2026-12-22，#31）**：发布到 PyPI（Trusted Publishing）；商业底座需要标准安装渠道。仓库侧已就绪，外部前置与启用步骤见 §3-B | 仓库侧就绪；PyPI 侧配置待所有者 |
 | O7 | `Runtime` 扩展 | 定案：不加（§3-B T4，业务依赖用 `partial`/闭包注入） | 已收口 |
 | O8 | 补丁 verify | 定案：不做通用 verify（§3-B T5；将来若做走中性 `probe_patch`） | 已收口 |
+| O9 | 异常层级 | 已交付（#36，2026-12-22）：根 `LoopGraphError` + 五个分类标记，类名与旧捕获语义不变，见 §3-D | 已收口 |
 
 ## 3-B. 迭代 2 口径（T4/T5/T6 · 已定案 2026-12-19）
 
@@ -65,6 +66,106 @@
 
 **弃用策略**：0.x 内不静默删除；先在本文件与 CHANGELOG 记录，再保留至少一个 minor 版本。语义变更必须有 parity 测试。
 
+## 3-D. 异常层级（#36 · 定案 2026-12-22）
+
+框架自有异常统一挂在根 `LoopGraphError` 下，并挂一个分类标记（多继承 mixin）。实现入口
+`src/loop_graph_core/errors.py`；具体异常类仍声明在各自模块，类名与导入路径不变。
+
+```text
+Exception
+└── LoopGraphError                     # except LoopGraphError 兜住全部框架异常
+    ├── ConfigFailure                  # 配置 / 声明 / 规格 / 调用参数
+    ├── ExecutionFailure               # 运行时执行（图、工具循环、补丁、采样）
+    ├── ProtocolFailure                # 调试 / 传输协议（DAP、CDP）
+    ├── StorageFailure                 # 存储 / 锁 / 会话 / 工件 / 存储路径守卫
+    └── ExternalServiceFailure         # 外部服务（LLM transport、provider 登录）
+```
+
+具体异常 = 原第一基类 + 分类标记（例：`class ConfigError(ValueError, ConfigFailure)`）：
+
+| 分类 | 异常 | 原第一基类 | 模块 |
+|---|---|---|---|
+| ConfigFailure | `ConfigError` | `ValueError` | `config` |
+| | `GraphSpecError` | `ValueError` | `graph.spec` |
+| | `DagError` | `GraphSpecError` | `graph.dag` |
+| | `DagRoutingError` | `DagError` | `graph.dag` |
+| | `LLMConfigError` | `ValueError` | `llm` |
+| | `ProviderNotImplementedError` | `RuntimeError` | `llm` |
+| | `PathEscapeError` | `ValueError` | `context` |
+| ExecutionFailure | `StateValidationError` | `ValueError` | `graph.state` |
+| | `RecursionLimitError` | `RuntimeError` | `graph.minigraph_engine` |
+| | `NodeOutputError` | `RuntimeError` | `llm` |
+| | `ToolLoopError` | `RuntimeError` | `tool_loop` |
+| | `ToolLoopLimitError` | `ToolLoopError` | `tool_loop` |
+| | `UnknownToolError` | `ToolLoopError` | `tool_loop` |
+| | `PatchApplyError` | `RuntimeError` | `toolkit.apply` |
+| | `SamplingError` | `RuntimeError` | `monitor` |
+| ProtocolFailure | `DAPError` | `RuntimeError` | `debug.dap` |
+| | `CDPError` | `RuntimeError` | `debug.cdp` |
+| StorageFailure | `StoreError` | `RuntimeError` | `store` |
+| | `LockTimeoutError` | `StoreError` | `store` |
+| | `ThreadConflictError` | `StoreError` | `store` |
+| | `StateTooLargeError` | `StoreError` | `store` |
+| | `ThreadIdError` | `ValueError` | `store` |
+| | `UnsafePathError` | `ValueError` | `store` |
+| | `ArtifactCommitError` | `RuntimeError` | `store` |
+| | `ArtifactPathError` | `RuntimeError` | `artifacts` |
+| | `SessionError` | `RuntimeError` | `session` |
+| | `ThreadNotFoundError` | `SessionError` | `session` |
+| | `ThreadStateError` | `SessionError` | `session` |
+| | `RecoverRefusedError` | `ThreadStateError` | `session` |
+| ExternalServiceFailure | `LLMError` | `RuntimeError` | `llm` |
+| | `LLMTransientError` | `LLMError` | `llm` |
+| | `LLMPermanentError` | `LLMError` | `llm` |
+| | `LLMResponseError` | `LLMError` | `llm` |
+| | `ProviderLoginError` | `RuntimeError` | `provider_login` |
+| | `LoginBackendError` | `RuntimeError` | `provider_login` |
+
+**兼容承诺**：
+
+1. 类名与第一基类不变：`except ValueError` / `except RuntimeError` / `except LLMError` 等旧写法继续有效；分类只增加可捕获面，不缩小。
+2. 分类标记是纯标记：不加状态、不覆盖方法、不改变 `str(exc)` / `args` / 抛出位置。
+3. 新增根 `LoopGraphError`：`except LoopGraphError` 兜住全部框架异常；分类用于粗分诊（如 `except StorageFailure`）。
+4. 子类自动继承父类分类（如 `DagError` → `ConfigFailure`）；单个类只挂一个分类，按异常语义归属而非原基类。
+5. 新异常必须继承 `LoopGraphError`（经分类标记）并在本表登记；`tests/test_errors.py` 枚举全仓异常类核对登记完整性。
+
+**迁移说明**：旧代码无需改动。想收窄捕获时，把 `except Exception` 换成 `except LoopGraphError`，或按分类捕获；需要兼容旧行为时继续捕获原基类即可。
+
+## 3-E. 可观测性钩子（#35 · 定案 2026-12-22）
+
+零硬依赖的结构化日志 / 指标 / tracing 注入点，实现入口 `src/loop_graph_core/observability.py`。
+命名与签名沿用 OpenTelemetry 习惯（`span` / `set_attribute` / `record_error`），但**不 import otel**：
+下游自己适配（OTel tracer、Prometheus 计数器 / 直方图、stdlib logging 或 JSON 日志）。
+
+```python
+class Span(Protocol):        # span 句柄
+    def set_attribute(self, key: str, value: Any) -> None: ...
+    def record_error(self, exc: BaseException) -> None: ...
+
+class Observability(Protocol):   # 下游可注入自己的实现
+    def log(self, level: str, message: str, **fields: Any) -> None: ...
+    def count(self, name: str, value: int = 1, **tags: Any) -> None: ...
+    def observe(self, name: str, value: float, **tags: Any) -> None: ...
+    def span(self, name: str, **attributes: Any) -> AbstractContextManager[Span]: ...
+
+set_observability(obs)       # 换实现并返回旧值；None 恢复 no-op
+get_observability()          # 当前实现（缺省 NoopObservability）
+span(name, **attributes)     # 便捷入口：自动记耗时 + 异常 record_error；钩子失败不影响业务
+```
+
+埋点（只读观测，不改变行为；no-op 默认零副作用）：
+
+| 模块 | 埋点 |
+|---|---|
+| `graph/compiled.py` | `invoke` span `graph.invoke`（engine / node_count / duration_ms；`CompiledGraph` 新增可选字段 `node_count`，不参与执行语义） |
+| `session.py` | `run_thread` span `session.run_thread`；`resume_thread` span `session.resume_thread` + count `session.resume`（decision） |
+| `store.py` | `save_state` count（outcome）+ observe（bytes / duration_ms）；`thread_lock` count（outcome）+ observe（wait_ms）；不记路径 |
+| `llm.py` | `post_json_with_retry` span `llm.complete` + observe（duration_ms）+ count（retry 单独计）；`_stream_with_retry` span `llm.stream` 同理 |
+| `tool_loop.py` | 每步 count `tool_loop.step` + span `tool_loop.step`（step / converged；工具异常 `record_error`） |
+| `provider_login.py` | CLI 探测 span `provider_login.auth_list`（timeout_s；不含输出） |
+
+安全边界：fields / tags / attributes 只放安全元数据，不记录凭据、prompt 原文、文件内容或路径。
+
 ## 4. 门禁读数（0.2.0）
 
 | # | 命令 | 读数 |
@@ -80,9 +181,12 @@
 | 9 | `python -m review_loop resume r1 --approve` | `status=done` |
 | 10 | Codex 对抗审查（T10/T11 diff） | 首轮 `adjust`（5 must_fix）→ 定向复核再 3 must_fix → 全部闭合 |
 | 11 | `pytest -q --cov=loop_graph_core --cov-report=term`（0.3 线基线，2026-12-20） | `71%`（2704 stmts / 697 miss / 936 branch / 164 brpart；188 passed, 1 skipped） |
+| 12 | `mypy src`（#34） | `Success: no issues found in 34 source files`（mypy 2.5.0；`--platform linux` / `darwin` 同读数） |
 
 > 覆盖率口径：branch coverage，`source = ["loop_graph_core"]`（`[tool.coverage.run]`）。阈值 `fail_under = 70` 已写入 `[tool.coverage.report]`（#32）：pytest-cov 未显式传 `--cov-fail-under` 时会自动读取该配置，CI 的 coverage 作业低于阈值即失败。
 > 基线 71%（0.3 线，2026-12-20，CI 同量级环境）。读数与环境有关：无系统 `patch` 可执行文件时 8 项跳过 → `63%`（180 passed, 9 skipped）——该环境不满足阈值属预期，应补环境而不是降阈值。
+
+> 类型检查口径（#34）：mypy，起步宽松（`[tool.mypy]`：`check_untyped_defs` / `ignore_missing_imports` / `warn_unused_ignores`，不追求 strict，逐步收紧）；只查框架源码 `src/`，examples/tests 起步不查；公共 API 模块已全绿，无未解释的 `# type: ignore`。CI 的 lint 作业跑 `mypy src`。
 
 环境：macOS（darwin），Python 3.14.6，pytest 9.2.0，ruff 0.17.8，langgraph 1.3.4。
 

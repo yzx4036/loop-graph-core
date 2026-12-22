@@ -37,6 +37,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
+from .errors import ConfigFailure, ExecutionFailure, ExternalServiceFailure
+from .observability import safe_count, safe_observe, span
 from .redact import redact_secrets
 
 T = TypeVar("T")
@@ -113,15 +115,15 @@ class LLMConfig:
     model: str | None = None
 
 
-class LLMConfigError(ValueError):
+class LLMConfigError(ValueError, ConfigFailure):
     """provider 名非法或缺少必需配置（如非 mock 缺 API key）。"""
 
 
-class ProviderNotImplementedError(RuntimeError):
+class ProviderNotImplementedError(RuntimeError, ConfigFailure):
     """该 provider 的 `complete()` 未实现（保留给选择不使用 transport 的下游）。"""
 
 
-class NodeOutputError(RuntimeError):
+class NodeOutputError(RuntimeError, ExecutionFailure):
     """节点输出不符合契约（LLM 结构化输出缺键 / 类型错 / 校验失败）。"""
 
 
@@ -238,7 +240,7 @@ class ChatLLM(Protocol):
     def complete(self, system: str, user: str, *, json_mode: bool = False) -> str: ...
 
 
-class LLMError(RuntimeError):
+class LLMError(RuntimeError, ExternalServiceFailure):
     """LLM transport / 响应失败的基类。"""
 
     def __init__(
@@ -366,7 +368,8 @@ def _open_with_retry(
                 body = exc.read(4096)  # HTTPError 是文件对象：先读再关；只留诊断所需
             except Exception:  # noqa: BLE001 - body 仅作诊断
                 body = b""
-            retry_after = (exc.headers or {}).get("Retry-After")
+            headers = exc.headers
+            retry_after = headers.get("Retry-After") if headers is not None else None
             exc.close()
             error_cls = classify_status(status)
             detail = redact_secrets(
@@ -408,18 +411,34 @@ def post_json_with_retry(
     只重试 `LLMTransientError`（超时 / 连接重置 / 429 / 5xx）；永久错误与畸形响应
     立即失败（解码失败不重试：同一响应重放也不会变对）。
     """
-    raw, attempts = _open_with_retry(
-        request,
-        timeout,
-        provider=provider,
-        max_retries=max_retries,
-        consume=_read_limited,
-    )
-    try:
-        return decoder(raw)
-    except LLMResponseError as exc:
-        _annotate(exc, provider, attempts)
-        raise
+    started = time.perf_counter()
+    attempts = 0
+    with span("llm.complete", provider=provider):
+        try:
+            raw, attempts = _open_with_retry(
+                request,
+                timeout,
+                provider=provider,
+                max_retries=max_retries,
+                consume=_read_limited,
+            )
+            try:
+                return decoder(raw)
+            except LLMResponseError as exc:
+                _annotate(exc, provider, attempts)
+                raise
+        except LLMError as exc:
+            attempts = attempts or (exc.attempts or 0)
+            raise
+        finally:
+            safe_observe(
+                "llm.complete.duration_ms",
+                (time.perf_counter() - started) * 1000.0,
+                provider=provider,
+            )
+            safe_count("llm.complete", provider=provider)
+            if attempts > 1:
+                safe_count("llm.complete.retry", attempts - 1, provider=provider)
 
 
 class StreamingChatLLM(Protocol):
@@ -510,36 +529,48 @@ def _stream_with_retry(
     开流与首块前的断流共用同一重试预算（`*_MAX_RETRIES`，缺省 2）。
     """
     retries = llm_max_retries() if max_retries is None else max(0, int(max_retries))
+    started = time.perf_counter()
     attempt = 0
-    while True:
-        attempt += 1
-        yielded = False
+    with span("llm.stream", provider=provider):
         try:
-            response, _ = _open_with_retry(request, timeout, provider=provider, max_retries=0)
-            with response:
-                for chunk in _iter_stream(
-                    response, decode_chunk=decode_chunk, decode_whole=decode_whole
-                ):
-                    yielded = True
-                    yield chunk
-            return
-        except (
-            LLMTransientError,
-            urllib.error.URLError,
-            TimeoutError,
-            ConnectionError,
-            http.client.HTTPException,
-        ) as exc:
-            if yielded or attempt > retries:
-                raise LLMTransientError(
-                    f"{provider}: stream failed after {attempt} attempt(s): {exc}",
-                    provider=provider,
-                    attempts=attempt,
-                ) from exc
-            _sleep(backoff_delay(attempt))
-        except LLMResponseError as exc:
-            _annotate(exc, provider, attempt)
-            raise
+            while True:
+                attempt += 1
+                yielded = False
+                try:
+                    response, _ = _open_with_retry(request, timeout, provider=provider, max_retries=0)
+                    with response:
+                        for chunk in _iter_stream(
+                            response, decode_chunk=decode_chunk, decode_whole=decode_whole
+                        ):
+                            yielded = True
+                            yield chunk
+                    return
+                except (
+                    LLMTransientError,
+                    urllib.error.URLError,
+                    TimeoutError,
+                    ConnectionError,
+                    http.client.HTTPException,
+                ) as exc:
+                    if yielded or attempt > retries:
+                        raise LLMTransientError(
+                            f"{provider}: stream failed after {attempt} attempt(s): {exc}",
+                            provider=provider,
+                            attempts=attempt,
+                        ) from exc
+                    _sleep(backoff_delay(attempt))
+                except LLMResponseError as exc:
+                    _annotate(exc, provider, attempt)
+                    raise
+        finally:
+            safe_observe(
+                "llm.stream.duration_ms",
+                (time.perf_counter() - started) * 1000.0,
+                provider=provider,
+            )
+            safe_count("llm.stream", provider=provider)
+            if attempt > 1:
+                safe_count("llm.stream.retry", attempt - 1, provider=provider)
 
 
 def _decode_openai_stream(data: str) -> str | None:

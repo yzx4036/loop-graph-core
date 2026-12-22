@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .errors import StorageFailure
 from .store import (
     FAILURE_FILE,
     ITERATIONS_SUBDIR,
@@ -34,7 +35,7 @@ DEFAULT_EXCLUDED_FILES = frozenset({STATE_FILE, LOCK_FILE, FAILURE_FILE, ARTIFAC
 DEFAULT_EXCLUDED_DIRS = frozenset({ITERATIONS_SUBDIR, TMP_SUBDIR})
 
 
-class ArtifactPathError(RuntimeError):
+class ArtifactPathError(RuntimeError, StorageFailure):
     """artifacts 里的路径逃出线程目录（绝对路径 / `..` / 符号链接）。"""
 
 

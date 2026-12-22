@@ -18,10 +18,12 @@ import sys
 import threading
 import time
 from collections.abc import Mapping
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Literal, cast, overload
+
+from ..errors import ProtocolFailure
 
 
-class DAPError(RuntimeError):
+class DAPError(RuntimeError, ProtocolFailure):
     """adapter 发来垃圾数据、请求失败，或连接失去响应。"""
 
 
@@ -177,6 +179,36 @@ class DAPClient:
         return DAPError(f"等待 {what} 超时（{timeout:g}s）")
 
     # -- 请求 / 响应 ----------------------------------------------------
+
+    @overload
+    def send_request(
+        self,
+        command: str,
+        arguments: Mapping[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+        wait: Literal[True] = True,
+    ) -> dict[str, Any]: ...
+
+    @overload
+    def send_request(
+        self,
+        command: str,
+        arguments: Mapping[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+        wait: Literal[False],
+    ) -> int: ...
+
+    @overload
+    def send_request(
+        self,
+        command: str,
+        arguments: Mapping[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+        wait: bool,
+    ) -> dict[str, Any] | int: ...
 
     def send_request(
         self,
@@ -369,12 +401,16 @@ class DAPClient:
         lock_timeout: float | None,
     ) -> dict[str, Any]:
         try:
-            return self._send(
-                "disconnect",
-                {"terminateDebuggee": terminate_debuggee},
-                timeout=timeout,
-                wait=True,
-                lock_timeout=lock_timeout,
+            # wait=True 时 _send 必回 dict（int 只在 wait=False 时出现）。
+            return cast(
+                dict[str, Any],
+                self._send(
+                    "disconnect",
+                    {"terminateDebuggee": terminate_debuggee},
+                    timeout=timeout,
+                    wait=True,
+                    lock_timeout=lock_timeout,
+                ),
             )
         except (DAPError, OSError):
             return {}

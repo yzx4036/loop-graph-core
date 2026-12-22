@@ -18,7 +18,7 @@ dependencies = []
 langgraph = ["langgraph>=1.3,<2; python_version >= '3.11'"]
 # CDP 调试客户端的 WebSocket 传输（debug/cdp.py 懒加载；不装也能用注入传输）。
 cdp = ["websocket-client>=1.6"]
-dev = ["pytest", "pytest-cov", "jsonschema", "ruff==0.17.8"]
+dev = ["pytest", "pytest-cov", "jsonschema", "ruff==0.17.8", "mypy==2.5.0"]
 
 [tool.setuptools]
 # src layout；examples/full_demo 作为独立包安装，供 `python -m full_demo` 运行。
@@ -48,3 +48,14 @@ fail_under = 70
 [tool.ruff]
 target-version = "py310"
 line-length = 120
+
+[tool.mypy]
+# 类型检查起步口径（#34）：宽松模式，不追求 strict；公共 API 模块先达标。
+# requires-python >= 3.10：按最低支持版本检查（旧 mypy 无 3.10 常数时改 3.11 并在 CI 注明）。
+python_version = "3.10"
+# 未注解函数也检查函数体：先把明显错误挡在 CI。
+check_untyped_defs = true
+# 可选依赖（langgraph / websocket-client）未装时不让 import 报错。
+ignore_missing_imports = true
+# ignore 不许多余：失效的 type: ignore 也是错误。
+warn_unused_ignores = true

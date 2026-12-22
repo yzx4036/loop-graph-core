@@ -25,12 +25,14 @@ from pathlib import Path
 from typing import Any
 
 from .clock import Clock
+from .errors import StorageFailure
 from .graph.compiled import CompiledGraph
 from .graph.engine import compile_graph
 from .graph.minigraph_engine import RecursionLimitError
 from .graph.spec import GraphSpec
 from .graph.state import StateValidationError
 from .llm import NodeOutputError
+from .observability import safe_count, span
 from .redact import redact_secrets
 from .store import (
     DEFAULT_APP_DIR,
@@ -63,7 +65,7 @@ MAX_RECOVER_COUNT = 2
 MAX_TRACEBACK = 4000
 
 
-class SessionError(RuntimeError):
+class SessionError(RuntimeError, StorageFailure):
     """会话层运行错误（线程不存在、状态不符、recover 被拒绝等）。"""
 
 
@@ -295,7 +297,9 @@ def run_thread(
         allowed_keys=allowed_keys,
         reducers=reducers,
     )
-    with thread_lock(directory):
+    with span("session.run_thread", engine=compiled.engine, auto_approve=auto_approve), thread_lock(
+        directory
+    ):
         if directory.exists() and any(entry.name != LOCK_FILE for entry in directory.iterdir()):
             raise ThreadConflictError(f"线程目录已存在且非空：{directory}（换新 thread_id 或 resume）")
         final = invoke_thread(
@@ -368,7 +372,8 @@ def resume_thread(
         allowed_keys=allowed_keys,
         reducers=reducers,
     )
-    with thread_lock(directory):
+    safe_count("session.resume", decision=decision)
+    with span("session.resume_thread", engine=compiled.engine, decision=decision), thread_lock(directory):
         finish_pending(directory)
         state = load_state(directory)
         if decision in ("approve", "reject"):

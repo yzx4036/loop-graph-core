@@ -442,17 +442,15 @@ class OpenCodeServerLLM:
                 provider=PROVIDER_NAME,
             )
         command += ["api", "post", GENERATE_PATH, "--data", body.decode("utf-8")]
-        options: dict[str, object] = {}
-        if os.name != "nt":
-            # 独立会话：超时可整组 kill，连孙进程一起清理。
-            options["start_new_session"] = True
+        # POSIX：独立会话，超时可整组 kill（Windows 上该参数无效果）。
+        start_new_session = os.name != "nt"
         try:
             process = subprocess.Popen(
                 command,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=dict(self._env),
-                **options,
+                start_new_session=start_new_session,
             )
         except OSError as exc:
             raise LLMPermanentError(
