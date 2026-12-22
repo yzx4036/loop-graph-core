@@ -93,6 +93,8 @@ jobs:
           format: spdx-json
           output-file: dist/sbom.spdx.json
           artifact-name: release-sbom
+          # 本作业没有 contents: write：不要把 SBOM 附到 GitHub Release（v0.4.1 因此红）。
+          upload-release-assets: false
       - name: provenance attestation（构建来源）
         uses: actions/attest-build-provenance@v2
         with:
