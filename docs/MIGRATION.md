@@ -282,25 +282,31 @@ def bounded_add(old: list[str], new: list[str]) -> list[str]:
 
 **受影响 API 层**：稳定（`graph`）。
 
-### M14 · `frontier` 成为引擎保留键
+### M14 · `frontier` / `frontier_source` 成为引擎保留键
 
-**改了什么**：`ENGINE_OWNED_KEYS` 从 `phase` / `events` 扩为 `phase` / `events` / `frontier`。
-节点 partial 返回这些键会报错；失败现场 `exc.state` 可能带 `frontier`（失败超步的节点名单），
-每次 invoke 开始时清掉。
+**改了什么**：`ENGINE_OWNED_KEYS` 从 `phase` / `events` 扩为
+`phase` / `events` / `frontier` / `frontier_source`。节点 partial 返回这些键会报错；
+失败现场 `exc.state` 可能带 `frontier`（失败超步的节点名单）与 `frontier_source`
+（产生该 frontier 的上一超步已执行节点 = 真实执行位置），每次 invoke 开始时清掉。
 
-**为什么**：recover 需要知道失败超步，才能整批重放。
+**为什么**：recover 需要知道失败超步并整批重放；只靠 `frontier` 反查源节点，在多个
+fan-out 拥有相同目标集合时会选到从未执行的节点（审计 C01），所以失败现场直接记录
+真实执行位置。
 
-**怎么改**：业务 state 不要用 `frontier` 键；读 `exc.state` 时把它当引擎记账键。
+**怎么改**：业务 state 不要用 `frontier` / `frontier_source` 键；读 `exc.state` 时把它们
+当引擎记账键。
 
 ```diff
 - return {"frontier": compute_frontier(state)}
 + return {"work_frontier": compute_frontier(state)}
 ```
 
-**并行的 recover 约束**：`resume --recover` 时，只有失败超步的 `frontier` 恰好等于某个
-fan-out 的全部目标（集合相等），`recover_phase` 才改为该 fan-out 源、整个失败超步重放
-（兄弟分支的写入已整批作废）；否则回退为「只补失败节点」，兄弟分支的写入不重做。
-白名单 `recoverable_phases` 仍按失败节点（`phase`）判定，在替换之前。重放会再次执行源节点，
+**并行的 recover 约束**：`resume --recover` 时，优先在 `frontier_source` 里找目标集合
+恰好等于 `frontier` 的 fan-out 源（集合相等）：唯一命中则 `recover_phase` 改为该源、
+整个失败超步重放（兄弟分支的写入已整批作废）。旧检查点没有 `frontier_source` 时退回
+全图反查：唯一命中才允许自动恢复，**歧义抛 `RecoverRefusedError`**（不会猜）。找不到
+可重放的源则回退为「只补失败节点」，兄弟分支的写入不重做。白名单
+`recoverable_phases` 仍按失败节点（`phase`）判定，在替换之前。重放会再次执行源节点，
 所以 **fan-out 源必须可重入 / 幂等**（计数、事件记账、外部写都要考虑），否则宁可只补失败节点。
 
 **受影响 API 层**：稳定（`graph` 的失败现场；`session` 的 `resume_thread` / recover 语义）；

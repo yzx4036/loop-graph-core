@@ -55,21 +55,24 @@ _INSTALL_HINT = "langgraph 未安装：pip install 'loop-graph-core[langgraph]' 
 class _BspBatch:
     """一个超步的写入批次（LangGraph `data` 通道值）。
 
-    `base` 是批次之前的 state，`step` 是批次号，`writes` 是 `节点名 -> partial`。
+    `base` 是批次之前的 state，`step` 是批次号，`writes` 是 `节点名 -> partial`，
+    `origin` 是产生本批的上一超步已执行节点（失败现场记录用，不靠 frontier 反查）。
     批次在下一批写入到来（或 invoke 收尾）时落定：按名序合并 + 记账 + 校验。
     """
 
-    __slots__ = ("base", "step", "writes")
+    __slots__ = ("base", "origin", "step", "writes")
 
     def __init__(
         self,
         base: dict[str, Any],
         step: int,
         writes: dict[str, Mapping[str, Any] | None],
+        origin: tuple[str, ...] = (),
     ) -> None:
         self.base = base
         self.step = step
         self.writes = writes
+        self.origin = origin
 
 
 def _langgraph_modules():
@@ -143,15 +146,21 @@ def compile_langgraph(
             except BaseException as exc:
                 if not hasattr(exc, "state"):
                     _attach_state(
-                        exc, {**prev.base, "frontier": sorted(prev.writes)}
+                        exc,
+                        {
+                            **prev.base,
+                            "frontier": sorted(prev.writes),
+                            "frontier_source": list(prev.origin),
+                        },
                     )
                 raise
-            prev = _BspBatch(base, step, {})
+            # 新批次的来源 = 刚落定的上一批写入的节点（失败现场不能靠 frontier 反查）。
+            prev = _BspBatch(base, step, {}, tuple(sorted(prev.writes)))
         if name in prev.writes:
             raise StateValidationError(f"节点在一个超步内写入了两次：{name!r}")
         writes = dict(prev.writes)
         writes[name] = partial
-        batch = _BspBatch(prev.base, prev.step, writes)
+        batch = _BspBatch(prev.base, prev.step, writes, prev.origin)
         track["batch"] = batch
         # 供 recursion 失败现场使用：批内逐步物化。物化失败 = 半超步不可用：
         # track 回退到超步前现场，异常连带 base 上抛（#37 的原子性）。
@@ -160,7 +169,14 @@ def compile_langgraph(
         except BaseException as exc:
             track["state"] = dict(batch.base)
             if not hasattr(exc, "state"):
-                _attach_state(exc, {**batch.base, "frontier": sorted(batch.writes)})
+                _attach_state(
+                    exc,
+                    {
+                        **batch.base,
+                        "frontier": sorted(batch.writes),
+                        "frontier_source": list(batch.origin),
+                    },
+                )
             raise
         return batch
 
@@ -208,8 +224,9 @@ def compile_langgraph(
         state: Mapping[str, Any], config: Mapping[str, Any] | None = None
     ) -> dict[str, Any]:
         merged: dict[str, Any] = merge_state(state, None)
-        # 失败现场里的 frontier 只在一次失败之内有效：重入时先清掉（同 minigraph）。
+        # 失败现场里的 frontier / frontier_source 只在一次失败之内有效：重入时先清掉。
         merged.pop("frontier", None)
+        merged.pop("frontier_source", None)
         limit = int((config or {}).get("recursion_limit", max_steps))
         # 失败现场先指向本次入参：初始校验失败时 exc.state 必须是本次 state，
         # 不能取到同一个 CompiledGraph 上一轮 invoke 的终态。
@@ -294,6 +311,10 @@ def _wrap_node(
                 scene = {**base, "phase": name}
                 if frontier is not None:
                     scene["frontier"] = list(frontier)
+                    # 产生该 frontier 的已执行节点：recover 重放不能靠反查。
+                    scene["frontier_source"] = sorted(
+                        value.writes if isinstance(value, _BspBatch) else ()
+                    )
                 _attach_state(exc, scene)
             raise
         return {"data": (step, name, partial)}

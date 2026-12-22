@@ -30,8 +30,9 @@ from .state import (
 )
 
 #: 引擎专属键：节点不得在 partial 里返回（记账由引擎负责，便于 recover 复用 phase）。
-#: `frontier` 是失败现场里的超步名单（并行失败时供 recover 重放整个超步）。
-ENGINE_OWNED_KEYS = ("phase", "events", "frontier")
+#: `frontier` / `frontier_source` 是失败现场里的超步名单与产生它的已执行节点
+#: （并行失败时供 recover 定位重放入口；见 session._replay_target）。
+ENGINE_OWNED_KEYS = ("phase", "events", "frontier", "frontier_source")
 
 #: `events` 环形的缺省保留条数；调用方可通过 `limits["events"]` 覆盖。
 EVENTS_TAIL = 50
@@ -157,19 +158,24 @@ def run_graph(
 
     异常上会附带最后的 state（`exc.state`，尽力而为）：CLI 据此落失败检查点，
     不丢失已完成超步的进度。失败发生在某个超步内（节点异常或合并失败）时，
-    `exc.state["frontier"]` 记录该超步的节点名单，供 recover 重放整个超步；
-    `frontier` 是引擎记账键，在每次 invoke 开始时被清掉（不参与 allowed_keys 校验）。
+    `exc.state["frontier"]` 记录该超步的节点名单、`exc.state["frontier_source"]` 记录
+    产生它的上一超步已执行节点（recover 据此定位重放入口，不靠反查）；两者是引擎记账键，
+    在每次 invoke 开始时被清掉（不参与 allowed_keys 校验）。
     """
     frontier: tuple[str, ...] = (spec.entry,)
+    # 产生当前 frontier 的上一超步节点（失败现场记录用：recover 不能靠 frontier 反查）。
+    origin: tuple[str, ...] = ()
     steps = 0
     events_tail = (limits or {}).get("events", EVENTS_TAIL)
     merged: dict[str, Any] = merge_state(state, None)
-    # 失败现场里的 frontier 只在一次失败之内有效：重入时先清掉，避免旧现场触发重放。
+    # 失败现场里的 frontier / frontier_source 只在一次失败之内有效：重入时先清掉。
     merged.pop("frontier", None)
+    merged.pop("frontier_source", None)
     # 出错节点的名字：异常现场里 phase 指向它（与旧引擎逐步执行时一致）。
     failing: str | None = None
-    # 本超步尚未落定时的 frontier：失败现场据此记录待重放的超步。
+    # 本超步尚未落定时的 frontier 与其来源：失败现场据此记录待重放的超步。
     pending: tuple[str, ...] | None = None
+    pending_origin: tuple[str, ...] = ()
 
     try:
         validate_state(merged, limits=limits, enums=enums, allowed_keys=allowed_keys)
@@ -178,6 +184,7 @@ def run_graph(
                 raise RecursionLimitError("recursion_limit")
             steps += 1
             pending = frontier
+            pending_origin = origin
 
             # 1) 全量执行当前 frontier：所有节点读同一快照（phase=自身名），互不可见。
             snapshot = merged
@@ -209,6 +216,7 @@ def run_graph(
             pending = None  # 本超步已落定：后续失败（路由等）不再重放它
 
             # 3) 下一 frontier：本超步所有节点后继的并集（去重、剔除 END）。
+            origin = frontier
             frontier = next_frontier(spec, frontier, merged)
     except BaseException as exc:
         # 失败检查点不能丢进度：把最后的 state 挂到异常上（冻结异常等不可写则放弃）。
@@ -216,8 +224,9 @@ def run_graph(
         if failing is not None:
             snapshot_state["phase"] = failing
         if pending is not None:
-            # 半超步失败：记录待重放的超步，recover 时整批重入（兄弟分支写入作废）。
+            # 半超步失败：记录待重放的超步与其来源，recover 时整批重入（兄弟分支写入作废）。
             snapshot_state["frontier"] = list(pending)
+            snapshot_state["frontier_source"] = list(pending_origin)
         with contextlib.suppress(Exception):
             exc.state = snapshot_state  # type: ignore[attr-defined]
         raise

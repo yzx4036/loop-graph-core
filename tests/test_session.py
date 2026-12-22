@@ -23,6 +23,7 @@ from loop_graph_core.store import (
     load_failure,
     load_history,
     load_state,
+    save_state,
     thread_dir,
 )
 
@@ -360,6 +361,7 @@ def test_parallel_failure_snapshot_then_recover(tmp_path):
     assert "left" not in state  # 半超步失败：成功分支的写入不落盘（原子性）
     assert state["events"] == ["entry", "fan"]  # events 停在失败超步之前
     assert state["frontier"] == ["left", "right"]  # 失败超步名单（recover 重放入口）
+    assert state["frontier_source"] == ["fan"]  # 真实执行位置，不靠反查
 
     failure = load_failure(directory)
     assert set(failure) == {
@@ -439,3 +441,69 @@ def test_parallel_ambiguous_write_failure_state_is_atomic(tmp_path):
     failure = load_failure(directory)
     assert failure["error"] == "schema_invalid"
     assert failure["recoverable"] is False
+
+
+# --- 旧检查点（无 frontier_source）的 recover 口径（审计 C01）-----------------------
+
+
+def build_twin_source_spec() -> GraphSpec:
+    """两个 fan-out 源拥有相同目标集合：z 实际执行，a 从未执行。"""
+
+    def boom(state):
+        raise RuntimeError("boom: b")
+
+    return GraphSpec(
+        entry="z",
+        nodes={"z": lambda s: {}, "a": lambda s: {}, "x": lambda s: {}, "b": boom},
+        parallel_edges={"z": ("x", "b"), "a": ("x", "b")},
+        edges={"x": END, "b": END},
+    )
+
+
+def test_parallel_recover_records_real_source(tmp_path):
+    """新检查点：失败现场记录真实执行源 z（而不是目标集合相同的 a）。"""
+    with pytest.raises(RuntimeError, match="boom: b"):
+        run_thread(build_twin_source_spec(), {"thread_id": "t1"}, home=tmp_path, thread_id="t1", clock=CLOCK, max_steps=8)
+    state = load_state(thread_dir(tmp_path, "t1"))
+    assert state["frontier"] == ["b", "x"]
+    assert state["frontier_source"] == ["z"]
+
+
+def test_parallel_recover_old_checkpoint_ambiguous_is_refused(tmp_path):
+    """旧检查点没有 frontier_source：反查歧义 → RecoverRefusedError，不猜。"""
+    with pytest.raises(RuntimeError, match="boom: b"):
+        run_thread(build_twin_source_spec(), {"thread_id": "t1"}, home=tmp_path, thread_id="t1", clock=CLOCK, max_steps=8)
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    state.pop("frontier_source")  # 模拟 0.4 之前的检查点
+    save_state(directory, state)
+    with pytest.raises(RecoverRefusedError, match="无法唯一确定"):
+        resume_thread(
+            build_twin_source_spec(),
+            "t1",
+            home=tmp_path,
+            clock=CLOCK,
+            decision="recover",
+            max_steps=8,
+        )
+
+
+def test_parallel_recover_old_checkpoint_unique_is_allowed(tmp_path):
+    """旧检查点反查唯一时仍允许自动恢复。"""
+    with pytest.raises(RuntimeError, match="boom: right failed"):
+        run_parallel(tmp_path)
+    directory = thread_dir(tmp_path, "t1")
+    state = load_state(directory)
+    state.pop("frontier_source")  # 模拟 0.4 之前的检查点
+    save_state(directory, state)
+    final = resume_thread(
+        build_parallel_spec(),
+        "t1",
+        home=tmp_path,
+        clock=CLOCK,
+        decision="recover",
+        max_steps=16,
+        allowed_keys=PARALLEL_ALLOWED,
+        recoverable_phases=("right",),
+    )
+    assert final["joined"] == 2

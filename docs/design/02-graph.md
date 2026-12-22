@@ -50,8 +50,8 @@ partial 后统一按名序经 reducer 合并，合并后校验；下一 frontier
 | 初始 state | invoke 前校验一次 | 两引擎 `invoke` |
 | 隔离 | 节点与路由函数拿到的是深拷贝；原地修改不生效 | 两引擎 |
 | 记账 | 引擎维护 `phase`（按名序最后执行的节点名）与 `events`（按执行顺序追加 + 环形截断） | 两引擎 |
-| 保留键 | 节点 partial 不得包含 `phase` / `events` / `frontier` | `ENGINE_OWNED_KEYS` |
-| 失败 | 异常上附最后的合并 state（`exc.state`）；并行超步失败时附失败超步的 `frontier` | 两引擎 |
+| 保留键 | 节点 partial 不得包含 `phase` / `events` / `frontier` / `frontier_source` | `ENGINE_OWNED_KEYS` |
+| 失败 | 异常上附最后的合并 state（`exc.state`）；并行超步失败时附失败超步的 `frontier` 与产生它的 `frontier_source` | 两引擎 |
 
 设计取舍：
 
@@ -143,10 +143,17 @@ recover : entry(recover) → 目标 phase ∈ 白名单 → 回到该 phase
 4. 目标 phase（`state.phase` 或 `failure.phase`）∈ 下游白名单（空 = 不额外限制）；
 5. 目标以 `state["recover_phase"]` 注入（引擎在 entry 前会把 phase 覆盖为 `entry`）。
 
-并行超步失败时还记录 `state["frontier"]`（失败超步的节点名单，引擎记账键）：
+并行超步失败时还记录两个引擎记账键（每次 invoke 开始时清掉）：
 
-- 若 frontier 恰是某个 fan-out 的全部目标，`recover_phase` 指向该 fan-out 源，**整个失败超步被重放**（源节点会再次执行，必须可重入）；白名单仍按失败 phase 判定；
-- 否则退回只补失败节点：兄弟分支的写入已整批作废且**不会重做**，下游的 join 必须能接受不完整输入（这是明确的限制，不是隐含行为）。
+- `state["frontier"]`：失败超步的节点名单；
+- `state["frontier_source"]`：产生该 frontier 的上一超步已执行节点（真实执行位置）。
+
+recover 的重放规则：
+
+- 优先在 `frontier_source` 里找目标集合恰好等于 `frontier` 的 fan-out 源；唯一命中则 `recover_phase` 指向它，**整个失败超步被重放**（源节点会再次执行，必须可重入）。多个 fan-out 源目标集合相同也不受影响（只认真实执行过的那些）。
+- 旧检查点没有 `frontier_source`：退回全图反查，唯一命中才允许自动恢复，歧义抛 `RecoverRefusedError`（宁可拒绝，也不重放一个从未执行的超步）。
+- 找不到可重放的源则退回只补失败节点：兄弟分支的写入已整批作废且**不会重做**，下游的 join 必须能接受不完整输入（明确的限制，不是隐含行为）。
+- 白名单 `recoverable_phases` 始终按失败 phase 判定。
 
 不满足 → `ThreadStateError` / `RecoverRefusedError`（不 invoke、不计数）。
 

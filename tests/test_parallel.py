@@ -20,6 +20,7 @@ from loop_graph_core.graph import (
     compile_graph,
     run_graph,
 )
+from loop_graph_core.session import RecoverRefusedError, _replay_target
 
 
 def noop(state):
@@ -415,6 +416,70 @@ def test_merged_state_is_validated_after_reducer_accumulation():
     with pytest.raises(StateValidationError, match="超上限") as info:
         _run(spec, {"items": []}, limits={"items": 2}, reducers={"items": operator.add})
     assert info.value.state["items"] == ["x", "x"]  # 失败在合并后校验，现场是上一超步
+
+
+# --- recover 重放入口（审计 C01）------------------------------------------------
+
+
+def _twin_source_spec() -> GraphSpec:
+    """两个 fan-out 源拥有相同目标集合：z 是实际执行的那个，a 从未执行。"""
+
+    def b(state):
+        raise RuntimeError("boom: b")
+
+    return GraphSpec(
+        entry="z",
+        nodes={"z": noop, "a": noop, "x": noop, "b": b},
+        parallel_edges={"z": ("x", "b"), "a": ("x", "b")},
+        edges={"x": END, "b": END},
+    )
+
+
+def test_replay_source_uses_recorded_execution_position():
+    """C01：恢复源必须是真实执行的 z，而不是目标集合相同的 a。"""
+    with pytest.raises(RuntimeError, match="boom: b") as info:
+        _run(_twin_source_spec())
+    state = info.value.state
+    assert state["frontier"] == ["b", "x"]
+    assert state["frontier_source"] == ["z"]
+    assert _replay_target(_twin_source_spec(), state["frontier"], state["frontier_source"]) == "z"
+
+
+def test_old_checkpoint_ambiguous_replay_is_refused():
+    """旧检查点没有 frontier_source：全图反查歧义 → 拒绝，不猜。"""
+    with pytest.raises(RecoverRefusedError, match="无法唯一确定"):
+        _replay_target(_twin_source_spec(), ["b", "x"], None)
+
+
+def test_old_checkpoint_unique_replay_is_allowed():
+    """旧检查点反查唯一时仍允许自动恢复。"""
+    spec = GraphSpec(
+        entry="fan",
+        nodes={"fan": noop, "left": noop, "right": noop},
+        parallel_edges={"fan": ("left", "right")},
+        edges={"left": END, "right": END},
+    )
+    assert _replay_target(spec, ["left", "right"], None) == "fan"
+
+
+def test_replay_source_nested_parallel():
+    """嵌套并行：失败超步 {u, v} 的来源是 {q, r}，只有 q 是重放源。"""
+
+    def v(state):
+        raise RuntimeError("boom: v")
+
+    spec = GraphSpec(
+        entry="p",
+        nodes={"p": noop, "q": noop, "r": noop, "u": noop, "v": v},
+        parallel_edges={"p": ("q", "r"), "q": ("u", "v")},
+        edges={"r": END, "u": END, "v": END},
+    )
+    with pytest.raises(RuntimeError, match="boom: v") as info:
+        _run(spec)
+    state = info.value.state
+    assert state["frontier"] == ["u", "v"]
+    assert state["frontier_source"] == ["q", "r"]
+    assert _replay_target(spec, state["frontier"], state["frontier_source"]) == "q"
 
 
 def test_compile_graph_runs_parallel_branches():

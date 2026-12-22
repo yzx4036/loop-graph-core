@@ -449,8 +449,13 @@ def test_parallel_branch_failure_parity():
     first = observations[ENGINES[0]]
     assert first["error"] == "RuntimeError"
     assert first["message"] == "boom: c"
-    # b 的写入被整批丢弃；frontier = 失败超步的名单（recover 重放入口）。
-    assert first["state"] == {"events": ["a"], "phase": "c", "frontier": ["b", "c"]}
+    # b 的写入被整批丢弃；frontier = 失败超步的名单，frontier_source = 真实执行源。
+    assert first["state"] == {
+        "events": ["a"],
+        "phase": "c",
+        "frontier": ["b", "c"],
+        "frontier_source": ["a"],
+    }
     assert_trace_multiset_parity(traces)
     assert_observations_parity(observations)
 
@@ -553,7 +558,13 @@ def test_ambiguous_parallel_write_before_recursion_parity():
     observations, traces = run_scenario(build, max_steps=2)
     first = observations[ENGINES[0]]
     assert first["error"] == "StateValidationError"
-    assert first["state"] == {"k": 1, "events": ["a"], "phase": "a", "frontier": ["a", "b"]}
+    assert first["state"] == {
+        "k": 1,
+        "events": ["a"],
+        "phase": "a",
+        "frontier": ["a", "b"],
+        "frontier_source": ["a"],
+    }
     _engines_agree(observations, traces)
 
     # 歧义写发生在「多给的」第 2 个超步（预算 1）：两引擎都判超限，现场 = 用完预算处。
@@ -563,6 +574,35 @@ def test_ambiguous_parallel_write_before_recursion_parity():
     assert first["state"] == {"k": 1, "events": ["a"], "phase": "a"}
     _engines_agree(observations, traces)
     _skip_if_parity_unverified()
+
+
+def test_parallel_replay_source_parity():
+    """审计 C01：两个 fan-out 源拥有相同目标集合时，两引擎都记录真实执行源 z。"""
+
+    def build(trace):
+        def node(name, boom=False):
+            def run(state):
+                trace.append(name)
+                if boom:
+                    raise RuntimeError(f"boom: {name}")
+                return {}
+
+            return run
+
+        return GraphSpec(
+            entry="z",
+            nodes={"z": node("z"), "a": node("a"), "x": node("x"), "b": node("b", boom=True)},
+            parallel_edges={"z": ("x", "b"), "a": ("x", "b")},
+            edges={"x": END, "b": END},
+        )
+
+    observations, _traces = run_scenario(build)
+    for engine in ENGINES:
+        assert observations[engine]["state"]["frontier"] == ["b", "x"]
+        assert observations[engine]["state"]["frontier_source"] == ["z"]  # 不是从未执行的 a
+    # 不比较 trace：失败超步里 minigraph 顺序执行（b 先失败，x 不再跑），
+    # LangGraph 并发执行（x 已跑完）；分支执行顺序本来就不在契约内（MIGRATION M10）。
+    assert_observations_parity(observations)
 
 
 def test_initial_validation_failure_state_is_current_not_stale():
@@ -597,7 +637,12 @@ def test_reducer_error_mid_batch_state_is_pre_superstep():
             compiled.invoke({})
         state = info.value.state
         assert "k" not in state  # 半超步前缀不得泄漏进失败现场
-        assert state == {"events": ["a"], "phase": "a", "frontier": ["m", "n"]}
+        assert state == {
+            "events": ["a"],
+            "phase": "a",
+            "frontier": ["m", "n"],
+            "frontier_source": ["a"],
+        }
 
 
 def test_engine_resolution(monkeypatch):
