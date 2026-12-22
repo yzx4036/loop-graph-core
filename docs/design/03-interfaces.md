@@ -1,4 +1,6 @@
 # 03 接口：Python API、CLI 契约与 JSON 形状
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 目标：下游只依赖本文件描述的接口。签名以 `src/loop_graph_core/**` 为准，
 > 本文件与代码不一致时以代码为准并视为文档缺陷。
@@ -161,9 +163,90 @@ from loop_graph_core.toolkit import (
 超时 → `(124, 说明)` 并终止进程树；输出是尾部（`MAX_OUTPUT` 上限，边读边截尾）。
 底层是共享的受控执行器 `loop_graph_core._process`（有界输出、总截止时间、进程树清理）。
 
+### 1.7 `loop_graph_core.decision`
+
+稳定性：**实验**（design-freeze §3-C 未列入稳定清单，按实验层对待）。
+
+```python
+from loop_graph_core.decision import (
+    Decision, DecisionError, DecisionModel, HeuristicDecision, LLMDecision, Question, evaluate,
+)
+from loop_graph_core.llm import MockChatLLM
+
+questions = [
+    Question(key="tone", kind="choice", options=("正式", "轻松")),
+    Question(key="quality", kind="score", scale=(0.0, 10.0)),
+    Question(key="ship", kind="noul"),
+]
+decision = evaluate("面向企业的技术白皮书", questions)          # 缺省 HeuristicDecision
+chat = MockChatLLM(
+    # mock 按 system 提示里的 [tag] 取回复：决策器的 tag 是 "decision"。
+    {"decision": {"tone": {"正式": 0.6, "轻松": 0.4}, "quality": {"value": 8.0}, "ship": {"yes": 0.9, "no": 0.1}}}
+)
+decision = evaluate("面向企业的技术白皮书", questions, model=LLMDecision(chat))  # 或换成 LLM 判定
+decision.results["tone"]        # 例如 {"正式": 0.6, "轻松": 0.4}
+decision.confidence["tone"]    # 0..1
+decision.best("tone")          # ("正式", 0.6)：概率最高的选项
+```
+
+`Question` 支持 `choice` / `noul` / `score` 三种题型。`Decision` 是 frozen dataclass，
+真实字段只有 `results` 与 `confidence`（`frozen` 只冻结字段本身；内部的映射仍是普通
+dict，不做深层不可变），另有 `best(key)` 取最高概率选项。解析 / 校验失败统一抛
+`DecisionError`（它同时是 `ValueError` 与 `ConfigFailure`，旧的 `except ValueError`
+写法继续有效）。
+
+### 1.8 `loop_graph_core.observability`
+
+稳定性：**实验**（钩子协议；缺省 no-op，钩子失败绝不影响业务）。
+
+```python
+from loop_graph_core.observability import (
+    NoopObservability, Observability, Span, get_observability, set_observability,
+    safe_count, safe_log, safe_observe, span,
+)
+
+previous = set_observability(NoopObservability())   # 换成你自己的 Observability 实现
+try:
+    with span("job.run", engine="minigraph") as handle:
+        handle.set_attribute("batch", 3)
+        safe_count("job.items", outcome="ok")
+finally:
+    set_observability(previous)            # 恢复旧实现（None = no-op）
+```
+
+埋点只放安全元数据（引擎名、步数、时长、provider 名等）；适配器的 `record_error`
+只收到安全摘要（类型名 + 脱敏短摘要），原始异常不出框架。数据分类见 §4.1。
+
+### 1.9 `loop_graph_core.errors`
+
+稳定性：异常层级是**兼容承诺**（design-freeze §3-D）：类名与第一基类不变。
+
+```python
+from loop_graph_core.errors import (
+    LoopGraphError, ConfigFailure, ExecutionFailure, ProtocolFailure,
+    StorageFailure, ExternalServiceFailure,
+)
+from loop_graph_core.graph import END, GraphSpec, compile_graph
+
+spec = GraphSpec(entry="a", nodes={"a": lambda s: {}}, edges={"a": END})
+compiled = compile_graph(spec, max_steps=4)
+
+try:
+    compiled.invoke({})
+except StorageFailure:      # 粗分诊：存储 / 锁 / 会话 / 工件
+    raise
+except LoopGraphError:      # 兜住全部框架异常
+    raise
+```
+
+具体异常仍声明在各自模块（如 `graph.state.StateValidationError`、
+`store.StoreError`），只是额外挂一个分类标记；旧的 `except ValueError` /
+`except RuntimeError` 写法继续有效。
+
 ## 2. CLI 契约（下游 CLI 照此实现）
 
-参考实现：`examples/minimal_demo`（最小）与 `examples/review_loop`（第三个下游：自定义 `app_dir`、reject 回环、无 LLM 依赖）。
+参考实现：`examples/full_demo`（独立发行 `loop-graph-full-demo`，覆盖框架全部能力；
+安装方式见 [usage](../usage.md) §1 与 [12-full-demo](12-full-demo.md)）。
 
 ```text
 <prog> [--home DIR] [--engine minigraph|langgraph] <command> [...]

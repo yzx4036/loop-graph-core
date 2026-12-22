@@ -4,6 +4,16 @@
 > 另有使用手册、上游审计与提取记录。
 > 判读口径：`0.x` 阶段 API 可调整；文档与代码不一致时以代码为准，并视为文档缺陷。
 
+## 版本状态
+
+| 项 | 值 |
+|---|---|
+| 开发线版本 | `0.4.0.dev0`（`pyproject.toml` 与 `loop_graph_core.__version__`） |
+| 最近发布 | `v0.3.5`（git tag；PyPI 发布尚未启用） |
+| 文档适用版本 | 各文档开头声明的版本为准；未声明时指开发线 |
+| 发布规则 | 开发线带 `.devN` 不发布；tag 只打正式号，release 强制 tag = pyproject = `__version__` = 构建文件名 |
+| 发布流程 | 见 [CONTRIBUTING](../CONTRIBUTING.md) 的「发布检查表」与 [MIGRATION](MIGRATION.md) |
+
 ## 设计文档（`design/`）
 
 | 文档 | 内容 | 读它的人 |
@@ -11,11 +21,20 @@
 | [00-product](design/00-product.md) | 定位、用户、非目标、成功标准、三锻位置 | 所有人 |
 | [01-requirements](design/01-requirements.md) | FR/NFR、可测判据、追踪矩阵 | 验收者、下游 |
 | [02-graph](design/02-graph.md) | 图规格、state 语义、双引擎 parity、门禁/恢复、并发 | 框架/下游开发者 |
-| [03-interfaces](design/03-interfaces.md) | Python API、CLI 契约、JSON 形状、环境变量 | 下游开发者 |
+| [03-interfaces](design/03-interfaces.md) | Python API、CLI 契约、JSON 形状、环境变量、数据分类 | 下游开发者 |
 | [04-architecture](design/04-architecture.md) | 分层、模块表、依赖方向、并发/安全、测试策略 | 维护者 |
-| [05-milestones](design/05-milestones.md) | M0/M1 完成读数；M2/M3 计划 | 项目负责人 |
+| [05-milestones](design/05-milestones.md) | 里程碑与出口读数 | 项目负责人 |
 | [06-scaffold-guide](design/06-scaffold-guide.md) | 下游从零启动（含可复制代码） | 下游开发者 |
 | [07-langgraph-native](design/07-langgraph-native.md) | LangGraph 原生能力评估（checkpointer/interrupt/并行/流式） | 维护者 |
+| [08-provider-login](design/08-provider-login.md) | provider 登录探测与后端 | 维护者 |
+| [09-dag-and-tool-loop](design/09-dag-and-tool-loop.md) | per-task DAG 与工具循环 | 框架开发者 |
+| [10-debug-protocol](design/10-debug-protocol.md) | DAP / CDP 调试协议 | 框架开发者 |
+| [11-retrieval-and-monitoring](design/11-retrieval-and-monitoring.md) | 上下文检索与指标采样 | 框架开发者 |
+| [12-full-demo](design/12-full-demo.md) | 示例 CLI `full_demo` 的总装 | 下游开发者 |
+| [13-subscription-direct](design/13-subscription-direct.md) | 订阅直连 provider（HTTP / CLI 兜底） | 维护者 |
+| [14-framework-config](design/14-framework-config.md) | 框架配置（环境变量、显式校验） | 下游开发者 |
+| [15-native-parallel-adr](design/15-native-parallel-adr.md) | 原生能力 ADR：并行 Go / interrupt·checkpointer No-Go、并行契约 | 维护者 |
+| [16-decision](design/16-decision.md) | 决策原语（题型、启发式 / LLM 判定） | 下游开发者 |
 | [design-freeze](design/design-freeze.md) | 定案、已知差异、遗留项、门禁读数 | 所有人 |
 
 ## 其他
@@ -23,6 +42,8 @@
 | 文档 | 内容 |
 |---|---|
 | [usage](usage.md) | 安装、demo、库用法、环境变量、排障 |
+| [MIGRATION](MIGRATION.md) | 版本迁移指南、弃用流程、发布检查表入口 |
+| [api/](api/) | pdoc 生成的 API 参考（`scripts/build-api-docs.py`，不入库） |
 | [audit/upstream-audit](audit/upstream-audit.md) | bugfix-loop 与 game-design-workbench 全面审计与反哺矩阵 |
 | [extraction-notes](extraction-notes.md) | 逐文件提取 / 适配记录（两轮） |
 | [coding-result](coding-result.md) | 交付记录与真实验收读数 |

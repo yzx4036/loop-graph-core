@@ -98,3 +98,21 @@ docs/.threeforge/tasks/
 - 收尾：`status.json` 置 `completed`，`TODO.md` 移入已完成区。
 
 任务目录只放单次执行记录，不放长期知识；迭代排期见 `docs/design/05-milestones.md`。
+
+## 6. 发布检查表（D04）
+
+发布前逐项打勾，缺一不发：
+
+| # | 项 | 要求 |
+|---|---|---|
+| 1 | SECURITY 支持范围 | [SECURITY.md](SECURITY.md) 的「支持版本」表覆盖本次版本（0.x：只维护最新 minor） |
+| 2 | CHANGELOG | `CHANGELOG.md` 有本版本的 Added / Changed / Fixed / Deprecated 条目 |
+| 3 | 迁移指南 | [MIGRATION](docs/MIGRATION.md) 写清破坏性 / 语义变更与下游要做什么 |
+| 4 | 包版本 | 去掉开发线 `.devN`：`pyproject.toml` 与 `loop_graph_core.__version__` 改成正式号 |
+| 5 | tag | `v<version>` 与版本号完全一致（release 作业会强制校验，不一致直接失败） |
+| 6 | 产物 | release 在 tag 上构建 core wheel + sdist，并生成 SBOM / provenance（不发布示例包 `loop-graph-full-demo`） |
+| 7 | 发布后安装验证 | 干净 venv 里从 PyPI 安装，跑 `python -c "import loop_graph_core; print(loop_graph_core.__version__)"`，再用完整 `pytest -q`（或 `pytest tests/test_interfaces_doc.py tests/test_session.py -q` 的冒烟子集）验证 |
+| 8 | 发布后开发线 | 升到下一个 `X.Y.Z.dev0`（或按计划保持），`main` 不留在已发布的正式号上 |
+| 9 | PyPI publisher 与仓库变量 | PyPI trusted publisher 已配置（Owner / Repository / Workflow `release.yml` / Environment `pypi`），仓库变量 `PYPI_TRUSTED_PUBLISHING=true`。**`publish` 作业被跳过 = 未完成发布**（只有构建产物），必须在 Actions 里看到 publish 成功 |
+
+自动化部分见 `.github/workflows/release.yml`（版本一致性、`verify` 作业跑全部门禁、同版本重复发布默认失败）。

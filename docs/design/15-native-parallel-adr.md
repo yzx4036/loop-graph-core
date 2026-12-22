@@ -1,4 +1,6 @@
 # 15 原生能力 ADR：并行分支 Go，interrupt / checkpointer 维持 No-Go（#7 · 迭代 20）
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 口径票（B1）。基线：`07-langgraph-native.md`（0.2 评估：interrupt/并行 No-Go，checkpointer 依赖 interrupt）。
 > 本 ADR 在「商业底座」需求下重评估，并落到 #38（并行契约）与 #37（实施）。

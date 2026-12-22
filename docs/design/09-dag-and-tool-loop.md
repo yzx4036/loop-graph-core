@@ -1,4 +1,6 @@
 # 09 迭代 8：per-task DAG 动态构图（#8）与工具调用循环（#9）
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 目标：把静态 `GraphSpec` 扩展成「每个任务自带 DAG」的编排骨架，并提供 LLM 驱动的工具循环原语。
 > 所有新增都是可选的：旧静态 `GraphSpec` 行为不变（#8 验收项）。
@@ -110,12 +112,12 @@ DAG 是框架的一等概念，不是外挂工具：
   4. **schema 版本**：`schema_version` 供下游演进自己的 DAG 方言；契约 = 必须是正整数且不高于框架当前版本（`bool`/非整数/`<1`/更新版本都拒绝），`from_dict` 与 `build_graph` 两个入口同口径（直接构造的 `DagSpec` 也逃不掉校验）。
 - **不提供**：可视化编辑器、下游业务语义（issue 非目标）。
 
-### CLI（`examples/minimal_demo`）
+### CLI（`full_demo`）
 
-- `python -m minimal_demo dag validate --spec <json>`
-- `python -m minimal_demo dag run --spec <json> --home <dir> --thread-id <id>`
+- `python -m full_demo dag validate --spec <json>`
+- `python -m full_demo dag run --spec <json> --home <dir> --thread-id <id>`
 - 内置 demo registry：`collect` / `judge` / `fix` / `report`（judge 用 `phase` 条件转移）。
-- 仓库内放两个示例 spec（`examples/minimal_demo/dags/`），同一 CLI 跑出不同阶段序列。
+- 仓库内示例 spec（`examples/full_demo/dags/`），同一 CLI 跑出不同阶段序列。
 
 ## B. #9 工具调用循环原语（`tool_loop.py`）
 

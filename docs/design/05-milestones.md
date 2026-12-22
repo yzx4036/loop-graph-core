@@ -1,7 +1,11 @@
 # 05 里程碑与迭代队列
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 目标：把框架的演进拆成可独立验收的迭代，每个迭代有票、依赖、出口判据与真实读数。
-> 状态：M0–M2 已完成（v0.2.1）；0.3 线迭代 7–10 已于 2026-12-20 无人值守推进完成（v0.3.0 发布待做）。
+> 状态（2026-12-20 起为历史记录，发布进度已推进）：M0–M2 已完成（v0.2.1）；0.3 线迭代 7–10 已于
+> 2026-12-20 无人值守推进完成。**当前状态**：最近发布 `v0.3.5`，开发线 `0.4.0.dev0`（见
+> [README](../README.md#版本状态)）；各版本发布行见下方里程碑表。
 > 排序规则：C0 阻断 → 口径票 → 宽面重构 → 依赖它的功能 → 工程收尾；
 > 排序轴取「最长外部周期」，不按依赖串行位置。
 
@@ -23,7 +27,7 @@ LLM transport、补丁工具链、产物清单、测试基座、三锻文档全�
 |---|---|---|
 | 1 | `pytest -q` | 96 passed |
 | 2 | `ruff check .` | All checks passed |
-| 3 | `minimal_demo engine` | `{"engine": "langgraph"}`（装了 langgraph） |
+| 3 | `full_demo graph engine` | `{"engine": "langgraph"}`（装了 langgraph） |
 | 4 | 双引擎 run 同 seed | 终态 / events / work_value 一致 |
 | 5 | `run --fail` → `resume --recover` | exit 1 → awaiting_approval |
 | 6 | GitHub Actions | 11/11 job 绿（lint + 9 组零依赖矩阵 + LangGraph job） |

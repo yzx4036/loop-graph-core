@@ -1,4 +1,6 @@
 # 04 架构：分层、模块、依赖、并发与测试
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 目标：说明框架如何分层、模块职责、依赖方向（无环）、并发与错误语义、测试策略。
 > 版本 0.2.0 · 源码合计 9694 行 / 36 个 .py（`find src/loop_graph_core -name '*.py' | xargs wc -l`，2026-12-22 复核）。
@@ -109,19 +111,19 @@ GraphSpec ──compile_graph──► minigraph：run_graph（语义基准）
 
 ## 7. 测试策略
 
-| 文件 | 断言 | 数量 |
-|---|---|---:|
-| `tests/test_engine_parity.py` | 双引擎 trace / 终态 / 异常 / 副作用 / reducer / 上限 | 15 |
-| `tests/test_session.py` | run/resume/recover/失败快照/冲突/自动审批/私有键/app_dir | 15 |
-| `tests/test_llm_transport.py` | 重试分类、`Retry-After`、两类 provider、流式与断流边界、读取上限、脱敏 | 28 |
-| `tests/test_toolkit_patch.py` | 解析、`-p1` 语义、落地/回滚、安全拒绝 | 15 |
-| `tests/test_artifacts.py` | 清单排除项、导出、逃逸 | 4 |
-| `tests/test_store_robustness.py` | 体积上限、快照元数据、空闲清理、仓库锁 | 6 |
-| `tests/test_testing_kit.py` | 自身确定性守卫、检测器正反例、扫描、fake | 17 |
-| `tests/test_demo_e2e.py` | demo 六条 CLI 路径（含双引擎与 recover） | 6 |
-| `tests/test_extracted_smoke.py` | store 原子写/锁、条件边/自环、上限、app_dir/前缀 | 6 |
+| 层 | 断言 | 位置 |
+|---|---|---|
+| 双引擎 parity | trace / 终态 / 异常 / 失败现场 / 副作用 / reducer / 并行 / 递归边界 | `tests/test_engine_parity.py` |
+| 会话与恢复 | run/resume/recover、失败元数据、冲突、自动审批、旧检查点 | `tests/test_session.py` |
+| 图与并行 | 规格校验、BSP 超步、fan-out/fan-in、重放入口 | `tests/test_parallel.py` |
+| 存储与锁 | 原子写、体积上限、锁 deadline、快照/回滚、路径安全 | `tests/test_store_robustness.py`、`tests/test_extracted_smoke.py` |
+| LLM / 订阅 / 登录 | 重试分类、脱敏、CLI 兜底、登录探测 | `tests/test_llm_transport.py`、`tests/test_subscription.py`、`tests/test_provider_login.py` |
+| 工具链 | 补丁解析/落地/回滚、repo 助手、子进程边界 | `tests/test_toolkit_*.py` |
+| 文档对账 | 03-interfaces 里的示例导入在真实包中存在 | `tests/test_interfaces_doc.py` |
+| 示例端到端 | `full_demo` 全部子命令与总剧本 | `tests/test_full_demo.py` |
 
-合计 115 项（`pytest -q` → `115 passed`）。离线（未装 langgraph）时 parity 只跑 minigraph，
+合计读数随环境变化：本机全量 `pytest -q` 见 design-freeze §4。离线（未装 langgraph）时
+parity 用例显式 skip（`tests/conftest.py` 的 `required` 标记保证关键用例不会静默少跑），
 其余测试不受影响。
 
 ## 8. 文档地图

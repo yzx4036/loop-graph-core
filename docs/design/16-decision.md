@@ -1,4 +1,6 @@
 # 16 决策原语：JEV 兼容（#42 · 迭代 22）
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 目标：轻量、开源、零依赖的决策原语，用于「简易针对性决策」（路由 / 分诊 / go-no-go）。
 > 接口按 JEV `jev_evaluate` 的文档化语义：`state` + `questions`（choice / noul / score）→ 概率 + 置信度，不产出文字。

@@ -1,4 +1,6 @@
 # 10 调试会话协议基类：DAP（#10）与 CDP（#13）
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 目标：把「驱动调试器取栈/变量/单步」的协议层做成框架原语，具体 debugger adapter 留在下游。
 > 参考实现：bugfix-loop `src/bugfix_loop/dap.py`（272 行，已在 debugpy/fake 上验证）与 `cdp.py`。

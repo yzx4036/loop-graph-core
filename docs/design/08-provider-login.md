@@ -1,4 +1,6 @@
 # 08 Provider 登录验证（不读凭据 · 多 provider 可扩展）
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 目标：下游在调用 LLM provider 之前判断「该 provider 是否已登录 / 订阅可用」，
 > 全程**不读取凭据**。来源：GitHub #1（下游 bugfix-loop #28 提出，所有衍生项目共用）。

@@ -1,7 +1,8 @@
 # design-freeze：定案、遗留项与门禁读数
 
 > 目标：冻结 0.1.0 的架构决策，记录未收口项与验证读数；后续变更必须先改本文件。
-> 日期：2026-12-19 · 版本：0.2.0
+> 版本状态：开发线 `0.4.0.dev0`（本文件描述开发线口径）；最近发布 `v0.3.5`。
+> 统一版本状态表见 [README](./../README.md#版本状态)。
 
 ## 1. 定案
 
@@ -17,7 +18,7 @@
 | D8 | 图规格 | `GraphSpec` 是单一真源，两引擎都从它编译 | 避免两套图声明漂移 |
 | D9 | 门禁 | `gate → END` 静态边；审批在下一个进程；recover 目标由 `state["recover_phase"]` 注入 | GDW 的跨进程机制，不依赖 checkpointer |
 | D10 | 引擎缺省 | 装了 LangGraph 就默认用它 | BFL 的「LangGraph project first」；GDW 的 No-Go 被 D1 取代 |
-| D11 | 包形态 | `src` layout；`minimal_demo` 作为独立示例包随 editable 安装 | 现状 |
+| D11 | 包形态 | `src` layout；示例 CLI `full_demo` 是独立发行（`loop-graph-full-demo`），仅仓库内安装 | 现状 + #50 G17 |
 | D13 | 版本口径 | 开发线 `X.Y.Z.devN`（当前 `0.4.0.dev0`），tag 只打正式号；release 强制 tag / pyproject / `__version__` / 构建文件名一致 | #50 P01/P03：dev 与已发布 tag 同号会误导版本判断 |
 | D14 | 示例发行 | `full_demo` 独立发行 `loop-graph-full-demo`（`examples/full_demo/`），不进核心 wheel | #50 G17：示例包不塞给所有用户；CI 仍安装它做端到端测试 |
 | D12 | 并行分支执行 | **Go（ADR 15 取代 0.2 的 No-Go）**：BSP 超步执行（每超步计 1 步预算，frontier 全量跑完再合并）；同键并行写按节点名升序应用 reducer，无 reducer 的歧义写拒绝；`GraphSpec.parallel_edges` 表达 fan-out | 商业底座需要多路生成/验证；契约 `15-native-parallel-adr.md` §2，实现 #38/#37 |
@@ -169,29 +170,27 @@ span(name, **attributes)     # 便捷入口：自动记耗时 + 异常 record_er
 
 安全边界：fields / tags / attributes 只放安全元数据，不记录凭据、prompt 原文、文件内容或路径。
 
-## 4. 门禁读数（0.2.0）
+## 4. 门禁读数（0.4 开发线，2026-12-23 复核）
+
+> 0.2.0 的历史读数已删除（命令指向已删除的示例包）；CI 的现行命令以
+> `.github/workflows/*.yml` 为准，本节只记本机读数。
 
 | # | 命令 | 读数 |
 |---|---|---|
-| 1 | `.venv/bin/pytest -q` | `115 passed` |
-| 2 | `.venv/bin/ruff check .` | `All checks passed!` |
-| 3 | `.venv/bin/python -m minimal_demo --home /tmp/lgc engine` | `{"engine": "langgraph"}`（本机已装 langgraph 1.3.4） |
-| 4 | `run --engine minigraph --thread-id demo-minigraph --seed 42` | `awaiting_approval`；`work#1=0.639427` |
-| 5 | `run --engine langgraph --thread-id demo-langgraph --seed 42` | 同 #4（终态、events 一致） |
-| 6 | `run --fail` → `resume --recover` | exit 1（`failure.json` recoverable）→ `awaiting_approval` |
-| 7 | `resume --reject` → `resume --approve` | `gate_rejections=1` → `done`；history 3 轮 |
-| 8 | `python -m review_loop --home /tmp/rl run --thread-id r1` | `awaiting_approval`；`attempts=2`；自定义 app_dir `.review-loop` |
-| 9 | `python -m review_loop resume r1 --approve` | `status=done` |
-| 10 | Codex 对抗审查（T10/T11 diff） | 首轮 `adjust`（5 must_fix）→ 定向复核再 3 must_fix → 全部闭合 |
-| 11 | `pytest -q --cov=loop_graph_core --cov-report=term`（0.3 线基线，2026-12-20） | `71%`（2704 stmts / 697 miss / 936 branch / 164 brpart；188 passed, 1 skipped） |
-| 12 | `mypy src`（#34） | `Success: no issues found in 34 source files`（mypy 2.5.0；`--platform linux` / `darwin` 同读数） |
+| 1 | `pytest -q` | `1021 passed, 34 skipped`（未装 langgraph：parity 用例显式 skip） |
+| 2 | `pytest -q`（langgraph venv） | `1056 passed, 5 skipped` |
+| 3 | `ruff check .` | `All checks passed!` |
+| 4 | `mypy src` | `Success: no issues found in 38 source files` |
+| 5 | `pytest -q --cov=loop_graph_core` | 总覆盖率 `84.68%`（2026-12-23 本机；模块级下限见 `[tool.loop-graph-core.coverage]`） |
+| 6 | `python -c "import loop_graph_core; print(loop_graph_core.__version__)"` | `0.4.0.dev0` |
+| 7 | `python -m full_demo graph engine`（wheel 安装、仓库外） | `{"engine": "minigraph"}` |
 
-> 覆盖率口径：branch coverage，`source = ["loop_graph_core"]`（`[tool.coverage.run]`）。阈值 `fail_under = 70` 已写入 `[tool.coverage.report]`（#32）：pytest-cov 未显式传 `--cov-fail-under` 时会自动读取该配置，CI 的 coverage 作业低于阈值即失败。
-> 基线 71%（0.3 线，2026-12-20，CI 同量级环境）。读数与环境有关：无系统 `patch` 可执行文件时 8 项跳过 → `63%`（180 passed, 9 skipped）——该环境不满足阈值属预期，应补环境而不是降阈值。
+> 覆盖率口径：branch coverage，`source = ["loop_graph_core"]`（`[tool.coverage.run]`）。总阈值 `fail_under = 70` 在 `[tool.coverage.report]`；模块级下限在 `[tool.loop-graph-core.coverage]`，由 `scripts/check-coverage.py` 在 CI 的 coverage 作业执行。
+> 读数与环境有关：无系统 `patch` 可执行文件时补丁落地用例跳过，读数更低——属环境缺陷，应补环境而不是降阈值。
 
-> 类型检查口径（#34）：mypy，起步宽松（`[tool.mypy]`：`check_untyped_defs` / `ignore_missing_imports` / `warn_unused_ignores`，不追求 strict，逐步收紧）；只查框架源码 `src/`，examples/tests 起步不查；公共 API 模块已全绿，无未解释的 `# type: ignore`。CI 的 lint 作业跑 `mypy src`。
+> 类型检查口径（#34）：mypy，起步宽松（`[tool.mypy]`：`check_untyped_defs` / `ignore_missing_imports` / `warn_unused_ignores`，不追求 strict，逐步收紧）；只查框架源码 `src/`，examples/tests 起步不查。CI 的 lint 作业跑 `mypy src`。
 
-环境：macOS（darwin），Python 3.14.6，pytest 9.2.0，ruff 0.17.8，langgraph 1.3.4。
+环境：Windows（win32），Python 3.11.0，ruff 0.17.8，langgraph 1.3.5（可选 venv）。
 
 ### 4.1 测试稳定性与 skip 口径（0.4 线，#51）
 
@@ -218,6 +217,31 @@ span(name, **attributes)     # 便捷入口：自动记耗时 + 异常 record_er
   `test_default_factory_reports_unreachable_endpoint` 1.03 / 1.04 / 1.04s；
   `test_timeout_cleanup_is_bounded[list-child-already-exited]` 0.85 / 2.04 / 2.04s。
   残余等待都是「等子进程退出 / 端口就绪」的真实等待（已有就绪文件 + 有界轮询），未观察到抖动失败。
+
+### 4.2 历史门禁读数（0.2.0，保留备查）
+
+> 0.2.0 发布时的读数记录。**命令已废弃**：`minimal_demo` / `review_loop` 在 0.3.2 合并为
+> `full_demo`（0.4 起为独立发行）。现行读数见 §4；本表只作历史对照，不要照抄命令。
+
+| # | 命令（已废弃） | 读数 |
+|---|---|---|
+| 1 | `.venv/bin/pytest -q` | `115 passed` |
+| 2 | `.venv/bin/ruff check .` | `All checks passed!` |
+| 3 | `.venv/bin/python -m minimal_demo --home /tmp/lgc engine` | `{"engine": "langgraph"}`（当时已装 langgraph 1.3.4） |
+| 4 | `run --engine minigraph --thread-id demo-minigraph --seed 42` | `awaiting_approval`；`work#1=0.639427` |
+| 5 | `run --engine langgraph --thread-id demo-langgraph --seed 42` | 同 #4（终态、events 一致） |
+| 6 | `run --fail` → `resume --recover` | exit 1（`failure.json` recoverable）→ `awaiting_approval` |
+| 7 | `resume --reject` → `resume --approve` | `gate_rejections=1` → `done`；history 3 轮 |
+| 8 | `python -m review_loop --home /tmp/rl run --thread-id r1` | `awaiting_approval`；`attempts=2`；自定义 app_dir `.review-loop` |
+| 9 | `python -m review_loop resume r1 --approve` | `status=done` |
+| 10 | Codex 对抗审查（T10/T11 diff） | 首轮 `adjust`（5 must_fix）→ 定向复核再 3 must_fix → 全部闭合 |
+| 11 | `pytest -q --cov=loop_graph_core --cov-report=term`（0.3 线基线，2026-12-20） | `71%`（2704 stmts / 697 miss / 936 branch / 164 brpart；188 passed, 1 skipped） |
+| 12 | `mypy src`（#34） | `Success: no issues found in 34 source files`（mypy 2.5.0；`--platform linux` / `darwin` 同读数） |
+
+> 覆盖率口径（当时）：branch coverage，`source = ["loop_graph_core"]`，阈值 `fail_under = 70`。
+> 基线 71%（0.3 线，2026-12-20）；无系统 `patch` 时 8 项跳过 → `63%`（180 passed, 9 skipped）。
+> 类型检查口径（当时）：mypy 宽松起步，只查 `src/`。
+环境（当时）：macOS（darwin），Python 3.14.6，pytest 9.2.0，ruff 0.17.8，langgraph 1.3.4。
 
 ## 5. 变更纪律
 

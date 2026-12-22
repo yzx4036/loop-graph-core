@@ -39,7 +39,10 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev]" -e ./examples/full_demo
-      - run: pytest -q
+      # 与 ci.yml 的门禁对齐：测试 + 总覆盖率 + 模块级覆盖率 + 类型 + lint（M10）。
+      - run: pytest -q --cov=loop_graph_core --cov-report=term-missing --cov-report=json:coverage.json
+      - run: python scripts/check-coverage.py coverage.json
+      - run: mypy src
       - run: ruff check .
 
   build:
@@ -105,6 +108,8 @@ jobs:
     runs-on: ubuntu-latest
     # 只有「仓库变量已启用 + ref 是版本 tag + 版本不是开发线（.devN）」才允许发布（M1）：
     # 手动触发 main、或推 v0.4.0.dev0 这类 tag，都不得把开发版发到 PyPI。
+    # 注意：此作业被**跳过**不等于发布完成——只产出了构建产物；发布检查表要求核对
+    # PyPI trusted publisher 配置与仓库变量 PYPI_TRUSTED_PUBLISHING（M9）。
     if: ${{ vars.PYPI_TRUSTED_PUBLISHING == 'true' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '.dev') }}
     environment: pypi
     permissions:

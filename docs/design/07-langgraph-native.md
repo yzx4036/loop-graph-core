@@ -1,4 +1,6 @@
 # 07 LangGraph 原生能力评估（T9）
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 目标：在「单通道 data + 语义包装器」的适配结构下，判断 LangGraph 的
 > checkpointer / interrupt / 并行分支 / 流式能否进入本框架，以及进入的代价。

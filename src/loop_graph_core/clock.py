@@ -6,7 +6,7 @@
 - 随机：`seeded_rng(seed)` 是唯一 RNG 工厂（MT19937，`random.Random`）。
 
 禁止在业务代码里直接调用系统时间、模块级随机函数、`secrets`、`uuid4`；
-`tests/test_determinism.py` 扫描 `src/` 强制该约束，本文件的 `SystemClock`
+`tests/test_testing_kit.py` 的确定性守卫扫描 `src/` 强制该约束，本文件的 `SystemClock`
 是唯一豁免点（它必须触碰真实时钟，否则生产环境没有时间来源）。
 """
 

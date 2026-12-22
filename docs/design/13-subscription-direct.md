@@ -1,4 +1,6 @@
 # 13 OpenCode 订阅直连（#30 · 迭代 16）
+> 适用版本：0.4 开发线（`0.4.0.dev0`）；版本状态见 [README](../README.md#版本状态)。
+
 
 > 目标：下游在 OpenCode 已登录的前提下，**不导出 key** 直接使用订阅跑 LLM。
 > 实现框架 `ChatLLM` 协议（`complete(system, user, *, json_mode=False) -> str`）。
