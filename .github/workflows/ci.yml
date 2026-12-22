@@ -36,6 +36,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.10", "3.12", "3.14"]
+        exclude:
+          # macOS arm64 runner 容量受限：排队约 15 分钟会被取消（2026-12-22 实测）。
+          # macOS 只保留 py3.12，其余版本由 ubuntu / windows 覆盖。
+          - os: macos-latest
+            python: "3.10"
+          - os: macos-latest
+            python: "3.14"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
