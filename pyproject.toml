@@ -18,7 +18,7 @@ dependencies = []
 langgraph = ["langgraph>=1.3,<2; python_version >= '3.11'"]
 # CDP 调试客户端的 WebSocket 传输（debug/cdp.py 懒加载；不装也能用注入传输）。
 cdp = ["websocket-client>=1.6"]
-dev = ["pytest", "pytest-cov", "jsonschema", "ruff==0.17.8", "mypy==2.5.0"]
+dev = ["pytest", "pytest-cov", "pytest-timeout", "jsonschema", "ruff==0.17.8", "mypy==2.5.0"]
 
 [tool.setuptools]
 # src layout；examples/full_demo 作为独立包安装，供 `python -m full_demo` 运行。
@@ -33,6 +33,8 @@ where = ["src", "examples"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# 单个测试超时（秒）：挂死 → 带用例名的失败（而不是整 job 被取消、日志丢失）。
+timeout = 300
 
 [tool.coverage.run]
 branch = true
