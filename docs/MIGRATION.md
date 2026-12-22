@@ -1,0 +1,411 @@
+# 迁移指南与弃用流程
+
+> 面向下游（与本仓示例）的版本迁移说明：每个已发生的破坏性或语义变更一条，固定四段：
+> **改了什么 / 为什么 / 怎么改 / 受影响 API 层**。条目编号（M1…）全局唯一，便于交叉引用。
+>
+> - 按目标 minor 分节，每节含该线的全部补丁版本（如「0.1 → 0.2」含 0.2.0 / 0.2.1）；
+>   跨多个 minor 请逐节阅读。
+> - 【下一 minor】= 尚未发布、已合并到 main 的行为（0.4 线）。
+> - API 分层（稳定 / 实验 / 内部）见 [design-freeze §3-C](design/design-freeze.md)；
+>   接口契约真源是 [03-interfaces.md](design/03-interfaces.md)，本文件只讲「怎么迁」。
+> - §3-C 未列出的模块（0.3 线新增：`context` / `provider_login` / `subscription` /
+>   `config` 等）不在稳定承诺清单内，升级时按实验层对待。
+> - 只记录真实发生过的变更：条目来源是 CHANGELOG 与合并的代码，不写计划。
+
+## 0.1 → 0.2
+
+### M1 · 0.2.0 API 冻结：稳定 / 实验分层生效
+
+**改了什么**：0.2.0 起公共 API 分三层（稳定 / 实验 / 内部，design-freeze §3-C）。稳定层的
+破坏性变更需要一个 minor 版本的公告 + 迁移说明；实验层可随时调整；内部层（`_` 前缀）无承诺。
+
+**为什么**：0.1 的 API 全量无承诺，下游无法判断哪些 import 可以长期依赖。
+
+**怎么改**：按 §3-C 盘点自己的 import；实验层用适配层隔开，升级时只改适配层；依赖版本按线钉住。
+
+```diff
+- loop-graph-core
++ loop-graph-core~=0.2.0     # 稳定层只在 minor 内升级；实验层升级前先读 CHANGELOG
+```
+
+```python
+# 实验层（llm transport / toolkit / artifacts / testing）不要散落在业务里：
+from myapp.llm_adapter import make_llm   # 自己的适配层包住实验实现
+```
+
+**受影响 API 层**：全部（政策本身）；稳定层获得「一个 minor 公告」的承诺。
+
+### M2 · 0.2.0 `[langgraph]` extra 在 Python 3.10 上为空
+
+**改了什么**：`[langgraph]` extra 带上 `; python_version >= '3.11'` 环境标记。Python 3.10 上
+安装该 extra 不会装 langgraph，`HAS_LANGGRAPH` 为 `False`，引擎自动降级为 minigraph。
+
+**为什么**：`langgraph>=1.3` 要求 Python>=3.11；没有标记时 3.10 上的依赖解析直接失败。
+
+**怎么改**：3.10 用户显式接受 minigraph，或升级到 3.11+；CI 里期望 LangGraph 时断言
+`HAS_LANGGRAPH`，不要只看「pip 没报错」。
+
+```diff
+- # 以为装了 extra 就一定有 langgraph
++ from loop_graph_core.graph import HAS_LANGGRAPH
++ assert HAS_LANGGRAPH, "需要 Python>=3.11 且安装 [langgraph] extra"
+```
+
+**受影响 API 层**：安装口径；`HAS_LANGGRAPH` 属 `graph`（稳定）。
+
+### M3 · 0.2.1 CLI 输出统一 UTF-8（非 UTF-8 控制台）
+
+**改了什么**：`emit_json` / `runtime_error` 写流之前把 stdout/stderr 切到 UTF-8
+（`utf8_stream`；不支持 `reconfigure` 的流原样返回）。CLI 契约明确 stdout 是 UTF-8。
+
+**为什么**：Windows 非 UTF-8 控制台（CI 上是 cp1252）输出中文会抛 `UnicodeEncodeError`，
+成功路径变成崩溃。
+
+**怎么改**：所有读取框架 CLI 子进程输出的测试/脚本按 UTF-8 解码，不依赖本地代码页。
+
+```diff
+- result = subprocess.run(cmd, capture_output=True, text=True)
++ result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+```
+
+**受影响 API 层**：稳定（`cli`）。
+
+## 0.2 → 0.3
+
+### M4 · 0.3.0 共享脱敏加固（`redact_secrets`）
+
+**改了什么**：`redact` 规则扩展：键值对支持带引号 / JSON / 转义 / 未闭合的值；独立凭据前缀
+（`sk-`、`ghp_`、`xox…`）与不透明长串（≥16 字符、字母数字混合或含 base64 符号）都遮成 `***`。
+`failure.json` 的 traceback 与 LLM 错误摘要共用同一套规则。
+
+**为什么**：诊断文本可能被分享，旧规则漏掉 JSON 引号形式和裸 token。
+
+**怎么改**：不要断言「精确脱敏后的全文」；断言敏感值不出现。
+
+```diff
+- assert redact_secrets("commit 0123abcd4567efgh") == "commit 0123abcd4567efgh"
++ assert redact_secrets("commit 0123abcd4567efgh") == "commit ***"
++ assert "abc123" not in redact_secrets("token: abc123")
+```
+
+**受影响 API 层**：`redact` 未列 §3-C，无稳定承诺；消费方是 `session`（稳定）与 `llm`（实验）。
+
+### M5 · 0.3.0 dev extra 钉住 ruff（开发侧）
+
+**改了什么**：dev extra 从未钉版本的 `ruff` 改为 `ruff==0.17.8`。
+
+**为什么**：lint 可复现，不随最新规则漂移。
+
+**怎么改**：重装 dev extra；本地其他 ruff 版本会被替换；新规则报错先确认是不是版本差异。
+
+```diff
+- pip install ruff
++ pip install -e ".[dev]"   # ruff==0.17.8
+```
+
+**受影响 API 层**：开发侧，不涉及运行时 API。
+
+### M6 · 0.3.2 示例包收敛为 `full_demo`
+
+**改了什么**：打包切到 `full_demo`；`minimal_demo` / `review_loop` 两个示例包删除，能力全部
+并入 `python -m full_demo`。
+
+**为什么**：三份示例重复维护；`full_demo` 覆盖框架全部能力并跟随迭代。
+
+**怎么改**：命令换到 `full_demo` 的对应子命令；若作为包 import 过示例代码，迁移到
+`full_demo` 的模块。
+
+```diff
+- python -m minimal_demo --home /tmp/lgc run --thread-id demo-1 --seed 42
++ python -m full_demo --home /tmp/lgc session run --thread-id demo-1 --seed 42
+- python -m review_loop --home /tmp/rl run --thread-id r1 --topic 架构评审
++ python -m full_demo --home /tmp/rl review run --thread-id r1 --topic 架构评审
+```
+
+**受影响 API 层**：示例包（不是库 API；由 editable 安装提供）。
+
+### M7 · 0.3.3 `subscription`：CLI 兜底拒绝批处理 / PowerShell 垫片
+
+**改了什么**：新增 `subscription`（`OpenCodeServerLLM`）。HTTP 通道（urllib、禁用自动重定向）
+为主，`opencode api` CLI 兜底；CLI 兜底在启动前解析命令首段，命中批处理（`cmd`）或
+PowerShell（`powershell` / `pwsh`）垫片即拒绝并抛 `LLMPermanentError`：JSON 绝不经过命令解释器。
+
+**为什么**：Windows 上全局安装的 `opencode` 常常是 `.cmd` / `.ps1` 垫片，把含用户内容的 JSON
+交给解释器有注入风险。
+
+**怎么改**：优先设 `LOOP_OPENCODE_SERVER_URL` 走 HTTP；必须用 CLI 时把 `OPENCODE_BIN` 指向
+原生可执行文件（不是垫片）。
+
+```diff
+- # 只靠 PATH 上的 opencode.cmd
++ # 1) 首选 HTTP 通道
++ export LOOP_OPENCODE_SERVER_URL=http://127.0.0.1:4096
++ # 2) 或让 CLI 解析到原生可执行文件（不是 .cmd / .ps1 垫片）
++ export OPENCODE_BIN=/path/to/opencode.exe
+```
+
+**受影响 API 层**：`subscription` 未列 §3-C（0.3.3 新增）。
+
+### M8 · 0.3.4 `provider_login`：`auth list` 真调用 + 临时文件捕获
+
+**改了什么**：`OpenCodeAuthBackend` 真的追加 `auth list` 子命令（此前只启动裸 `opencode`，
+进入交互式 TUI 后永久等待）；`_run_auth_list` 改用临时文件捕获 stdout/stderr（孙进程继承管道
+写端时不再等不到 EOF）。超时仍终止进程树，超时读 `LOOP_PROVIDER_LOGIN_TIMEOUT`（缺省 10s）。
+
+**为什么**：旧实现会在真实环境挂死；管道捕获在有孙进程时也会挂住。
+
+**怎么改**：删掉围绕旧挂死的 workaround（外层 timeout、mock 交互进程）；测试改为用
+`register_backend` 注入 fake `LoginBackend`。
+
+```diff
+- proc = subprocess.run(["opencode"], capture_output=True, timeout=5)   # 旧行为：交互式，必然超时
++ from loop_graph_core.provider_login import require_provider_login
++ require_provider_login("opencode-go")     # 现在真的跑 `opencode auth list`
+```
+
+**受影响 API 层**：`provider_login` 未列 §3-C（0.3.0 新增）。
+
+### M9 · 0.3.5 `context`：`Match` 增加 `root` 字段（序列化键集变化）
+
+**改了什么**：`Match` 增加 `root: str | None = None`；`Match.to_dict()` 的固定键集从
+`file` / `line` / `text` 变为 `file` / `line` / `text` / `root`（单根检索 `root` 为 `None`）。
+`search_files` / `DocIndex` 的根参数接受单根或根序列：多根按根顺序聚合，命中带 `root`，
+`limit` 跨根共享。
+
+**为什么**：多知识库根检索时，下游需要知道命中所属的根。
+
+**怎么改**：消费 `to_dict()` 的代码接受 `root` 键；按键集精确断言的测试要更新；前三字段的
+位置参数构造不变。
+
+```diff
+- assert set(hit.to_dict()) == {"file", "line", "text"}
++ assert set(hit.to_dict()) == {"file", "line", "text", "root"}
++ assert hit.root is None            # 单根调用语义不变
+```
+
+```diff
+- matches = search_files(root_docs, keyword)
++ matches = search_files([root_docs, root_kb], keyword)   # 命中带 root；limit 跨根共享
+```
+
+**受影响 API 层**：`context` 未列 §3-C（0.3.0 新增）。
+
+## 0.3 → 0.4【下一 minor，未发布】
+
+> 以下条目均已合并到 main（#7 / #32 / #34 / #36 / #37 / #38 / #46 等），尚未随版本发布。
+
+### M10 · 并行分支（BSP 超步模型）
+
+**改了什么**：`GraphSpec.parallel_edges`（源 → 目标元组）表达 fan-out。一次 invoke = 若干
+超步：当前 frontier 的全部节点读同一快照执行，partial 统一按节点名升序经 reducer 合并；
+汇聚节点在同一超步被多条分支指向时只跑一次。两引擎的共同保证只有三条：**快照隔离**
+（同一超步互不可见）、**确定性合并**（写入按节点名升序）、**汇聚去重**。执行顺序不同：
+minigraph 顺序执行（按名序），LangGraph 在同一 superstep 里并发跑分支（完成顺序不定，
+只有写入合并顺序是确定的）→ **下游不要依赖分支的执行顺序或外部副作用顺序**。
+同一超步对同一键的多次写入必须有 reducer，否则 `StateValidationError`（歧义写，整批拒绝）。
+
+**为什么**：多路生成 / 验证、多源审查是真实需求（ADR 15 把 0.2 的 No-Go 改为 Go）。
+
+**怎么改**：用 `parallel_edges` 替换串行拼接；并行写同键时提供 `reducers`。
+
+```diff
+ spec = GraphSpec(
+     entry="start",
+     nodes={"start": start, "left": gen_a, "right": gen_b, "join": merge},
+-    edges={"start": "left", "left": "right", "right": "join"},
++    parallel_edges={"start": ("left", "right")},
++    edges={"left": "join", "right": "join"},
+ )
+-compiled = compile_graph(spec, max_steps=44)
++compiled = compile_graph(spec, max_steps=44, reducers={"log": operator.add})
+```
+
+**受影响 API 层**：稳定（`graph`）。
+
+### M11 · 递归预算改为「每超步 1 步」
+
+**改了什么**：`max_steps` / `recursion_limit` 按超步计：同一超步 N 个节点合计 1 步。
+无并行边的图每个超步至多 1 个节点，步数与旧版相同；并行图比「逐节点计」更宽。
+`recursion_limit(n, g) = longest_path(n, g) + 6` 公式不变。
+
+**为什么**：超步是执行单元，否则预算随分支数抖动，同一图在不同并行度下可跑步数不同。
+
+**怎么改**：并行图按「超步数」估算预算；旧图不用改。
+
+```diff
+- max_steps = 3 * 3                  # 旧口径：按节点次数估
++ max_steps = recursion_limit(3, 3)  # 按超步；并行图 N 个分支合计 1 步
+```
+
+**受影响 API 层**：稳定（`graph`）。
+
+### M12 · 并行可达节点不得有条件边
+
+**改了什么**：构造 `GraphSpec` 时，fan-out 源本身以及从任一 fan-out 目标可达的节点不得出现
+在 `conditional_edges`，否则 `GraphSpecError`。
+
+**为什么**：并行超步里路由输入不完整，两个引擎的路由快照无法保证一致（#46 M1）。
+
+**怎么改**：把路由放在 fan-out 之前，或让汇合节点直接写判定键、用静态边分流。
+
+```diff
+ spec = GraphSpec(
+     entry="fan",
+     nodes={"fan": fan_out, "a": gen_a, "b": gen_b, "join": join},
+     parallel_edges={"fan": ("a", "b")},
+-    conditional_edges={"a": route},   # GraphSpecError：a 从 fan-out 目标可达
+ )
+```
+
+**受影响 API 层**：稳定（`graph`）。
+
+### M13 · 超步末整份 state 校验（旧图可能从成功变 `StateValidationError`）
+
+**改了什么**：每个超步合并后对整份 state 跑 `validate_state`（`limits` / `enums` /
+`allowed_keys`；`phase` / `events` 等引擎自有键除外）。旧版校验初始 state 与节点写出的
+partial，但不在每步 reducer 合并后重新校验整份 state。
+
+**为什么**：reducer 累积后的结果同样可能超上限、越枚举或带未知键；不校验会静默产出非法 state。
+
+**怎么改**：检查 reducer 累积的键：给足 `limits`、枚举只产出允许值；reducer 自己做有界截断。
+失败时 `exc.state` 是超步开始前的 state。
+
+```diff
+- compiled = compile_graph(spec, max_steps=44, reducers=extract_reducers(MyState))
++ compiled = compile_graph(spec, max_steps=44, reducers=extract_reducers(MyState), limits={"log": 100})
+```
+
+```python
+def bounded_add(old: list[str], new: list[str]) -> list[str]:
+    return (old + new)[-100:]   # 有界 reducer：累积结果不越 limits["log"]
+```
+
+**受影响 API 层**：稳定（`graph`）。
+
+### M14 · `frontier` 成为引擎保留键
+
+**改了什么**：`ENGINE_OWNED_KEYS` 从 `phase` / `events` 扩为 `phase` / `events` / `frontier`。
+节点 partial 返回这些键会报错；失败现场 `exc.state` 可能带 `frontier`（失败超步的节点名单），
+每次 invoke 开始时清掉。
+
+**为什么**：recover 需要知道失败超步，才能整批重放。
+
+**怎么改**：业务 state 不要用 `frontier` 键；读 `exc.state` 时把它当引擎记账键。
+
+```diff
+- return {"frontier": compute_frontier(state)}
++ return {"work_frontier": compute_frontier(state)}
+```
+
+**并行的 recover 约束**：`resume --recover` 时，只有失败超步的 `frontier` 恰好等于某个
+fan-out 的全部目标（集合相等），`recover_phase` 才改为该 fan-out 源、整个失败超步重放
+（兄弟分支的写入已整批作废）；否则回退为「只补失败节点」，兄弟分支的写入不重做。
+白名单 `recoverable_phases` 仍按失败节点（`phase`）判定，在替换之前。重放会再次执行源节点，
+所以 **fan-out 源必须可重入 / 幂等**（计数、事件记账、外部写都要考虑），否则宁可只补失败节点。
+
+**受影响 API 层**：稳定（`graph` 的失败现场；`session` 的 `resume_thread` / recover 语义）；
+保留键清单见 [02-graph](design/02-graph.md) §2。
+
+### M15 · 异常层级统一（多继承分类标记）
+
+**改了什么**：框架自有异常统一挂到根 `LoopGraphError` + 五个分类标记（多继承 mixin）：
+`ConfigFailure` / `ExecutionFailure` / `ProtocolFailure` / `StorageFailure` /
+`ExternalServiceFailure`。类名、第一基类、导入路径不变；完整映射见 design-freeze §3-D。
+
+**为什么**：下游分诊只能靠互不相干的基类；根与分类让统一兜底、粗分诊同时成立。
+
+**怎么改**：旧代码无需改动。要兜全部框架异常用 `LoopGraphError`（不要 `Exception`）；
+精确捕获继续用原类名 / 原基类。
+
+```diff
+- except (ValueError, RuntimeError):     # 靠猜基类
++ except LoopGraphError:                 # 全部框架异常
+      handle()
+```
+
+```diff
+- except Exception:
++ except StorageFailure:                 # 只接存储 / 锁 / 会话 / 工件
+      retry_later()
+```
+
+```python
+from loop_graph_core.errors import LoopGraphError, StorageFailure
+```
+
+**受影响 API 层**：稳定与实验都涉及（异常分布在各模块）；承诺见 §3-D。
+
+### M16 · mypy 类型检查进入 CI（开发侧）
+
+**改了什么**：dev extra 加 `mypy==2.5.0`，`[tool.mypy]` 宽松起步（`check_untyped_defs` /
+`ignore_missing_imports` / `warn_unused_ignores`，按 `python_version = "3.10"`），CI 的 lint
+作业跑 `mypy src`（只查框架源码）。
+
+**为什么**：类型错误挡在 CI，0.x 内逐步收紧。
+
+**怎么改**：重装 dev extra；提交前跑 `mypy src`；新代码按 3.10 支持的最低语法写注解；
+`# type: ignore` 必须有必要且不许失效。
+
+```diff
+- pytest -q
++ pytest -q; ruff check .; mypy src
+```
+
+**受影响 API 层**：开发侧，不涉及运行时 API。
+
+### M17 · 覆盖率 70 硬门禁与单测 300s 超时（开发侧）
+
+**改了什么**：`[tool.coverage.report] fail_under = 70`：pytest-cov 自动读取该配置，覆盖率低于
+70% 的作业失败；`[tool.pytest.ini_options] timeout = 300` 加 dev extra 的 `pytest-timeout`：
+单个测试超过 300s 记为失败（带用例名），而不是挂死整个 job。
+
+**为什么**：覆盖率不倒退（0.3 线基线 71%，design-freeze §4）；挂死转为可取证的单测失败。
+
+**怎么改**：重装 dev extra，本地按 CI 命令跑覆盖率；低于阈值先补测试，不要降阈值。
+
+```bash
+pip install -e ".[dev]"
+python -m pytest -q --cov=loop_graph_core --cov-report=term-missing
+```
+
+- 只想看读数不触发门禁：加 `--cov-fail-under=0`。
+- 无系统 `patch` 的环境：8 项补丁落地测试跳过，读数约 63%（design-freeze §4）→ 装好
+  `patch` 可执行文件后重跑，不要为环境降阈值。
+- 单测超时：临时放宽用 `pytest -q --timeout=600`；长期慢测试应优化而不是长期调大。
+
+**受影响 API 层**：开发侧，不涉及运行时 API。
+
+## 弃用流程
+
+> 策略来源：design-freeze §3-C「弃用策略」与 §5「变更纪律」：0.x 内不静默删除；
+> 先记录，再保留至少一个 minor 版本。
+
+### 步骤
+
+1. **标记**：代码内 `warnings.warn("... 将在 0.x 移除，改用 ...", DeprecationWarning, stacklevel=2)`；
+   docstring 写明替代方案与计划移除版本。
+2. **记录**（三处都是必需，缺一不可）：design-freeze 登记（符号 / 替代 / 首次公告版本 /
+   最早删除版本）+ CHANGELOG `### Deprecated`（同字段）+ 本迁移指南一条（四段格式）。
+3. **保留**：至少跨一个 minor 版本；期间行为不变，只发 warning。
+4. **删除**：下一个 minor 起移除，CHANGELOG `### Removed`，迁移指南补上替代方案。
+
+版本示例：稳定 API `foo` 在 **0.4.0** 首次公告（warning + docstring + 三处记录），最早在
+**0.5.0** 删除（至少保留一个 minor）；0.4.x 补丁版本只修 bug，不提前删除。
+
+`DeprecationWarning` 默认在 `__main__` 之外不显示，所以 docstring、CHANGELOG 与迁移指南才是
+可发现渠道；测试必须主动断言 warning。
+
+### 检查清单
+
+- [ ] 代码内 `DeprecationWarning`，带 `stacklevel=2`，消息含替代方案与计划移除版本
+- [ ] docstring 标注 deprecated（替代方案 + 移除版本）
+- [ ] design-freeze 已登记（符号 / 替代 / 首次公告版本 / 最早删除版本）
+- [ ] CHANGELOG `### Deprecated` 记录（版本 / 符号 / 替代 / 计划移除）
+- [ ] 迁移指南条目（改了什么 / 为什么 / 怎么改 / 受影响 API 层）
+- [ ] 引入与移除至少隔一个 minor（版本号同时写在 design-freeze、CHANGELOG 与代码消息里）
+- [ ] 测试用 `pytest.warns(DeprecationWarning)` 锁定 warning，旧行为的测试仍然绿
+- [ ] 移除时：CHANGELOG `### Removed` + 全仓 grep 无残留引用
+
+### 当前在途弃用
+
+无（0.4 线，2026-12-22 核对：`rg -n "DeprecationWarning" src/` 零匹配）。

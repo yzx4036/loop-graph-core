@@ -72,6 +72,7 @@ pip install "loop-graph-core[langgraph]" # 可选：真正的 LangGraph 执行�
 | [design/01-requirements](docs/design/01-requirements.md) | FR/NFR 与可测判据 |
 | [design/02-graph](docs/design/02-graph.md) | 图、state、双引擎 parity、门禁/恢复 |
 | [design/03-interfaces](docs/design/03-interfaces.md) | Python API / CLI / JSON 契约 |
+| [MIGRATION](docs/MIGRATION.md) | 版本迁移指南与弃用流程 |
 | [design/04-architecture](docs/design/04-architecture.md) | 分层、模块、依赖、测试 |
 | [design/06-scaffold-guide](docs/design/06-scaffold-guide.md) | 下游从零启动 |
 | [usage](docs/usage.md) | 使用手册 |
@@ -80,8 +81,14 @@ pip install "loop-graph-core[langgraph]" # 可选：真正的 LangGraph 执行�
 
 ## 状态
 
-`0.2.0`：LangGraph-first 框架 + 脚手架级能力（115 项测试全绿，API 冻结）。
-API 在 0.2 前可调整；下游迁移与 CI 矩阵见 [05-milestones](docs/design/05-milestones.md)。
+当前已发布 **v0.3.5**；`0.4` 是未发布的开发线（并行分支、异常层级、覆盖率与类型检查门禁等，
+见 [MIGRATION](docs/MIGRATION.md)）。
+`0.2.0` 是历史上的 API 冻结里程碑（稳定 / 实验分层，见 [design-freeze](docs/design/design-freeze.md) §3-C）；
+`0.x` 阶段 API 仍可调整，下游迁移与 CI 矩阵见 [05-milestones](docs/design/05-milestones.md)。
+
+## 贡献
+
+欢迎 issue 与 PR：开发环境、门禁与提交规范见 [CONTRIBUTING](CONTRIBUTING.md)；安全问题请按 [SECURITY](SECURITY.md) 私下报告（不要公开 exploit）；社区行为准则见 [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md)。
 
 ## 许可
 

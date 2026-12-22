@@ -26,6 +26,8 @@ jobs:
       - run: ruff check .
       # 类型检查只覆盖框架源码（src/），examples/tests 起步不查；配置见 [tool.mypy]。
       - run: mypy src
+      # API 参考必须能生成（不设内容门禁）；生成物不入库。
+      - run: python scripts/build-api-docs.py
 
   test:
     # 零依赖基线：不装 langgraph，parity 只跑 minigraph。

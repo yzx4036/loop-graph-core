@@ -14,3 +14,6 @@ htmlcov/
 
 # 线程目录（demo / 下游运行产物）
 .loop-graph-core/
+
+# 自动生成的 API 参考（scripts/build-api-docs.py；源在 docstring）
+docs/api/

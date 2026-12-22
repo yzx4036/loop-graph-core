@@ -1,0 +1,98 @@
+# 贡献指南
+
+> 先读：[usage](docs/usage.md)（安装与使用）、[MIGRATION](docs/MIGRATION.md)（版本变更与弃用流程）、
+> [03-interfaces](docs/design/03-interfaces.md)（接口契约）。文档与代码不一致时以代码为准，并视为文档缺陷。
+
+## 1. 开发环境
+
+需要 Python >= 3.10（CI 矩阵：Ubuntu 与 Windows 覆盖 3.10 / 3.12 / 3.14，macOS 只跑 3.12；LangGraph 执行器要求 3.11+）。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows：.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"            # 开发基线
+# 可选：
+pip install -e ".[dev,langgraph]"  # 真正的 LangGraph 执行器（Python >= 3.11）
+pip install -e ".[dev,cdp]"        # CDP 调试客户端的 WebSocket 传输
+```
+
+运行时零依赖：不装任何第三方依赖也能跑（minigraph 引擎）。
+
+## 2. 门禁（与 CI 一致）
+
+提交前在本地跑与 `.github/workflows/ci.yml` 相同的命令（Windows 上 `.venv/bin/` 换成 `.venv\Scripts\`）：
+
+| 检查 | 命令 | CI 作业 |
+|---|---|---|
+| 测试 | `pytest -q` | `test`（Ubuntu/Windows × py3.10/3.12/3.14；macOS 仅 3.12，共 7 个组合） |
+| Lint | `ruff check .` | `lint` |
+| 类型 | `mypy src`（只查框架源码，配置见 `[tool.mypy]`） | `lint` |
+| API 文档可生成 | `python scripts/build-api-docs.py`（产物 `docs/api/` 不入库） | `lint` |
+| 覆盖率 | `python -m pytest -q --cov=loop_graph_core --cov-report=term-missing`（阈值 70，见 `[tool.coverage.report]`） | `coverage` |
+| LangGraph parity | 见下方可复制命令 | `test-langgraph` |
+
+未安装 LangGraph 时只跑 minigraph，parity 测试按能力跳过；无系统 `patch` 的环境会跳过补丁落地测试。
+
+LangGraph 门禁（与 `test-langgraph` 作业等价，需 Python >= 3.11）：
+
+```bash
+pip install -e ".[dev,langgraph]"
+python -c "from loop_graph_core.graph import HAS_LANGGRAPH; assert HAS_LANGGRAPH, 'langgraph extra did not install'"
+pytest -q
+python -m full_demo --home /tmp/lgc-demo --engine langgraph session run --thread-id ci-lg --seed 42
+python -m full_demo --home /tmp/lgc-demo --engine minigraph session run --thread-id ci-mini --seed 42
+```
+
+Windows 上把 `/tmp/lgc-demo` 换成 `$env:TEMP\lgc-demo`。
+
+## 3. 提交规范
+
+格式：`<type>: <中文描述>`，type 取 `feat` / `fix` / `docs` / `test` / `chore` / `refactor`。
+
+| type | 用于 |
+|---|---|
+| `feat` | 新能力 |
+| `fix` | 修 bug |
+| `docs` | 文档 |
+| `test` | 测试 |
+| `chore` | 构建、依赖、杂务 |
+| `refactor` | 不改行为的重构 |
+
+```text
+feat: 并行分支 BSP 执行（#38）
+fix: provider_login 真正追加 auth list
+docs: 迁移指南与弃用流程（#40）
+```
+
+一个提交一件事。语义变更（合并、校验、异常、退出码、JSON 字段、环境变量）必须带 parity 测试
+与迁移说明（[MIGRATION](docs/MIGRATION.md)），并按 [design-freeze](docs/design/design-freeze.md) §5 先更新设计文档。
+
+## 4. 分支与三锻流程
+
+从 `main` 切工作分支（`feature/<slug>` 或任务目录名），完成后合回 `main`。三锻分工：
+
+1. **main（编排）**：拆票、写规格、验收、提交；
+2. **coder**：按规格编码，不自作主张扩范围；
+3. **Codex（对抗）或备援**：独立回审、对抗测试（不信任自述，按产物复核）；
+4. **main 验收**：定向复审后合入。
+
+入口：大改先开 issue 对齐口径；三锻任务记录见 `docs/.threeforge/tasks/`（下一节）。
+0.x 阶段 API 可调整，但稳定层的破坏性变更需要一个 minor 版本的公告（design-freeze §3-C）。
+
+## 5. 任务目录约定
+
+三锻任务记录在 `docs/.threeforge/tasks/`（详见该目录的 `README.md`）：
+
+```text
+docs/.threeforge/tasks/
+├── TODO.md                          # 台账：进行中 / 待办 / 已完成
+├── _template/                       # task.json / status.json / requirements.md
+└── <YYYYMMDD>-v<version>-<slug>/     # 每次任务一个目录，如 20261221-v035-demo
+```
+
+- 新任务：复制 `_template/` → 按命名建目录 → `task.json` 填 `x-issues` → `TODO.md` 登记；
+- 状态链：`pending → implementing → acceptance →（failed → rework 循环）→ accepted_pending_commit
+  → committed_pending_report → completed`，另有 `blocked` / `dropped`；
+- 收尾：`status.json` 置 `completed`，`TODO.md` 移入已完成区。
+
+任务目录只放单次执行记录，不放长期知识；迭代排期见 `docs/design/05-milestones.md`。

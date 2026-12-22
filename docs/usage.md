@@ -256,7 +256,12 @@ for chunk in llm.stream(system, user):
 ```bash
 .venv/bin/pytest -q
 .venv/bin/ruff check .
+.venv/bin/python scripts/build-api-docs.py   # 生成 API 参考到 docs/api/（需 dev 依赖 pdoc；生成物不入库）
 ```
+
+API 参考由 `src/loop_graph_core/**` 的 docstring 经 pdoc 自动生成，是
+[design/03-interfaces.md](design/03-interfaces.md) 手写契约的补充而非替代：手写文档保留为设计真源，
+自动页面用于逐模块核对签名与说明；两者不一致时以源码为准，并回头修手写文档。
 
 ## 6. 排障
 
