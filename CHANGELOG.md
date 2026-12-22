@@ -3,6 +3,44 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.4.0 - 2026-12-23
+
+### Added
+
+- **并行分支**（#7 ADR 15 / #38 / #37 / #46）：`GraphSpec.parallel_edges`、BSP 超步执行、批次 reducer
+  （同键按节点名升序）、无 reducer 并行多写拒绝、每超步 1 步预算、双引擎 parity；并行可达节点禁用条件边、
+  复源歧义时恢复拒绝。
+- **通用对外配置骨架**（#15）：`FrameworkConfig`（子类扩展、`extra` 兜底、`FIELD_PARSERS`）、相对/绝对
+  路径解析；上下文检索支持多知识库根（`Match.root`）。
+- **决策原语**（#42）：JEV 兼容的 `Question`（choice / noul / score）→ 概率 + 置信度，确定性启发式与
+  LLM 后端，零依赖。
+- **可观测性钩子**（#35）：`Observability` 协议、`Noop` 默认、`safe_*` 守卫；图/会话/存储/LLM/工具循环埋点。
+- **统一异常层级**（#36）：`LoopGraphError` 根 + 配置/执行/协议/存储/外部服务分类标记（旧捕获语义不变）。
+- **类型检查**（#34）：mypy 接入 CI。
+- **文档与生态**（#39 / #40 / #41）：API 参考自动生成、`docs/MIGRATION.md`、CONTRIBUTING / SECURITY /
+  CODE_OF_CONDUCT。
+- **发布治理**（#50）：dependabot、CodeQL、SPDX SBOM + provenance attestation、示例独立发行
+  （`loop-graph-full-demo`，仅仓库内安装）、wheel 干净环境冒烟、extras 安装矩阵。
+- **质量补强**（#51）：模块级覆盖率下限 + fail-closed 门禁、CDP 专项作业、nightly 矩阵、skip 基线。
+
+### Changed
+
+- 开发线版本体系：`0.4.0.dev0` → 发布 `0.4.0`；发布门禁要求 tag == pyproject == `__version__` == 产物名，
+  且拒绝 `.dev` 版本；release `verify` 继承全部门禁。
+- `thread_id` 规则：拒绝 Windows 保留设备名（含上标形式）与结尾点/空格。
+- 恢复语义：失败超步整步重放（`frontier_source`），旧检查点在源不唯一时拒绝恢复；
+  `recoverable_phases` 缺省统一为不限制。
+- 子进程环境 = `os.environ` + 覆盖项；CLI 兜底按平台命令行上限拒绝并提示 HTTP 通道。
+- macOS CI 矩阵收窄为 py3.12（arm64 runner 容量）；dev 依赖钉版（ruff/pytest 系列等）。
+
+### Fixed
+
+- 并行 recover 源错选、`recover_count` 负数/谱系绕过、旧失败元数据被新失败继承。
+- Windows 读句柄导致 `os.replace` 失败（有界重试）、线程锁两阶段超时预算。
+- SSE / DAP / CDP / 登录捕获的摄取上限、`run_cmd` 错误模型、补丁回滚漂移检测、`api_key` repr/pickle 泄漏、
+  诊断落盘只保留安全摘要。
+- 接口文档与真实 API 的自动对账（14 模块 / 153 导入 / 签名校验）。
+
 ## 0.3.5 - 2026-12-21
 
 ### Added
