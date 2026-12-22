@@ -37,7 +37,7 @@
 | O3 | LLM 流式 | 已交付：`llm.stream()`（SSE、首块前重试、读取上限、脱敏），0.2.0 | 已收口 |
 | O4 | CI 矩阵 | 已交付：3 OS × Python 3.10/3.12/3.14 + langgraph 作业（`.github/workflows/ci.yml`） | 已收口 |
 | O5 | API 冻结 | 已定稿：分层与弃用策略见 §3-C，随 0.2.0 发布 | 已收口 |
-| O6 | 包发布 | 已定：**暂不发布到索引**；CHANGELOG 与版本策略已落地（启用方式见 §3-B） | 已收口 |
+| O6 | 包发布 | **已推翻（2026-12-22，#31）**：发布到 PyPI（Trusted Publishing）；商业底座需要标准安装渠道。仓库侧已就绪，外部前置与启用步骤见 §3-B | 仓库侧就绪；PyPI 侧配置待所有者 |
 | O7 | `Runtime` 扩展 | 定案：不加（§3-B T4，业务依赖用 `partial`/闭包注入） | 已收口 |
 | O8 | 补丁 verify | 定案：不做通用 verify（§3-B T5；将来若做走中性 `probe_patch`） | 已收口 |
 
@@ -53,7 +53,7 @@
 | T6 | 0.2 API 分层 | 见 §3-C | 先分层，冻结在 BFL 迁移反馈之后 |
 | BFL `phase` 冲突 | BFL 改用独立控制字段（如 `mode`） | **BFL 改字段名**，框架不支持可配置 `phase_key`/`events_key` | `phase` 是框架的公共记账契约；为单个下游加永久旋钮违背简约原则。旧 state 用兼容读取过渡 |
 | LangGraph 原生能力 | interrupt / checkpointer / 并行 | **0.2 No-Go**（`07-langgraph-native.md`） | interrupt 需 checkpointer 且与现有门禁协议重复；并行需要改规格模型与确定性 reducer 契约；下游当前无需求 |
-| 包发布 | PyPI 凭据 | **暂不发布**（2026-12-19 确认）：下游用 git tag / Release wheel 安装；`.github/workflows/release.yml` 保留，PyPI 配好 trusted publisher 后把仓库变量 `PYPI_TRUSTED_PUBLISHING` 置 `true` 即可启用 | 无外部依赖即可用；需要标准安装时再启用 |
+| 包发布 | PyPI 凭据 | **已推翻（2026-12-22，#31）：发布到 PyPI**，商业底座需要标准安装渠道。仓库侧已就绪：`.github/workflows/release.yml` 走 Trusted Publishing（OIDC，不保存 token）。启用步骤：① PyPI 侧为 `loop-graph-core` 加 trusted publisher（项目尚未创建时加 pending publisher）：Owner `yzx4036`、Repository `loop-graph-core`、Workflow `release.yml`、Environment `pypi`；② 仓库变量 `PYPI_TRUSTED_PUBLISHING=true`；③ 推 `v*` tag（或手动触发）。未启用前下游仍用 git tag / Release wheel | 凭据不再阻塞（OIDC）；只差 PyPI / 仓库侧一次性配置 |
 
 ## 3-C. API 稳定度分层（T6 草案）
 
@@ -81,8 +81,8 @@
 | 10 | Codex 对抗审查（T10/T11 diff） | 首轮 `adjust`（5 must_fix）→ 定向复核再 3 must_fix → 全部闭合 |
 | 11 | `pytest -q --cov=loop_graph_core --cov-report=term`（0.3 线基线，2026-12-20） | `71%`（2704 stmts / 697 miss / 936 branch / 164 brpart；188 passed, 1 skipped） |
 
-> 覆盖率读数与环境有关：无系统 `patch` 可执行文件时 8 项跳过 → `63%`（180 passed, 9 skipped）。
-> CI（ubuntu runner 有 patch）按 71% 量级；阈值暂不设硬门，基线稳定后再定。
+> 覆盖率口径：branch coverage，`source = ["loop_graph_core"]`（`[tool.coverage.run]`）。阈值 `fail_under = 70` 已写入 `[tool.coverage.report]`（#32）：pytest-cov 未显式传 `--cov-fail-under` 时会自动读取该配置，CI 的 coverage 作业低于阈值即失败。
+> 基线 71%（0.3 线，2026-12-20，CI 同量级环境）。读数与环境有关：无系统 `patch` 可执行文件时 8 项跳过 → `63%`（180 passed, 9 skipped）——该环境不满足阈值属预期，应补环境而不是降阈值。
 
 环境：macOS（darwin），Python 3.14.6，pytest 9.2.0，ruff 0.17.8，langgraph 1.3.4。
 

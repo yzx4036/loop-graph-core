@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from skip_reasons import MISSING_LANGGRAPH, config_missing
 
 from loop_graph_core.graph import HAS_LANGGRAPH
 from loop_graph_core.store import (
@@ -35,9 +36,7 @@ DAGS_DIR = REPO_ROOT / "examples" / "full_demo" / "dags"
 EXAMPLE_SPECS = ("happy_path.json", "fix_path.json")
 ENGINES = ["minigraph"] + (["langgraph"] if HAS_LANGGRAPH else [])
 #: 双引擎一致性测试必须两个引擎都在场；单引擎环境显式 skip（`pytest -rs` 可见原因）。
-requires_langgraph = pytest.mark.skipif(
-    not HAS_LANGGRAPH, reason="未安装 langgraph：跳过双引擎一致性比较"
-)
+requires_langgraph = pytest.mark.skipif(not HAS_LANGGRAPH, reason=MISSING_LANGGRAPH)
 
 THREAD_ID = "demo-1"
 
@@ -199,7 +198,7 @@ def test_subscription_commands_report_missing_server_config():
 
 @pytest.mark.skipif(
     not (os.environ.get("LOOP_OPENCODE_SERVER_URL") and os.environ.get("LOOP_OPENCODE_AUTH")),
-    reason="缺少真实 OpenCode server 地址 / Authorization 环境变量",
+    reason=config_missing("未配置真实 OpenCode server（地址 / Authorization）"),
 )
 def test_subscription_real_models_when_configured():
     """有本地服务配置时执行真实模型列表请求；缺配置时明确 skip。"""

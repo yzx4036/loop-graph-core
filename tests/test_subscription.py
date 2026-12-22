@@ -7,21 +7,28 @@ import http.server
 import io
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
 import traceback
 import urllib.error
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from skip_reasons import WINDOWS_ONLY, config_missing
 
 from loop_graph_core import subscription
 from loop_graph_core.llm import LLMPermanentError, LLMResponseError, LLMTransientError
-from loop_graph_core.provider_login import Integration, ProviderLoginError, require_provider_login
+from loop_graph_core.provider_login import (
+    Integration,
+    ProviderLoginError,
+    ProviderLoginStatus,
+    provider_login_status,
+)
 from loop_graph_core.subscription import (
     DEFAULT_LOGIN_PROVIDER,
     ENV_MODEL,
@@ -669,7 +676,7 @@ def test_cli_native_executable_roundtrips_special_prompt(tmp_path):
     assert llm.complete("sys", SPECIAL_PROMPT) == f"sys\n\n{SPECIAL_PROMPT}"
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows .cmd 垫片")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 def test_cli_batch_shim_is_rejected_before_launch(tmp_path):
     """批处理垫片会把 JSON 交给 cmd.exe：启动前安全拒绝，垫片不得被执行。"""
     shim = tmp_path / "opencode.cmd"
@@ -756,7 +763,95 @@ def _process_exited(pid: int, *, wait_s: float = 5.0) -> bool:
     return False
 
 
-def test_cli_timeout_terminates_spawned_tree(tmp_path):
+def _kill_pid(pid: int) -> None:
+    """测试收尾：杀掉 pid（Windows 连子树一起，POSIX 用 SIGKILL）。"""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False)
+    else:
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass
+
+
+def _kill_spawned(pid_file: Path) -> None:
+    """收尾：杀掉脚本派生的长命子进程（pid 文件缺失 / 未写完时静默）。"""
+    try:
+        text = pid_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return
+    if text.isdigit():
+        _kill_pid(int(text))
+
+
+def _run_bounded(action, *, limit: float = 15.0):
+    """独立 watchdog：``action`` 在 daemon 线程里跑，``limit`` 内未返回即主动失败。
+
+    与 :func:`_wait_for_pid` 的启动等待分开计：即使清理永久阻塞，测试也会在
+    固定上界内失败并继续收尾，而不是挂死整个 pytest。
+    """
+    outcome: dict[str, object] = {}
+
+    def worker() -> None:
+        try:
+            outcome["result"] = action()
+        except BaseException as exc:  # noqa: BLE001 - 原样带回主线程
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=worker, daemon=True, name="bounded-op")
+    thread.start()
+    thread.join(limit)
+    if thread.is_alive():
+        pytest.fail(f"操作在 {limit:g}s watchdog 内未返回")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("result")
+
+
+def test_run_bounded_fails_hanging_operation():
+    """watchdog 自检：永不返回的操作在固定上界内失败，而不是挂死。"""
+    with pytest.raises(pytest.fail.Exception, match="watchdog"):
+        _run_bounded(lambda: threading.Event().wait(0.5), limit=0.05)
+
+
+def _install_ready_timeout(
+    monkeypatch, pid_file: Path, *, ready: threading.Event, timed_out: threading.Event
+) -> dict[str, object]:
+    """把 CLI 进程的 ``communicate`` 换成「子进程就绪后才报超时」的同步桩。
+
+    直接赌 1s 内完成解释器启动 + 派生子进程在高负载下会抖：这里等 pid 文件
+    出现（事件驱动）再抛 ``TimeoutExpired``，超时清理路径照常走真实进程树。
+    ``ready`` / ``timed_out`` 分别标记「PID 就绪」与「进入超时清理」两个阶段。
+    返回记录盒：``timeout`` 是被测代码传给 ``communicate`` 的原始参数。
+    """
+    real_popen = subprocess.Popen
+    box: dict[str, object] = {"fired": False}
+
+    def factory(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        command = args[0] if args else kwargs.get("args")
+        if isinstance(command, (list, tuple)) and command and "taskkill" in str(command[0]).lower():
+            return process
+        real_communicate = process.communicate
+
+        def communicate(timeout=None):
+            if not box["fired"]:
+                box["timeout"] = timeout
+                _wait_for_pid(pid_file, wait_s=10.0)  # 事件驱动：子进程已写出 pid
+                ready.set()
+                box["fired"] = True
+                timed_out.set()
+                raise subprocess.TimeoutExpired(cmd=command, timeout=timeout)
+            return real_communicate(timeout=timeout)
+
+        process.communicate = communicate
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", factory)
+    return box
+
+
+def test_cli_timeout_terminates_spawned_tree(tmp_path, monkeypatch):
     """超时必须终止整棵进程树并作有界回收：派生进程持管道时 communicate 会永不返回。"""
     pid_file = tmp_path / "child.pid"
     script = _write_cli(
@@ -771,13 +866,20 @@ def test_cli_timeout_terminates_spawned_tree(tmp_path):
     llm = OpenCodeServerLLM(
         timeout=1.0, env=_cli_env(script), backends=[_logged_in_backend()]
     )
-    started = time.monotonic()
-    with pytest.raises(LLMTransientError):
-        llm.complete("s", "u")
-    elapsed = time.monotonic() - started
-    assert elapsed < 15, f"超时清理必须及时返回，实际 {elapsed:.1f}s"
-    pid = _wait_for_pid(pid_file)
-    assert _process_exited(pid), "派生的长命子进程未被清理"
+    ready = threading.Event()
+    timed_out = threading.Event()
+    box = _install_ready_timeout(monkeypatch, pid_file, ready=ready, timed_out=timed_out)
+    try:
+        with pytest.raises(LLMTransientError):
+            # 完整调用由独立 watchdog 包裹：清理失去上界时在 15s 内主动失败。
+            _run_bounded(lambda: llm.complete("s", "u"), limit=15.0)
+        assert box["timeout"] == pytest.approx(1.0)  # 超时取自 llm.timeout
+        # 两个阶段都发生过：先等 PID 就绪，再进入超时清理。
+        assert ready.is_set() and timed_out.is_set()
+        pid = _wait_for_pid(pid_file)
+        assert _process_exited(pid), "派生的长命子进程未被清理"
+    finally:
+        _kill_spawned(pid_file)  # 失败路径也不遗留长命子进程
 
 
 # --------------------------------------------------------------------------- #
@@ -848,14 +950,78 @@ def test_never_reads_credentials(tmp_path):
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.skipif(
-    not os.environ.get(ENV_SERVER_URL), reason=f"未设置 {ENV_SERVER_URL}（真实 server 集成测试）"
+def _exercise_real_server(
+    *,
+    server_url: str | None,
+    status: ProviderLoginStatus | None,
+    complete: Callable[[], str],
+) -> str:
+    """真实 server 用例主体：缺配置跳过（统一前缀）、查询失败必须失败、已登录才生成。
+
+    ``ProviderLoginError`` 同时覆盖「未登录 / 缺配置」与「登录查询本身出错」
+    （CLI 超时、OSError 等）：前者用 ``config_missing`` 跳过，后者不能被跳过
+    掩盖成环境问题。
+    """
+    if not server_url:
+        pytest.skip(config_missing(f"未设置 {ENV_SERVER_URL}（真实 server 集成测试）"))
+    assert status is not None  # 有 server 地址时调用方必须给出登录状态
+    if status.logged_in:
+        return complete()
+    if status.error is not None:
+        pytest.fail(f"登录查询失败（不是未登录）：{status.error}")
+    pytest.skip(config_missing(f"未登录 {DEFAULT_LOGIN_PROVIDER}"))
+
+
+@pytest.mark.parametrize(
+    ("server_url", "status", "outcome"),
+    [
+        pytest.param(None, None, "skip", id="url-missing"),
+        pytest.param(
+            "http://127.0.0.1:9", ProviderLoginStatus("opencode-go", False), "skip", id="not-logged-in"
+        ),
+        pytest.param(
+            "http://127.0.0.1:9",
+            ProviderLoginStatus("opencode-go", False, error="`opencode auth list` 超时（10s）"),
+            "fail",
+            id="query-timeout",
+        ),
+        pytest.param(
+            "http://127.0.0.1:9",
+            ProviderLoginStatus("opencode-go", True, source="stored"),
+            "generate",
+            id="logged-in",
+        ),
+    ],
 )
+def test_real_server_gate_matrix(server_url, status, outcome):
+    """四种前置状态：URL 缺失 / 未登录统一前缀跳过，查询出错失败，已登录执行生成。"""
+    generated: list[str] = []
+
+    def complete() -> str:
+        generated.append("generated")
+        return "正常"
+
+    if outcome == "skip":
+        with pytest.raises(pytest.skip.Exception) as info:
+            _exercise_real_server(server_url=server_url, status=status, complete=complete)
+        assert str(info.value).startswith("配置缺失：")  # 统一前缀
+        assert generated == []
+    elif outcome == "fail":
+        with pytest.raises(pytest.fail.Exception, match="登录查询失败"):
+            _exercise_real_server(server_url=server_url, status=status, complete=complete)
+        assert generated == []
+    else:
+        assert _exercise_real_server(server_url=server_url, status=status, complete=complete) == "正常"
+        assert generated == ["generated"]
+
+
 def test_real_server_generation():
-    try:
-        require_provider_login(DEFAULT_LOGIN_PROVIDER)
-    except ProviderLoginError as exc:
-        pytest.skip(str(exc))
-    llm = OpenCodeServerLLM()
-    text = llm.complete("你是测试助手。", "只回复两个字：正常")
+    """有真实 server 配置时执行模型请求；未登录明确跳过，查询失败必须失败。"""
+    server_url = os.environ.get(ENV_SERVER_URL)
+    status = provider_login_status(DEFAULT_LOGIN_PROVIDER) if server_url else None
+    text = _exercise_real_server(
+        server_url=server_url,
+        status=status,
+        complete=lambda: OpenCodeServerLLM().complete("你是测试助手。", "只回复两个字：正常"),
+    )
     assert text.strip()

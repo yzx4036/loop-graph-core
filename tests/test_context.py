@@ -7,6 +7,7 @@ import tracemalloc
 from pathlib import Path
 
 import pytest
+from skip_reasons import PLATFORM_UNSUPPORTED
 
 from loop_graph_core.context import (
     DocIndex,
@@ -46,7 +47,7 @@ def _symlink_or_skip(target: Path, link: Path) -> None:
     try:
         os.symlink(target, link)
     except (OSError, NotImplementedError):
-        pytest.skip("当前平台 / 权限不允许创建符号链接")
+        pytest.skip(PLATFORM_UNSUPPORTED)
 
 
 # --- search_files ------------------------------------------------------------

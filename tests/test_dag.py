@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
+from skip_reasons import MISSING_LANGGRAPH
 
 from loop_graph_core.graph import (
     DAG_SCHEMA_VERSION,
@@ -33,9 +34,7 @@ from loop_graph_core.graph import (
 
 ENGINES = ["minigraph"] + (["langgraph"] if HAS_LANGGRAPH else [])
 #: 双引擎一致性测试必须两个引擎都在场；单引擎环境显式 skip（`pytest -rs` 可见原因）。
-requires_langgraph = pytest.mark.skipif(
-    not HAS_LANGGRAPH, reason="未安装 langgraph：跳过双引擎一致性比较"
-)
+requires_langgraph = pytest.mark.skipif(not HAS_LANGGRAPH, reason=MISSING_LANGGRAPH)
 
 
 def make_spec(**overrides: Any) -> dict[str, Any]:

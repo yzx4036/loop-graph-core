@@ -65,7 +65,7 @@ jobs:
           python -m full_demo --home "$RUNNER_TEMP/demo-home" --engine minigraph session run --thread-id ci-mini --seed 42
 
   coverage:
-    # 覆盖率读数：只记录，不设失败阈值（暂时）。
+    # 覆盖率门禁：阈值 fail_under = 70（pyproject [tool.coverage.report]，#32），低于阈值本作业即失败。
     name: coverage (ubuntu, py3.12)
     runs-on: ubuntu-latest
     steps:

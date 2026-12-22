@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 
 import pytest
+from skip_reasons import MISSING_PATCH
 
 from loop_graph_core.toolkit import (
     PatchApplyError,
@@ -21,7 +22,7 @@ MODIFY = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
 CREATE = "--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+hello\n"
 DELETE = "--- a/a.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-one\n"
 
-requires_patch = pytest.mark.skipif(find_patch() is None, reason="system 'patch' not available")
+requires_patch = pytest.mark.skipif(find_patch() is None, reason=MISSING_PATCH)
 
 
 # --- 解析 --------------------------------------------------------------------

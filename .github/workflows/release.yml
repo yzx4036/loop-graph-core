@@ -1,13 +1,16 @@
 name: Release
 
-# 只在版本 tag 上发布（例如 v0.1.2）。构建并校验 sdist/wheel 后，
+# 默认在版本 tag 上发布（例如 v0.1.2；也可手动触发）。构建 sdist/wheel 后，
 # 通过 PyPI Trusted Publishing（OIDC）发布，不保存任何 API token。
 #
-# 一次性配置（PyPI 侧，由项目所有者完成）：
-#   1. PyPI → Your projects → loop-graph-core → Publishing → Add a trusted publisher
+# 一次性配置（由项目所有者完成）：
+#   1. PyPI 侧加 trusted publisher（项目尚未创建时加 pending publisher）：
+#      - 项目已存在：Your projects → loop-graph-core → Publishing → Add a trusted publisher
+#      - 项目尚未创建：https://pypi.org/manage/account/publishing/
 #   2. Publisher: GitHub Actions
 #      Owner: yzx4036   Repository: loop-graph-core
 #      Workflow: release.yml   Environment: pypi
+#   3. 仓库 Settings → Variables → Actions：PYPI_TRUSTED_PUBLISHING = true
 on:
   push:
     tags: ["v*"]

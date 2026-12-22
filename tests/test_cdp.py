@@ -18,6 +18,7 @@ import urllib.request
 from collections import deque
 
 import pytest
+from skip_reasons import MISSING_NODE, MISSING_WEBSOCKET
 
 from loop_graph_core.debug import CDPClient, CDPError
 
@@ -141,16 +142,33 @@ class GatedSendTransport(FakeTransport):
         super().send(payload)
 
 
-class SlowSendTransport(FakeTransport):
-    """写固定耗时 ``delay``：用来验证收响应只用剩余预算。"""
+class _FakeClock:
+    """可控单调时钟：测试显式推进，模拟写入耗时而不真实睡眠。"""
 
-    def __init__(self, delay: float):
+    def __init__(self, now: float = 1000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class _ConsumingSendTransport(FakeTransport):
+    """send 推进假时钟（模拟写入耗时），recv 立即报读超时。"""
+
+    def __init__(self, clock: _FakeClock, consumed: float) -> None:
         super().__init__()
-        self.delay = delay
+        self._clock = clock
+        self._consumed = consumed
 
     def send(self, payload: str) -> None:
-        time.sleep(self.delay)
+        self._clock.advance(self._consumed)
         super().send(payload)
+
+    def recv(self) -> str:
+        raise TimeoutError("模拟读超时")
 
 
 class SerializationProbe(FakeTransport):
@@ -182,8 +200,17 @@ class SerializationProbe(FakeTransport):
                 self._active_recv -= 1
 
 
-def make_client(transport, *, timeout: float = 5.0, url: str = "ws://fake.test/ws") -> CDPClient:
-    return CDPClient(url, transport_factory=lambda ws_url, seconds: transport, timeout=timeout)
+def make_client(
+    transport,
+    *,
+    timeout: float = 5.0,
+    url: str = "ws://fake.test/ws",
+    clock: _FakeClock | None = None,
+) -> CDPClient:
+    extra = {} if clock is None else {"clock": clock}
+    return CDPClient(
+        url, transport_factory=lambda ws_url, seconds: transport, timeout=timeout, **extra
+    )
 
 
 def event(method: str, params: dict | None = None) -> str:
@@ -251,7 +278,7 @@ def test_missing_websocket_dependency_raises_with_install_guidance(monkeypatch):
 
 
 def test_default_factory_reports_unreachable_endpoint():
-    pytest.importorskip("websocket")
+    pytest.importorskip("websocket", reason=MISSING_WEBSOCKET)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -346,10 +373,9 @@ def test_lock_wait_uses_request_budget():
     thread.start()
     try:
         assert transport.recv_entered.wait(5.0), "占锁线程没有进入 recv"
-        started = time.monotonic()
         with pytest.raises(CDPError, match="占用"):
-            run_bounded(lambda: client.send("Debugger.enable", timeout=0.05))
-        assert time.monotonic() - started < 5.0
+            # watchdog 5s 独立于 0.05s 预算：若取锁忽略预算（要等 30s 的 recv），这里会失败。
+            run_bounded(lambda: client.send("Debugger.enable", timeout=0.05), limit=5.0)
         assert len(transport.sent) == 1  # 第二个请求没有写入
     finally:
         transport.release_recv.set()
@@ -530,12 +556,10 @@ def test_close_is_bounded_while_recv_blocked():
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
     assert transport.recv_entered.wait(5.0), "发送线程没有进入 recv"
-    started = time.monotonic()
-    client.close()  # 不排在 30s 的 recv 后面
-    elapsed = time.monotonic() - started
+    # watchdog 5s 独立于 recv 的 30s：close 若排在 recv 后面就会在 5s 内失败。
+    run_bounded(lambda: client.close(), limit=5.0)
     thread.join(5.0)
     assert not thread.is_alive()
-    assert elapsed < 5.0
     assert errors and isinstance(errors[0], CDPError)
     assert "连接已关闭" in str(errors[0])
     assert transport.close_calls == 1
@@ -577,6 +601,28 @@ def test_close_is_bounded_when_transport_close_blocks():
 # --- close 与建连 / 发布交错（M8） ----------------------------------------------
 
 
+class _ObservedLock:
+    """包装真锁：记录 acquire 尝试，用事件证明等待者确实来过（不靠睡眠窗口）。"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.attempted = threading.Event()
+
+    def acquire(self, blocking=True, timeout=-1):
+        self.attempted.set()
+        return self._lock.acquire(blocking, timeout)
+
+    def release(self):
+        self._lock.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc_info):
+        self.release()
+
+
 def test_transport_publication_waits_for_state_lock():
     transport = FakeTransport([json.dumps({"id": 1, "result": {}})])
     factory_entered = threading.Event()
@@ -588,6 +634,8 @@ def test_transport_publication_waits_for_state_lock():
         return transport
 
     client = CDPClient("ws://x", transport_factory=factory)
+    state_lock = _ObservedLock()
+    client._state_lock = state_lock  # 白盒：观测发布时的取锁尝试
     errors: list[BaseException] = []
 
     def worker():
@@ -601,15 +649,18 @@ def test_transport_publication_waits_for_state_lock():
     held = False
     try:
         assert factory_entered.wait(5.0)
-        client._state_lock.acquire()  # 白盒：在「建连完成、发布之前」卡住状态锁
+        state_lock.acquire()  # 在「建连完成、发布之前」卡住状态锁
         held = True
+        state_lock.attempted.clear()
         factory_release.set()
-        # 建连已完成，但发布必须等 _state_lock：请求不能先写出去。
-        assert not transport.recv_entered.wait(0.2)
+        # 建连已完成，但发布必须等 _state_lock：工作线程确实尝试过取锁（事件），
+        # 且请求没有先写出去。
+        assert state_lock.attempted.wait(5.0), "工作线程没有尝试发布连接"
         assert transport.sent == []
+        assert not transport.recv_entered.is_set()
     finally:
         if held:
-            client._state_lock.release()
+            state_lock.release()
         factory_release.set()
     thread.join(5.0)
     assert not thread.is_alive()
@@ -756,13 +807,17 @@ def test_write_is_bounded_by_deadline():
 
 
 def test_recv_uses_remaining_budget_after_slow_write():
-    transport = SlowSendTransport(0.3)
-    client = make_client(transport, timeout=0.5)
+    """写消耗 0.3s 后，收的预算必须是 0.5s deadline 的剩余 0.2s（假时钟，无睡眠竞争）。"""
+    clock = _FakeClock()
+    transport = _ConsumingSendTransport(clock, consumed=0.3)
+    client = make_client(transport, timeout=0.5, clock=clock)
     with pytest.raises(CDPError, match="超时"):
-        run_bounded(lambda: client.send("Runtime.enable"))
-    assert len(transport.timeouts) >= 2
-    assert transport.timeouts[0] > 0.3  # 写前：接近完整预算
-    assert transport.timeouts[-1] < 0.3  # 收前：只用剩余预算，不是重置成 0.5
+        client.send("Runtime.enable")
+    assert len(transport.timeouts) == 2
+    first, last = transport.timeouts
+    # 精确到浮点噪声：写前是完整预算，收前只扣掉写入耗时（不是重置成名义值）。
+    assert first == pytest.approx(0.5, abs=BUDGET_EPS)
+    assert last == pytest.approx(0.2, abs=BUDGET_EPS)
 
 
 def test_sends_are_serialised_under_overlap_probe():
@@ -802,10 +857,13 @@ def _free_port() -> int:
 def _smoke_missing_dependency() -> str | None:
     """真实冒烟的依赖门槛：node 与可选依赖 websocket-client 缺一即 skip。"""
     if shutil.which("node") is None:
-        return "需要 node"
+        return MISSING_NODE
     if importlib.util.find_spec("websocket") is None:
-        return "需要可选依赖 websocket-client（cdp extra）"
+        return MISSING_WEBSOCKET
     return None
+
+
+_SMOKE_MISSING = _smoke_missing_dependency()
 
 
 def test_node_smoke_requires_node(monkeypatch):
@@ -838,7 +896,7 @@ def _wait_ws_url(port: int, process: subprocess.Popen, *, timeout: float = 15.0)
     raise AssertionError(f"等不到 inspector 端点：{last_error}")
 
 
-@pytest.mark.skipif(_smoke_missing_dependency() is not None, reason="需要 node 与 websocket-client")
+@pytest.mark.skipif(_SMOKE_MISSING is not None, reason=_SMOKE_MISSING or "")
 def test_real_node_inspector_smoke(tmp_path):
     port = _free_port()
     script = tmp_path / "keepalive.js"

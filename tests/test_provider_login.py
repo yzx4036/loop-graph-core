@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from skip_reasons import POSIX_ONLY, WINDOWS_ONLY
 
 from loop_graph_core import provider_login
 from loop_graph_core.provider_login import (
@@ -187,7 +188,7 @@ def test_exact_match_not_prefix(tmp_path):
     assert provider_login_status("OpenCode_Go", env).logged_in is True
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows .cmd 垫片")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 def test_windows_cmd_shim(tmp_path):
     shim = tmp_path / "opencode.cmd"
     shim.write_bytes(b"@echo off\r\necho OpenCode Go       OpenCode Go                 stored\r\n")
@@ -248,9 +249,9 @@ def _process_exited(pid: int, *, wait_s: float = 5.0) -> bool:
         time.sleep(0.05)
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows .cmd 垫片进程树")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 @pytest.mark.parametrize("api", ["status", "list"])
-def test_timeout_kills_process_tree(tmp_path, api):
+def test_timeout_kills_process_tree(tmp_path, monkeypatch, api):
     """超时必须连 .cmd 下的孙进程一起清理：它持有管道时 communicate 会永久阻塞。"""
     pid_file = tmp_path / "grandchild.pid"
     sleeper = tmp_path / "sleepy.py"
@@ -276,13 +277,12 @@ def test_timeout_kills_process_tree(tmp_path, api):
         else:
             outcome["result"] = list_integrations(env)
 
+    box = _install_ready_timeout(monkeypatch, pid_file)
     worker = threading.Thread(target=query, daemon=True)
-    started = time.monotonic()
     worker.start()
     worker.join(timeout=15)
-    elapsed = time.monotonic() - started
     assert not worker.is_alive(), "查询未在宽限期内返回：超时清理失效（孙进程仍持有管道）"
-    assert elapsed < 15
+    assert box["timeout"] == pytest.approx(0.2)  # 超时取自 LOOP_PROVIDER_LOGIN_TIMEOUT
 
     if api == "status":
         status = outcome["result"]
@@ -300,19 +300,52 @@ def _is_taskkill(args) -> bool:
     return isinstance(args, (list, tuple)) and bool(args) and "taskkill" in str(args[0]).lower()
 
 
+def _install_ready_timeout(monkeypatch, pid_file: Path) -> dict[str, object]:
+    """把 CLI 进程的 ``wait`` 换成「孙进程就绪后才报超时」的同步桩。
+
+    直接赌 0.2s 内完成两级进程启动在高负载下会抖：这里等 pid 文件出现
+    （事件驱动）再抛 ``TimeoutExpired``，超时路径与真实进程树清理都照常执行。
+    返回记录盒：``timeout`` 是被测代码传给 ``wait`` 的原始参数。
+    """
+    real_popen = subprocess.Popen
+    box: dict[str, object] = {"fired": False}
+
+    def factory(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        command = args[0] if args else kwargs.get("args")
+        if _is_taskkill(command):
+            return process
+        real_wait = process.wait
+
+        def wait(timeout=None):
+            if not box["fired"]:
+                box["timeout"] = timeout
+                _wait_for_pid(pid_file, wait_s=10.0)  # 事件驱动：孙进程已写出 pid
+                box["fired"] = True
+                raise subprocess.TimeoutExpired(cmd=command, timeout=timeout)
+            return real_wait(timeout=timeout)
+
+        process.wait = wait
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", factory)
+    return box
+
+
 def _run_with_watchdog(action, *, limit: float = 15.0):
-    """后台线程跑 action，断言它在 limit 内返回（超时清理必须有上界）。"""
+    """后台线程跑 action，断言它在 limit 内返回（超时清理必须有上界）。
+
+    只以线程存活与否判定：`join` 恰好卡在边界时再比较墙钟差值会假失败。
+    """
     outcome: dict[str, object] = {}
 
     def worker() -> None:
         outcome["result"] = action()
 
     thread = threading.Thread(target=worker, daemon=True)
-    started = time.monotonic()
     thread.start()
     thread.join(timeout=limit)
     assert not thread.is_alive(), f"未在 {limit}s 内返回：超时清理失去上界"
-    assert time.monotonic() - started < limit
     return outcome["result"]
 
 
@@ -359,19 +392,22 @@ def _kill_pid(pid: int) -> None:
 def test_surviving_grandchild_does_not_block_list(tmp_path, exit_code):
     """孙进程继承 stdout 并存活时，已写完输出的 CLI 退出后必须立刻返回并解析表格。
 
-    旧实现走管道：孙进程持有写端，communicate 等不到 EOF，只能挂到超时
-    （这里超时 10s，看门狗 5s 会把它抓出来）。
+    旧实现走管道：孙进程持有写端（存活 30s），communicate 等不到 EOF，
+    看门狗 10s 会把它抓出来；新实现必须在看门狗内返回。
     """
     script, pid_file = _make_spawning_cli(
-        tmp_path, stdout=_table("OpenCode Go       OpenCode Go                 stored"), exit_code=exit_code
+        tmp_path,
+        stdout=_table("OpenCode Go       OpenCode Go                 stored"),
+        exit_code=exit_code,
+        hold_s=30.0,
     )
-    env = _env(script, LOOP_PROVIDER_LOGIN_TIMEOUT="10")
-    items = _run_with_watchdog(lambda: list_integrations(env), limit=5.0)
+    env = _env(script, LOOP_PROVIDER_LOGIN_TIMEOUT="5")
+    items = _run_with_watchdog(lambda: list_integrations(env), limit=10.0)
     assert [(item.integration, item.source) for item in items] == [("OpenCode Go", "stored")]
     _kill_pid(_wait_for_pid(pid_file))
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows 进程树清理")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 @pytest.mark.parametrize("scenario", ["taskkill-timeout", "taskkill-nonzero", "child-already-exited"])
 @pytest.mark.parametrize("api", ["status", "list"])
 def test_timeout_cleanup_is_bounded(tmp_path, monkeypatch, scenario, api):
@@ -388,7 +424,8 @@ def test_timeout_cleanup_is_bounded(tmp_path, monkeypatch, scenario, api):
         encoding="utf-8",
     )
     env = dict(os.environ)
-    env["LOOP_PROVIDER_LOGIN_TIMEOUT"] = "0.2"
+    # child-already-exited 期待「不超时」：给足启动时间，避免 0.2s 抖动成超时。
+    env["LOOP_PROVIDER_LOGIN_TIMEOUT"] = "5" if scenario == "child-already-exited" else "0.2"
     if scenario == "child-already-exited":
         launcher = tmp_path / "launcher.py"
         launcher.write_text(
@@ -402,6 +439,11 @@ def test_timeout_cleanup_is_bounded(tmp_path, monkeypatch, scenario, api):
         shim = tmp_path / "opencode.cmd"
         shim.write_bytes(f'@echo off\r\n"{sys.executable}" "{sleeper}"\r\n'.encode("ascii"))
         env["OPENCODE_BIN"] = f'"{shim}"'
+
+    box = None
+    if scenario != "child-already-exited":
+        # 0.2s 超时不再赌进程启动耗时：等孙进程就绪后才由同步桩报超时。
+        box = _install_ready_timeout(monkeypatch, pid_file)
 
     real_run = subprocess.run
     if scenario != "child-already-exited":
@@ -427,6 +469,8 @@ def test_timeout_cleanup_is_bounded(tmp_path, monkeypatch, scenario, api):
     else:
         assert _run_with_watchdog(lambda: list_integrations(env)) == []
 
+    if box is not None:
+        assert box["timeout"] == pytest.approx(0.2)  # wait 收到的是配置的超时
     pid = _wait_for_pid(pid_file)
     # 这些场景里 taskkill 本身就失效，孙进程由测试负责收尾。
     real_run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False)
@@ -648,7 +692,7 @@ def test_invalid_timeout_values_fall_back(tmp_path, raw):
     assert status.logged_in is True
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows 可执行解析")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 def test_cmd_discovered_via_caller_path(tmp_path):
     shim = tmp_path / "opencode.cmd"
     shim.write_bytes(b"@echo off\r\necho Marker            Marker            stored\r\n")
@@ -659,7 +703,7 @@ def test_cmd_discovered_via_caller_path(tmp_path):
     assert [item.integration for item in list_integrations(env)] == ["Marker"]
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows 可执行解析")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 def test_ps1_only_install_resolves(tmp_path):
     ps1 = tmp_path / "opencode.ps1"
     ps1.write_text("Write-Output 'ignored'\n", encoding="utf-8")
@@ -676,7 +720,7 @@ def test_ps1_only_install_resolves(tmp_path):
     assert Path(_opencode_command(env)[4]).resolve() == ps1.resolve()
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows 可执行解析")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 def test_ps1_without_powershell_degrades(tmp_path):
     ps1 = tmp_path / "opencode.ps1"
     ps1.write_text("Write-Output 'ignored'\n", encoding="utf-8")
@@ -692,7 +736,7 @@ def test_ps1_without_powershell_degrades(tmp_path):
     assert "PowerShell" in status.error or "OPENCODE_BIN" in status.error
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows 可执行解析")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 def test_missing_path_does_not_fall_back_to_host():
     env = dict(os.environ)
     env.pop("PATH", None)
@@ -703,7 +747,7 @@ def test_missing_path_does_not_fall_back_to_host():
     assert "OPENCODE_BIN" in status.error
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows 可执行解析")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 def test_explicit_path_works_without_path_env(tmp_path):
     shim = tmp_path / "opencode.cmd"
     shim.write_bytes(b"@echo off\r\n")
@@ -713,7 +757,7 @@ def test_explicit_path_works_without_path_env(tmp_path):
     assert Path(command[3]) == shim
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows 可执行解析")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 def test_env_keys_are_case_insensitive(tmp_path):
     shim = tmp_path / "opencode.cmd"
     shim.write_bytes(b"@echo off\r\n")
@@ -723,7 +767,7 @@ def test_env_keys_are_case_insensitive(tmp_path):
     assert Path(command[3]).name.lower() == "opencode.cmd"
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows 可执行解析")
+@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
 def test_explicit_exe_suffix_is_not_extended(tmp_path):
     tool = tmp_path / "opencode.exe"
     tool.write_bytes(b"")
@@ -731,7 +775,7 @@ def test_explicit_exe_suffix_is_not_extended(tmp_path):
     assert _opencode_command(env) == [str(tool)]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX 路径解析")
+@pytest.mark.skipif(os.name == "nt", reason=POSIX_ONLY)
 def test_posix_explicit_path_without_env(tmp_path):
     # 显式绝对路径与 PATH 无关；空 env 也能解析。
     assert _resolve_executable(sys.executable, {}) == sys.executable

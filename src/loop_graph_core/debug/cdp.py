@@ -156,14 +156,16 @@ def _is_response_to(message: Mapping[str, Any], seq: int) -> bool:
     return isinstance(message_id, int) and not isinstance(message_id, bool) and message_id == seq
 
 
-def _remaining(deadline: float, timeout: float) -> float:
+def _remaining(deadline: float, timeout: float, now: float | None = None) -> float:
     """deadline 的剩余预算：非负，且不超过本次请求的名义 ``timeout``。
 
     ``deadline = monotonic() + timeout`` 再相减会有浮点误差（可能略大于名义
     值），直接用会让传给工厂 / ``settimeout`` 的预算超出本次请求的承诺；
-    钳制后语义正确。
+    钳制后语义正确。``now`` 可注入（缺省 ``time.monotonic()``）：测试用可控
+    时钟模拟耗时，不必真实睡眠。
     """
-    return max(0.0, min(deadline - time.monotonic(), timeout))
+    current = time.monotonic() if now is None else now
+    return max(0.0, min(deadline - current, timeout))
 
 
 class CDPClient:
@@ -172,6 +174,8 @@ class CDPClient:
     首次使用时才建立连接；``transport_factory`` 可注入测试替身，缺省用
     websocket-client。同一连接上的 ``send`` / ``wait_event`` 由一把锁串行，
     :meth:`close` 幂等、有界（不等阻塞中的 I/O），并吞掉 ``OSError``。
+    ``clock`` 可注入单调时钟（缺省 ``time.monotonic``）：测试用可控时钟模拟
+    耗时，避免真实睡眠与 deadline 竞争。
     """
 
     def __init__(
@@ -180,9 +184,12 @@ class CDPClient:
         *,
         transport_factory: TransportFactory | None = None,
         timeout: float = 10.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.ws_url = ws_url
         self.timeout = timeout
+        # 单调时钟可注入：测试用可控时钟模拟耗时，避免真实睡眠与 deadline 竞争。
+        self._clock = clock
         self._transport_factory = transport_factory
         self._transport: CDPTransport | None = None
         self._seq = 0
@@ -197,7 +204,7 @@ class CDPClient:
 
     def _acquire(self, deadline: float, timeout: float, what: str) -> None:
         """在 deadline 内取 I/O 锁；预算耗尽或被长请求占着就立刻 CDPError。"""
-        remaining = _remaining(deadline, timeout)
+        remaining = _remaining(deadline, timeout, self._clock())
         if remaining <= 0:
             raise CDPError(f"等待 {what} 超时（{timeout:g}s），还没轮到本请求")
         if not self._lock.acquire(timeout=remaining):
@@ -214,7 +221,7 @@ class CDPClient:
                 return self._transport
             if self._closed:
                 raise CDPError("CDP 连接已关闭")
-        remaining = _remaining(deadline, timeout)
+        remaining = _remaining(deadline, timeout, self._clock())
         if remaining <= 0:
             raise CDPError(f"等待 CDP 连接超时（{timeout:g}s）")
         factory = self._transport_factory or _open_websocket
@@ -229,7 +236,7 @@ class CDPClient:
                 self._transport = transport
                 return transport
         # 建连期间被 close：锁外有界收掉新连接，请求拒绝。
-        self._close_transport(transport, _remaining(deadline, timeout))
+        self._close_transport(transport, _remaining(deadline, timeout, self._clock()))
         raise CDPError("CDP 连接已关闭")
 
     def _require_transport(self) -> CDPTransport:
@@ -284,7 +291,7 @@ class CDPClient:
     def _recv_message(self, deadline: float, what: str, timeout: float) -> dict[str, Any]:
         """在 deadline 内收一条 JSON 对象消息；超时 / 关闭 / 垃圾数据分别报错。"""
         transport = self._require_transport()
-        remaining = _remaining(deadline, timeout)
+        remaining = _remaining(deadline, timeout, self._clock())
         if remaining <= 0:
             raise CDPError(f"等待 {what} 超时（{timeout:g}s）")
         try:
@@ -307,7 +314,7 @@ class CDPClient:
         timeout: float,
     ) -> None:
         """写入一条请求；同一 deadline 通过 ``settimeout`` 也约束阻塞写。"""
-        remaining = _remaining(deadline, timeout)
+        remaining = _remaining(deadline, timeout, self._clock())
         if remaining <= 0:
             raise CDPError(f"发送 CDP 请求 {method!r} 超时（{timeout:g}s）")
         try:
@@ -349,7 +356,7 @@ class CDPClient:
         请求）没有等待者，直接忽略。
         """
         timeout = self.timeout if timeout is None else timeout
-        deadline = time.monotonic() + timeout
+        deadline = self._clock() + timeout
         self._acquire(deadline, timeout, f"CDP 请求 {method!r} 的连接锁")
         try:
             transport = self._ensure_transport(deadline, timeout)
@@ -382,7 +389,7 @@ class CDPClient:
         等待期间收到的其它事件保留在队列里；``method=None`` 按到达顺序取。
         """
         timeout = self.timeout if timeout is None else timeout
-        deadline = time.monotonic() + timeout
+        deadline = self._clock() + timeout
         what = "任意 CDP 事件" if method is None else f"CDP 事件 {method!r}"
         self._acquire(deadline, timeout, f"{what} 的连接锁")
         try:
