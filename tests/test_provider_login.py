@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from skip_reasons import POSIX_ONLY, WINDOWS_ONLY
 
-from loop_graph_core import provider_login
+from loop_graph_core import _process, provider_login
 from loop_graph_core.provider_login import (
     STDERR_LIMIT,
     Integration,
@@ -412,7 +412,7 @@ def test_surviving_grandchild_does_not_block_list(tmp_path, exit_code):
 @pytest.mark.parametrize("api", ["status", "list"])
 def test_timeout_cleanup_is_bounded(tmp_path, monkeypatch, scenario, api):
     """taskkill 卡住 / 非零 / 直接子进程先退出时，两个公共 API 仍须按时返回。"""
-    monkeypatch.setattr(provider_login, "_REAP_GRACE_S", 0.5)
+    monkeypatch.setattr(_process, "REAP_GRACE_S", 0.5)
     pid_file = tmp_path / "grandchild.pid"
     sleeper = tmp_path / "sleepy.py"
     sleeper.write_text(

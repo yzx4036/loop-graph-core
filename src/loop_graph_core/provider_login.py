@@ -20,7 +20,8 @@ stdout 原文永不进入错误信息。
 
 CLI 调用：`OPENCODE_BIN`（默认 `opencode`）可含参数，按调用方 `env` 的
 `PATH` / `PATHEXT` 解析；Windows 上 `.cmd/.bat` 经 `COMSPEC`、`.ps1` 经
-PowerShell。输出捕获到临时文件而不是管道：孙进程会继承管道写端，直接子
+PowerShell。`env` 是覆盖项：子进程环境 = `os.environ ⊕ env`（G10），解析只看传入的
+`env`（缺 PATH 时不隐式回退宿主 PATH）。输出捕获到临时文件而不是管道：孙进程会继承管道写端，直接子
 进程退出后读取仍等不到 EOF（Windows 上会永久挂住）；文件没有这个概念，
 直接子进程退出即可读回。超时（`LOOP_PROVIDER_LOGIN_TIMEOUT`，默认 10 秒）
 会终止整棵进程树，并在有界宽限期内回收，不遗留运行中的 CLI，也不会无限
@@ -34,16 +35,14 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
-import sys
 import tempfile
-import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Protocol
+from typing import IO, Protocol
 
+from ._process import terminate_tree
 from .errors import ExternalServiceFailure
 from .observability import span
 from .redact import redact_secrets
@@ -62,8 +61,6 @@ STDERR_LIMIT = 200
 
 #: 超时上限：更大的有限值会被钳制，避免平台等待接口溢出。
 _MAX_TIMEOUT_S = 1_000_000.0
-#: 超时清理：每一步（taskkill / 回收管道 / wait）的宽限期（秒）。
-_REAP_GRACE_S = 2.0
 #: 调用方 env 未提供 PATHEXT 时的 Windows 默认扩展名。
 _DEFAULT_PATHEXT = (".COM", ".EXE", ".BAT", ".CMD")
 #: 显式可执行后缀：命中时不再追加 PATHEXT 里的其他扩展名。
@@ -399,64 +396,21 @@ def _stderr_excerpt(stderr: str) -> str:
     return text
 
 
-def _drain(process: subprocess.Popen[str]) -> None:
-    """daemon 线程里把管道读干净；可能一直阻塞，但不会拖住公共 API。"""
-    try:
-        process.communicate()
-    except Exception:  # noqa: BLE001, S110 - 清理线程只负责收敛，不允许再抛出；异常无需记录
-        pass
+# 进程树清理与有界回收由共享的 _process 提供（S01）：provider_login 与 subscription 共用。
+_terminate_tree = terminate_tree
 
 
-def _reap_bounded(process: subprocess.Popen[str]) -> None:
-    """有界回收管道：先限时 communicate，再把阻塞收敛交给 daemon 线程。"""
-    try:
-        process.communicate(timeout=_REAP_GRACE_S)
-        return
-    except subprocess.TimeoutExpired:
-        pass
-    drain = threading.Thread(target=_drain, args=(process,), daemon=True)
-    drain.start()
-    drain.join(_REAP_GRACE_S)
-    try:
-        process.wait(timeout=_REAP_GRACE_S)
-    except subprocess.TimeoutExpired:
-        pass
+#: 登录输出捕获的上限（字符）：auth list 是表格，超长只可能是异常输出（G08）。
+CAPTURE_LIMIT = 1_000_000
 
 
-def _terminate_tree(process: subprocess.Popen[Any]) -> None:
-    """超时清理：终止整棵进程树，并有界回收管道。
-
-    Windows 上直接 `kill()` 只杀 `cmd.exe`；孙进程（如 node）仍持有
-    stdout/stderr 管道时，后续 `communicate()` 会永久阻塞，所以先 `taskkill /T`。
-    POSIX 上用独立会话 + `killpg` 达到同样效果。taskkill 本身带超时：
-    它卡住或失败时，后面的回收也必须按时返回。
-    """
-    if sys.platform == "win32":
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
-                capture_output=True,
-                timeout=_REAP_GRACE_S,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    else:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-    try:
-        process.kill()
-    except OSError:
-        pass
-    _reap_bounded(process)
-
-
-def _read_capture(stream: IO[str]) -> str:
-    """读回捕获文件：从头开始，读当前已落盘的内容。"""
+def _read_capture(stream: IO[str], limit: int = CAPTURE_LIMIT) -> str:
+    """有界回读捕获文件：最多 `limit` 个字符，超出部分丢弃并注明（G08）。"""
     stream.seek(0)
-    return stream.read()
+    text = stream.read(limit)
+    if stream.read(1):
+        text += "\n…（输出超长，已截断）"
+    return text
 
 
 def _run_auth_list(command: Sequence[str], env: Mapping[str, str]) -> str:
@@ -482,15 +436,19 @@ def _run_auth_list(command: Sequence[str], env: Mapping[str, str]) -> str:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                env=env,
+                # G10：调用方 env 是「覆盖项」，子进程环境 = os.environ ⊕ env，
+                # 不能因为只传了少数字段就让子进程失去 PATH / SystemRoot。
+                env={**os.environ, **env},
                 start_new_session=start_new_session,
             )
             try:
                 process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                _terminate_tree(process)
+                cleaned = _terminate_tree(process)
+                # 清理未确认成功必须进入受控错误说明（共享件只负责报告事实）。
+                note = "" if cleaned else "（进程树清理未确认成功，可能有残留进程）"
                 raise LoginBackendError(
-                    f"`opencode auth list` 超时（{timeout:g}s）：CLI 无响应，可调大 {TIMEOUT_ENV}。"
+                    f"`opencode auth list` 超时（{timeout:g}s）：CLI 无响应，可调大 {TIMEOUT_ENV}。{note}"
                 ) from None
             stdout = _read_capture(out_file)
             stderr = _read_capture(err_file)

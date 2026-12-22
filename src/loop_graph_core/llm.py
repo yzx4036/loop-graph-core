@@ -63,6 +63,52 @@ _sleep = time.sleep
 
 #: 单次响应的读取上限（SSE 与整体读取都算）：恶意/失控服务端不得吃光内存。
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+#: 单个 SSE 事件的 data 上限（字符）：分隔符也计入，超长立刻中止（G08）。
+MAX_SSE_EVENT_CHARS = 1_000_000
+#: 单条 SSE 原始行的上限（字节）：有界行读取按它中止（M4）。
+MAX_SSE_LINE_BYTES = 1_000_000
+#: 有界行读取的块大小（字节）。
+_SSE_CHUNK_BYTES = 64 * 1024
+
+
+def _bounded_lines(response: Any, limit: int | None = None) -> Iterator[bytes]:
+    """把响应拆成有界的行：边读边计数，单行或总量超限即中止（M4）。
+
+    有 `read(n)` 的流按块读取并自己切行（单行在拼成完整行之前就受上限约束）；
+    普通可迭代对象逐行读取，仍检查单行长度与总量。
+    """
+    limit = MAX_RESPONSE_BYTES if limit is None else limit
+    reader = getattr(response, "read", None)
+    if reader is None:
+        total = 0
+        for raw in response:
+            if len(raw) > MAX_SSE_LINE_BYTES:
+                raise LLMResponseError(f"SSE 单行超过 {MAX_SSE_LINE_BYTES} 字节上限")
+            total += len(raw)
+            if total > limit:
+                raise LLMResponseError(f"stream exceeds the {limit}-byte limit")
+            yield raw
+        return
+    buffer = b""
+    total = 0
+    while True:
+        chunk = reader(_SSE_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise LLMResponseError(f"stream exceeds the {limit}-byte limit")
+        buffer += chunk
+        while True:
+            index = buffer.find(b"\n")
+            if index < 0:
+                break
+            line, buffer = buffer[: index + 1], buffer[index + 1 :]
+            yield line
+        if len(buffer) > MAX_SSE_LINE_BYTES:
+            raise LLMResponseError(f"SSE 单行超过 {MAX_SSE_LINE_BYTES} 字节上限")
+    if buffer:
+        yield buffer
 
 #: Anthropic 官方端点。
 ANTHROPIC_BASE_URL = "https://api.anthropic.com"
@@ -269,17 +315,27 @@ class LLMResponseError(LLMError):
     """服务端有响应，但载荷不是期望的形状。"""
 
 
-def _env_number(name: str, default: Any, cast: Callable[[str], Any]) -> Any:
-    raw = os.environ.get(name, "").strip()
+def _env_number(
+    name: str, default: Any, cast: Callable[[str], Any], *, env: Mapping[str, str] | None = None
+) -> Any:
+    """读配置数字：未设置用缺省；**显式设置但非法 → `LLMConfigError`**（不静默回落，G11）。
+
+    `env` 给定则只看它（`chat_from_env(env=...)` 的全部配置都来自同一来源）；
+    None 时读 `os.environ`。
+    """
+    source = os.environ if env is None else env
+    raw = (source.get(name) or "").strip()
     if not raw:
         return default
     try:
         value = cast(raw)
     except ValueError:
-        return default
+        raise LLMConfigError(f"{name} 非法：{raw!r}（需要数字）") from None
     if isinstance(value, float) and not math.isfinite(value):
-        return default
-    return value if value >= 0 else default
+        raise LLMConfigError(f"{name} 非法：{raw!r}（需要有限数值）")
+    if value < 0:
+        raise LLMConfigError(f"{name} 非法：{raw!r}（需要非负数）")
+    return value
 
 
 def finite_timeout(value: Any, default: float = DEFAULT_LLM_TIMEOUT) -> float:
@@ -291,14 +347,14 @@ def finite_timeout(value: Any, default: float = DEFAULT_LLM_TIMEOUT) -> float:
     return number if math.isfinite(number) and number >= 0 else default
 
 
-def llm_timeout(prefix: str = DEFAULT_ENV_PREFIX) -> float:
-    """从环境变量读单次请求超时（秒）。"""
-    return float(_env_number(env_names(prefix)["timeout"], DEFAULT_LLM_TIMEOUT, float))
+def llm_timeout(prefix: str = DEFAULT_ENV_PREFIX, *, env: Mapping[str, str] | None = None) -> float:
+    """从环境变量读单次请求超时（秒）；显式设置但非法时抛 `LLMConfigError`。"""
+    return float(_env_number(env_names(prefix)["timeout"], DEFAULT_LLM_TIMEOUT, float, env=env))
 
 
-def llm_max_retries(prefix: str = DEFAULT_ENV_PREFIX) -> int:
-    """从环境变量读瞬时错误重试次数。"""
-    return int(_env_number(env_names(prefix)["max_retries"], DEFAULT_LLM_MAX_RETRIES, int))
+def llm_max_retries(prefix: str = DEFAULT_ENV_PREFIX, *, env: Mapping[str, str] | None = None) -> int:
+    """从环境变量读瞬时错误重试次数；显式设置但非法时抛 `LLMConfigError`。"""
+    return int(_env_number(env_names(prefix)["max_retries"], DEFAULT_LLM_MAX_RETRIES, int, env=env))
 
 
 def backoff_delay(attempt: int, retry_after: str | None = None) -> float:
@@ -452,16 +508,21 @@ def iter_sse(response: Any) -> Iterator[tuple[str | None, str]]:
 
     - 空行 = 一个事件结束：同一事件的多行 `data:` 用 `\n` 拼接（SSE 规范）；
     - 注释行（`:` 开头，常用于心跳）忽略；
-    - `event:` 字段只在同事件的 data 行之前生效；没有 data 的事件不产出。
+    - `event:` 字段只在同事件的 data 行之前生效；没有 data 的事件不产出；
+    - 单个事件的 data 超过 `MAX_SSE_EVENT_CHARS` 时立刻中止（G08：不无界拼接）。
     """
     event: str | None = None
     data: list[str] = []
+    size = 0
     for raw in response:
+        if len(raw) > MAX_SSE_LINE_BYTES:
+            # 兜底：真正的有界读取在 _bounded_lines；直接喂超长行也在这里中止（M4）。
+            raise LLMResponseError(f"SSE 单行超过 {MAX_SSE_LINE_BYTES} 字节上限")
         line = raw.decode("utf-8", "replace").rstrip("\r\n")
         if not line:
             if data:
                 yield event, "\n".join(data)
-            event, data = None, []
+            event, data, size = None, [], 0
             continue
         if line.startswith(":"):
             continue
@@ -470,25 +531,13 @@ def iter_sse(response: Any) -> Iterator[tuple[str | None, str]]:
         if field == "event":
             event = value
         elif field == "data":
+            # 计入拼接分隔符（每个 data 行至少贡献 1 个换行）：空 data 行也不能绕过上限。
+            size += len(value) + 1
+            if size > MAX_SSE_EVENT_CHARS:
+                raise LLMResponseError(f"SSE 事件超过 {MAX_SSE_EVENT_CHARS} 字符上限")
             data.append(value)
     if data:
         yield event, "\n".join(data)
-
-
-class _CountingLines:
-    """逐行透传并累计字节数：超过上限即 `LLMResponseError`。"""
-
-    def __init__(self, lines: Any, limit: int | None = None) -> None:
-        self._lines = lines
-        self._limit = MAX_RESPONSE_BYTES if limit is None else limit
-        self._total = 0
-
-    def __iter__(self) -> Iterator[bytes]:
-        for line in self._lines:
-            self._total += len(line)
-            if self._total > self._limit:
-                raise LLMResponseError(f"stream exceeds the {self._limit}-byte limit")
-            yield line
 
 
 def _iter_stream(
@@ -504,7 +553,7 @@ def _iter_stream(
         if text:
             yield text
         return
-    for event, data in iter_sse(_CountingLines(response)):
+    for event, data in iter_sse(_bounded_lines(response)):
         if data == "[DONE]":
             return
         if not data:
@@ -819,8 +868,9 @@ def chat_from_env(
     names = env_names(prefix)
     provider = (source.get(names["provider"]) or "").strip().lower()
     api_key = (source.get(names["api_key"]) or "").strip()
-    timeout = finite_timeout(source.get(names["timeout"]))
-    max_retries = llm_max_retries(prefix)
+    # G11：所有配置都读同一个来源（env），非法值显式报错，不静默回落。
+    timeout = float(_env_number(names["timeout"], DEFAULT_LLM_TIMEOUT, float, env=source))
+    max_retries = llm_max_retries(prefix, env=source)
     if not provider:
         provider = "openai-compatible" if api_key else "mock"
     if provider == "mock":

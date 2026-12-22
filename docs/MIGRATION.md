@@ -549,6 +549,41 @@ python scripts/check-coverage.py coverage.json
 
 **受影响 API 层**：开发侧，不涉及运行时 API。
 
+### M26 · 子进程与数据边界（#49：C05 S01 G08 G09 G10 G11）
+
+**改了什么**：
+
+- 新增共享受控执行器 `loop_graph_core._process`：总截止时间、有界输出（边读边截尾，
+  不先无界缓冲）、进程树清理（Windows `taskkill /T`、POSIX 独立会话 + `killpg`）；
+  `toolkit.process.run_cmd`、`provider_login`、`subscription` 共用（S01）。
+- `run_cmd` 永不抛未分类异常：非法命令 / cwd（含 NUL、cwd 不是目录）→ `(127, 说明)`，
+  超时 → `(124, 说明)`；旧版嵌入 NUL 会抛裸 `ValueError`（C05）。
+- 各摄取路径加流式上限：SSE 单事件、DAP 头 / 正文、CDP 消息与事件队列、登录输出捕获（G08）。
+- `subscription` 的 CLI 兜底：请求体上限（超长拒绝并提示 HTTP 通道）、有界输出、按 stderr
+  特征区分瞬时/永久、同一实例内登录检查只探测一次（G09）。
+- 注入的 `env` 是**覆盖项**：子进程环境 = `os.environ ⊕ env`（`provider_login` /
+  `subscription`，G10）；命令解析仍只看传入的 `env`。
+- `chat_from_env(env=...)` 的全部配置都读该 env；显式设置但非法的 LLM 配置抛
+  `LLMConfigError`，不再静默回落（G11）。
+
+**为什么**：通用命令执行器缺资源边界；多处先无界缓冲再检查上限；CLI 兜底与 HTTP 通道
+契约不一致；注入 env 被当成完整环境；部分配置读错来源且非法值被静默忽略。
+
+**怎么改**：依赖 `run_cmd` 的调用方按 `(退出码, 输出)` 处理 124/127（不再捕获 `ValueError`）；
+传 `env` 的调用方按「覆盖项」理解（需要隔离时传完整环境）；
+`LOOP_LLM_*` 配置非法会显式报错，先修正环境变量。
+
+```diff
+- try:
+-     code, output = run_cmd(cmd)
+- except ValueError as exc:   # 旧：嵌入 NUL 的裸异常
+-     ...
++ code, output = run_cmd(cmd)  # 非法输入折算为 127，超时为 124
+```
+
+**受影响 API 层**：稳定（`toolkit.process.run_cmd` 的错误模型）、实验（`llm` 配置、
+`provider_login` / `subscription` 的子进程细节）。
+
 ## 弃用流程
 
 > 策略来源：design-freeze §3-C「弃用策略」与 §5「变更纪律」：0.x 内不静默删除；

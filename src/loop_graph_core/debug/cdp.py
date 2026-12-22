@@ -27,6 +27,12 @@ class CDPError(RuntimeError, ProtocolFailure):
     """传输发来垃圾数据、请求失败，或连接失去响应。"""
 
 
+#: 单条 CDP 消息的上限（字符）：超长即中止，不无界解析（G08）。
+MAX_MESSAGE_CHARS = 16 * 1024 * 1024
+#: 事件队列上限：等待期间到达的事件入队，超过上限丢最旧的（环形，G08）。
+MAX_EVENTS = 1000
+
+
 class CDPTransport(Protocol):
     """CDP 客户端的传输契约（WebSocket 连接或测试替身）。
 
@@ -85,13 +91,21 @@ class _WebSocketTransport:
             raise translated from exc
 
     def recv(self) -> str:
+        """收一条消息：默认传输在返回前就执行大小上限（M5）。
+
+        注意底层库按帧整体读入，真正的「读入前拒绝」需要换传输实现；这里保证超限消息
+        不会进入协议层解析，也不会被塞进事件队列。
+        """
         try:
-            return self._connection.recv()
+            message = self._connection.recv()
         except Exception as exc:  # 同上
             translated = self._translate(exc)
             if translated is exc:
                 raise
             raise translated from exc
+        if isinstance(message, (str, bytes)) and len(message) > MAX_MESSAGE_CHARS:
+            raise CDPError(f"CDP 消息超过上限：{len(message)} > {MAX_MESSAGE_CHARS} 字符")
+        return message
 
     def settimeout(self, timeout: float) -> None:
         self._connection.settimeout(timeout)
@@ -305,6 +319,9 @@ class CDPClient:
             raise CDPError(f"等待 {what} 时 CDP 连接已关闭：{exc}") from exc
         except Exception as exc:  # 传输是任意实现：统一归为 CDPError 并保留原因
             raise CDPError(f"等待 {what} 时 CDP 传输失败：{exc!r}") from exc
+        if len(raw) > MAX_MESSAGE_CHARS:
+            # G08：单条消息上限即中止，不无界解析。
+            raise CDPError(f"{what} 的消息超过上限：{len(raw)} > {MAX_MESSAGE_CHARS} 字符")
         return _decode(raw, what)
 
     def _write(
@@ -374,7 +391,7 @@ class CDPClient:
                     result = message.get("result")
                     return result if isinstance(result, dict) else {}
                 if "method" in message:
-                    self._events.append(message)
+                    self._enqueue_event(message)
         finally:
             self._lock.release()
 
@@ -402,10 +419,16 @@ class CDPClient:
                     return event
                 message = self._recv_message(deadline, what, timeout)
                 if "method" in message:
-                    self._events.append(message)
+                    self._enqueue_event(message)
                 # 没有 method 的只有迟到的响应：没有等待者，丢弃。
         finally:
             self._lock.release()
+
+    def _enqueue_event(self, message: dict[str, Any]) -> None:
+        """事件入队（在 I/O 锁内调用）：超过 ``MAX_EVENTS`` 丢最旧的，队列有界（G08）。"""
+        self._events.append(message)
+        if len(self._events) > MAX_EVENTS:
+            del self._events[0]
 
     def pop_event(self, method: str | None = None) -> dict[str, Any] | None:
         """不阻塞地取走一个已收到的事件；没有则返回 ``None``。"""

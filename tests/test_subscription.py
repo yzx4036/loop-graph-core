@@ -21,7 +21,7 @@ from typing import ClassVar
 import pytest
 from skip_reasons import WINDOWS_ONLY, config_missing
 
-from loop_graph_core import subscription
+from loop_graph_core import _process
 from loop_graph_core.llm import LLMPermanentError, LLMResponseError, LLMTransientError
 from loop_graph_core.provider_login import (
     Integration,
@@ -473,7 +473,7 @@ def test_cli_startup_error_is_redacted_and_bounded(monkeypatch, tmp_path):
     def boom(*args, **kwargs):
         raise OSError(SECRET_DETAIL)
 
-    monkeypatch.setattr(subscription.subprocess, "Popen", boom)
+    monkeypatch.setattr(_process.subprocess, "Popen", boom)
     llm = OpenCodeServerLLM(env=_cli_env(script), backends=[_logged_in_backend()])
     with pytest.raises(LLMPermanentError) as info:
         llm.complete("s", "u")
@@ -832,9 +832,9 @@ def _install_ready_timeout(
         command = args[0] if args else kwargs.get("args")
         if isinstance(command, (list, tuple)) and command and "taskkill" in str(command[0]).lower():
             return process
-        real_communicate = process.communicate
+        real_wait = process.wait
 
-        def communicate(timeout=None):
+        def wait(timeout=None):
             if not box["fired"]:
                 box["timeout"] = timeout
                 _wait_for_pid(pid_file, wait_s=10.0)  # 事件驱动：子进程已写出 pid
@@ -842,9 +842,9 @@ def _install_ready_timeout(
                 box["fired"] = True
                 timed_out.set()
                 raise subprocess.TimeoutExpired(cmd=command, timeout=timeout)
-            return real_communicate(timeout=timeout)
+            return real_wait(timeout=timeout)
 
-        process.communicate = communicate
+        process.wait = wait
         return process
 
     monkeypatch.setattr(subprocess, "Popen", factory)

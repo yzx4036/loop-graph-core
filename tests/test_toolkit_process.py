@@ -42,7 +42,7 @@ def test_run_cmd_unlaunchable_returns_127(monkeypatch):
     def boom(*args, **kwargs):
         raise OSError("no such program")
 
-    monkeypatch.setattr(subprocess, "run", boom)
+    monkeypatch.setattr(subprocess, "Popen", boom)
     code, output = run_cmd("missing-program")
     assert code == 127
     assert "failed to run" in output
@@ -56,3 +56,62 @@ def test_run_cmd_truncates_output_tail(monkeypatch):
     assert code == 0
     assert len(output) <= 10  # 只保留尾部
     assert output.rstrip("\r\n").endswith("ABCDEF")
+
+
+def test_run_cmd_invalid_command_and_cwd_use_error_model(tmp_path):
+    """C05：非法命令 / cwd 走返回码（127 + 说明），不抛裸 ValueError。"""
+    for bad in ("a\x00b", ""):
+        code, output = run_cmd(bad)
+        assert code == 127
+        assert "failed to run" in output
+    code, output = run_cmd("echo hi", cwd=str(tmp_path / "missing"))
+    assert code == 127
+    assert "cwd" in output
+    code, output = run_cmd("echo hi", cwd="a\x00b")
+    assert code == 127
+    code, output = run_cmd("echo hi", cwd=123)  # M9：非法类型同样折算 127，不抛 TypeError
+    assert code == 127
+    assert "cwd" in output
+
+
+def test_run_cmd_output_is_collected_bounded(monkeypatch):
+    """S01/G08：输出边读边截尾（有界收集），不是先无界缓冲。"""
+    import loop_graph_core.toolkit.process as process_mod
+
+    monkeypatch.setattr(process_mod, "MAX_OUTPUT", 64)
+    code, output = run_cmd(_python("print('A' * 5000 + 'TAIL-MARKER')"))
+    assert code == 0
+    assert len(output) <= 64
+    assert output.rstrip("\r\n").endswith("TAIL-MARKER")  # 保留尾部
+
+
+def test_run_cmd_timeout_terminates_process_tree(tmp_path):
+    """S01：超时后整棵进程树被终止（孙进程不再运行），且总时长有界。"""
+    import time
+
+    ticker = tmp_path / "ticker.py"
+    ticker.write_text(
+        "import pathlib, time\n"
+        "while True:\n"
+        "    pathlib.Path('tick.txt').write_text(str(time.time()))\n"
+        "    time.sleep(0.1)\n",
+        encoding="utf-8",
+    )
+    holder = tmp_path / "holder.py"
+    holder.write_text(
+        "import subprocess, sys, time\n"
+        f"subprocess.Popen([sys.executable, {str(ticker)!r}])\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    tick_file = tmp_path / "tick.txt"
+    started = time.monotonic()
+    code, output = run_cmd(f'"{sys.executable}" "{holder}"', cwd=str(tmp_path), timeout=1)
+    elapsed = time.monotonic() - started
+    assert code == 124
+    assert "timeout after 1s" in output
+    assert elapsed < 20  # 清理有界，不会等孙进程 30s
+    assert tick_file.is_file()
+    first = tick_file.read_text(encoding="utf-8")
+    time.sleep(0.6)
+    assert tick_file.read_text(encoding="utf-8") == first  # 孙进程已被终止

@@ -43,22 +43,38 @@ def _clip(value: str, limit: int = 32) -> str:
     return repr(text)
 
 
+#: 单条消息的读取上限：单个头部行 / 头部总量 / 正文（G08：超长即中止，不无界缓冲）。
+MAX_HEADER_LINE_BYTES = 8 * 1024
+MAX_HEADERS_BYTES = 64 * 1024
+MAX_BODY_BYTES = 16 * 1024 * 1024
+
+
 def read_message(stream: BinaryIO) -> dict[str, Any] | None:
     """从二进制流读一条带帧消息。
 
     干净 EOF（一条消息都没开始）返回 ``None``；以下情况抛 :class:`DAPError`：
-    头部中途断开、非 ASCII 头、缺少/重复/非法的 ``Content-Length``（只接受
-    ASCII 十进制数字且不超过本平台可读取范围）、正文半截、正文不是合法 JSON
-    或不是 JSON 对象。
+    头部中途断开、头部行 / 头部总量 / 正文超过上限（G08）、非 ASCII 头、缺少/重复/
+    非法的 ``Content-Length``（只接受 ASCII 十进制数字且不超过本平台可读取范围）、
+    正文半截、正文不是合法 JSON 或不是 JSON 对象。
     """
     headers: dict[str, str] = {}
     started = False
+    header_bytes = 0
     while True:
-        line = stream.readline()
+        # M3：按上限读取，绝不先整行缓冲再检查。
+        try:
+            line = stream.readline(MAX_HEADER_LINE_BYTES + 1)
+        except TypeError:
+            # 非标准流（自定义 readline 不接受 size，如示例里的内存管道）：
+            # 只能整行读取后再检查，长度保证降级为「事后判定」。
+            line = stream.readline()
         if not line:
             if started:
                 raise DAPError("DAP 流在头部中途结束")
             return None
+        header_bytes += len(line)
+        if len(line) > MAX_HEADER_LINE_BYTES or header_bytes > MAX_HEADERS_BYTES:
+            raise DAPError(f"DAP 头超过上限（单行 {MAX_HEADER_LINE_BYTES} / 总量 {MAX_HEADERS_BYTES} 字节）")
         if line in (b"\r\n", b"\n"):
             break
         started = True
@@ -83,6 +99,9 @@ def read_message(stream: BinaryIO) -> dict[str, Any] | None:
         raise DAPError(f"非法的 Content-Length：{_clip(length)}（数字过长，无法转换）") from None
     if size > sys.maxsize:
         raise DAPError(f"非法的 Content-Length：{_clip(length)}（超出本平台可读取范围）")
+    if size > MAX_BODY_BYTES:
+        # G08：正文上限即中止，绝不按 Content-Length 无界缓冲。
+        raise DAPError(f"DAP 正文超过上限：Content-Length {size} > {MAX_BODY_BYTES} 字节")
     body = stream.read(size) or b""
     while len(body) < size:
         chunk = stream.read(size - len(body))

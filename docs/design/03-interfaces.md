@@ -134,6 +134,10 @@ for chunk in OpenAICompatLLM(base_url, api_key, model).stream(system, user):
     ...
 ```
 
+配置口径（G11）：`chat_from_env(env=...)` 的全部配置都读该 env（不再混读
+`os.environ`）；显式设置但非法的值（非数字、负数、非有限）抛 `LLMConfigError`，
+不静默回落。单个 SSE 事件的 data 有上限（`MAX_SSE_EVENT_CHARS`），超长即中止。
+
 ### 1.6 `loop_graph_core.artifacts` / `testing` / `toolkit`
 
 ```python
@@ -151,6 +155,11 @@ from loop_graph_core.toolkit import (
     apply_patch, revert_patch, PatchResult, PatchApplyError, PatchEntry,
 )
 ```
+
+`run_cmd(cmd, cwd=None, timeout=300, input_text=None) -> (退出码, 输出)`
+**永不抛未分类异常**：非法命令 / cwd（含 NUL、cwd 不是目录）→ `(127, 说明)`；
+超时 → `(124, 说明)` 并终止进程树；输出是尾部（`MAX_OUTPUT` 上限，边读边截尾）。
+底层是共享的受控执行器 `loop_graph_core._process`（有界输出、总截止时间、进程树清理）。
 
 ## 2. CLI 契约（下游 CLI 照此实现）
 
@@ -251,8 +260,8 @@ engine
 | `LOOP_LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI 兼容端点 |
 | `LOOP_LLM_API_KEY` | — | 密钥（也可用 `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`） |
 | `LOOP_LLM_MODEL` | provider 缺省 | 模型名 |
-| `LOOP_LLM_TIMEOUT` | `120` | 单次请求超时（秒） |
-| `LOOP_LLM_MAX_RETRIES` | `2` | 瞬时错误重试次数 |
+| `LOOP_LLM_TIMEOUT` | `120` | 单次请求超时（秒）；显式设置但非法 → `LLMConfigError` |
+| `LOOP_LLM_MAX_RETRIES` | `2` | 瞬时错误重试次数；显式设置但非法 → `LLMConfigError` |
 
 LLM 变量前缀可参数化：`load_config(env, prefix="GDW_LLM")`。
 

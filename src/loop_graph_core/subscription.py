@@ -33,12 +33,14 @@ import http.client
 import json
 import math
 import os
+import re
 import subprocess
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from ._process import run as run_process
 from .llm import (
     MAX_RESPONSE_BYTES,
     LLMError,
@@ -51,7 +53,6 @@ from .provider_login import (
     LoginBackend,
     LoginBackendError,
     _opencode_command,
-    _terminate_tree,
     require_provider_login,
 )
 from .redact import redact_secrets
@@ -84,6 +85,40 @@ VERSION_GUARD_HINT = "；server 可能是旧版本：请升级 OpenCode 后重�
 
 #: 404 提示里模型 ref 的最大展示长度（模型名不是凭据，但仍限长）。
 MODEL_HINT_LIMIT = 120
+
+#: CLI 兜底的请求体上限（字符）：JSON 经 argv 传递，超长拒绝并提示走 HTTP 通道（G09）。
+CLI_BODY_LIMIT = 64_000
+#: 整条命令行的安全上限（M6）：Windows CreateProcess 约 32k，留余量给解释器与路径；
+#: POSIX 的 ARG_MAX 大得多，由 CLI_BODY_LIMIT 主导。
+MAX_COMMAND_LINE_CHARS = 30_000 if os.name == "nt" else 200_000
+
+#: CLI 失败时按 stderr 特征粗分瞬时/永久（CLI 没有稳定的退出码契约，G09）。
+_TRANSIENT_CLI_MARKERS = (
+    "timeout",
+    "timed out",
+    "etimedout",
+    "econnreset",
+    "econnrefused",
+    "econnaborted",
+    "enotfound",
+    "temporarily",
+    "rate limit",
+    "429",
+)
+
+
+def _env_fingerprint(env: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+    """环境指纹（登录检查缓存的键）：环境变化即重新探测（M7）。"""
+    return tuple(sorted((str(key), str(value)) for key, value in env.items()))
+
+
+def _cli_error_is_transient(text: str) -> bool:
+    """CLI 失败信息粗分瞬时/永久：网络类关键词或 HTTP 5xx（与 HTTP 通道同口径，M8）。"""
+    lowered = (text or "").lower()
+    if any(marker in lowered for marker in _TRANSIENT_CLI_MARKERS):
+        return True
+    # HTTP 通道把 500–599 归为瞬时：CLI 的 stderr 常带状态码，同样按 5xx 处理。
+    return re.search(r"\b5\d{2}\b", lowered) is not None
 
 
 def _validate_component(label: str, value: str, *, allow_slash: bool) -> None:
@@ -345,6 +380,8 @@ class OpenCodeServerLLM:
         self.login_provider = login_provider
         self._backends = None if backends is None else list(backends)
         self._transport = transport
+        # 登录检查缓存以环境指纹为键：self._env 可能指向可变的 os.environ（M7）。
+        self._login_fingerprint: tuple[tuple[str, str], ...] | None = None
 
     @property
     def endpoint(self) -> str | None:
@@ -362,10 +399,18 @@ class OpenCodeServerLLM:
         return _decode_text(raw)
 
     def _require_login(self) -> None:
-        """登录门槛：未登录抛 `ProviderLoginError`（在发请求 / 起子进程之前）。"""
+        """登录门槛：未登录抛 `ProviderLoginError`（在发请求 / 起子进程之前）。
+
+        成功结果按**环境指纹**缓存（G09/M7）：同一环境不重复探测；`self._env` 指向
+        `os.environ` 或调用方修改了 env 时，指纹变化即重新检查。失败不缓存。
+        """
         if self.login_provider is None:
             return
+        fingerprint = _env_fingerprint(self._env)
+        if self._login_fingerprint == fingerprint:
+            return
         require_provider_login(self.login_provider, self._env, backends=self._backends)
+        self._login_fingerprint = fingerprint
 
     def _request_headers(self) -> dict[str, str]:
         """合并额外头：同名（大小写不敏感）覆盖缺省值，避免发出重复头。"""
@@ -427,8 +472,9 @@ class OpenCodeServerLLM:
         """CLI 兜底：`opencode api post <path> --data <json>`，复用其服务发现与认证。
 
         JSON 绝不经过命令解释器：解析到批处理 / PowerShell 垫片时在启动前拒绝。
-        超时走共享的进程树终止与有界回收（`provider_login._terminate_tree`）；
-        非零退出按永久错误处理（同一命令重放不会变好）。
+        请求体经 argv 传递（CLI 只提供 `--data`）：超过 `CLI_BODY_LIMIT` 直接拒绝并
+        提示改用 HTTP 通道（G09）。子进程走共享的受控执行器（总截止时间、有界输出、
+        进程树清理，S01/G08）；非零退出按 stderr 特征区分瞬时与永久（G09）。
         """
         try:
             command = _opencode_command(self._env)
@@ -441,34 +487,51 @@ class OpenCodeServerLLM:
                 "请改用 HTTP 通道（LOOP_OPENCODE_SERVER_URL），或把 OPENCODE_BIN 指向原生 .exe。",
                 provider=PROVIDER_NAME,
             )
-        command += ["api", "post", GENERATE_PATH, "--data", body.decode("utf-8")]
-        # POSIX：独立会话，超时可整组 kill（Windows 上该参数无效果）。
-        start_new_session = os.name != "nt"
+        text = body.decode("utf-8")
+        if len(text) > CLI_BODY_LIMIT:
+            raise LLMPermanentError(
+                f"{PROVIDER_NAME}: 请求体 {len(text)} 字符超过 CLI 通道上限 {CLI_BODY_LIMIT}："
+                "请缩短输入或改用 HTTP 通道（LOOP_OPENCODE_SERVER_URL）。",
+                provider=PROVIDER_NAME,
+            )
+        command += ["api", "post", GENERATE_PATH, "--data", text]
+        # 静态 body 上限只是粗筛：整条命令行（含可执行文件与参数）也要守住平台上限（M6）。
+        line_length = len(subprocess.list2cmdline([str(part) for part in command]))
+        if line_length > MAX_COMMAND_LINE_CHARS:
+            raise LLMPermanentError(
+                f"{PROVIDER_NAME}: 命令行 {line_length} 字符超过本平台安全上限 "
+                f"{MAX_COMMAND_LINE_CHARS}：请缩短输入或改用 HTTP 通道（LOOP_OPENCODE_SERVER_URL）。",
+                provider=PROVIDER_NAME,
+            )
         try:
-            process = subprocess.Popen(
+            result = run_process(
                 command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=dict(self._env),
-                start_new_session=start_new_session,
+                # G10：env 是覆盖项，子进程环境 = os.environ ⊕ env。
+                env={**os.environ, **self._env},
+                timeout=self.timeout,
+                max_output=MAX_RESPONSE_BYTES,
+                merge_stderr=False,
             )
         except OSError as exc:
             raise LLMPermanentError(
                 f"{PROVIDER_NAME}: 无法启动 OpenCode CLI：{_excerpt(str(exc))}",
                 provider=PROVIDER_NAME,
             ) from None
-        try:
-            stdout, stderr = process.communicate(timeout=self.timeout)
-        except subprocess.TimeoutExpired:
-            _terminate_tree(process)
+        if result.timed_out:
+            # 清理未确认成功必须进入受控错误说明（共享件只负责报告事实）。
+            note = "" if result.cleanup_ok else "（进程树清理未确认成功，可能有残留进程）"
             raise LLMTransientError(
-                f"{PROVIDER_NAME}: `opencode api` 超时（{self.timeout:g}s）", provider=PROVIDER_NAME
-            ) from None
-        if process.returncode != 0:
-            stderr_text = (stderr or b"").decode("utf-8", "replace")
-            raise LLMPermanentError(
-                f"{PROVIDER_NAME}: `opencode api post` 失败（退出码 {process.returncode}）："
+                f"{PROVIDER_NAME}: `opencode api` 超时（{self.timeout:g}s）{note}",
+                provider=PROVIDER_NAME,
+            )
+        if result.returncode != 0:
+            stderr_text = result.stderr or result.output
+            # CLI 没有稳定的退出码契约：按 stderr 的网络类特征粗分，其余按永久错误（G09）。
+            transient = _cli_error_is_transient(stderr_text)
+            error = LLMTransientError if transient else LLMPermanentError
+            raise error(
+                f"{PROVIDER_NAME}: `opencode api post` 失败（退出码 {result.returncode}）："
                 f"{_excerpt(stderr_text)}",
                 provider=PROVIDER_NAME,
             )
-        return stdout or b""
+        return result.output.encode("utf-8")
