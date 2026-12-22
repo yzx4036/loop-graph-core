@@ -10,6 +10,9 @@ permissions:
 
 env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # Windows runner 的控制台不是 UTF-8：中文断言消息会 UnicodeEncodeError（charmap）。
+  # 统一子进程与 pytest 的 stdio 编码，保证失败信息可打印、可读。
+  PYTHONIOENCODING: "utf-8"
 
 jobs:
   lint:

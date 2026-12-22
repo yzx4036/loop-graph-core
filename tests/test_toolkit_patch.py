@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import stat
 
 import pytest
 from skip_reasons import MISSING_PATCH
@@ -213,7 +214,11 @@ def test_revert_refuses_external_drift(tmp_path):
     assert result.backup_dir is not None
     manifest = json.loads((result.backup_dir / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["applied"] is True
-    assert manifest["items"][0]["applied_sha256"] == hashlib.sha256(b"two\n").hexdigest()
+    # 清单的不变量是「apply 后实际落地现场的摘要」：从真实文件算，不硬编码字节
+    # （Windows 上 patch 可能产出 CRLF，内容相同但字节不同）。
+    landed = hashlib.sha256((repo / "a.txt").read_bytes()).hexdigest()
+    assert manifest["items"][0]["applied_sha256"] == landed
+    assert manifest["items"][0]["applied_mode"] == stat.S_IMODE((repo / "a.txt").stat().st_mode)
 
     (repo / "a.txt").write_text("externally edited\n", encoding="utf-8")
     with pytest.raises(PatchApplyError, match="changed after apply"):
