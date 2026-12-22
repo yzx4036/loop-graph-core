@@ -5,8 +5,9 @@
 `DEFAULT_APP_DIR`（`.loop-graph-core`）；下游可传自己的应用目录名
 （如 game-design-workbench 的 `.game-design-workbench`）。
 
-- `thread_id` 只允许单段安全名字（防 `../` 逃逸）；
-- `state.json` 先写同目录临时文件，再 `os.replace` 原子提交；
+- `thread_id` 只允许单段安全名字（防 `../` 逃逸；拒绝 Windows 保留名与结尾点，全平台统一）；
+- `state.json` 先写同目录临时文件，再 `os.replace` 原子提交（Windows 上对读句柄占用做有界重试）；
+- durability 分两级：文件 fsync + rename = 进程崩溃安全；目录 fsync（POSIX）= 断电持久；
 - 线程锁 `.lock`：POSIX `fcntl.flock` / Windows `msvcrt.locking`，非阻塞轮询直到
   `LOOP_THREAD_LOCK_TIMEOUT`（默认 10s）超时；同进程线程先过进程内 mutex；
 - 节点产物先写 `<thread>/.tmp/<node>-<pid>-<seq>/`，成功后全量提交、任一失败回滚
@@ -52,6 +53,39 @@ DEFAULT_THREAD_PREFIX = "loop"
 PREFIX_RE = re.compile(r"^[a-z][a-z0-9]*$")
 #: 显式指定的 thread_id：单段、首字符字母数字、总长 ≤64。
 EXPLICIT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+#: Windows 保留设备名（带扩展名也算，如 `nul.txt`）：全平台拒绝，保证可移植。
+#: 含微软文档列出的上标数字形式（`COM¹` / `LPT³` 等）。
+RESERVED_DEVICE_NAMES = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        *(f"com{i}" for i in range(1, 10)),
+        *(f"lpt{i}" for i in range(1, 10)),
+        "com¹",
+        "com²",
+        "com³",
+        "lpt¹",
+        "lpt²",
+        "lpt³",
+    }
+)
+
+
+def check_portable_name(name: str, *, label: str, error: type[ValueError]) -> None:
+    """单段名的可移植性检查（G02 / S03）：任何平台都拒绝 Windows 的危险名。
+
+    - 保留设备名（`CON` / `NUL` / `COM1`，含 `nul.txt` 形式）：Windows 上指向设备，
+      写入被丢弃或进控制台，锁也无法获取；
+    - 结尾点或空格：Windows 会去掉，`abc.` / `abc ` 与 `abc` 是同一路径（别名串线）。
+    """
+    stem = name.split(".", 1)[0].lower()
+    if stem in RESERVED_DEVICE_NAMES:
+        raise error(f"{label}不得使用 Windows 保留设备名：{name!r}")
+    if name != name.rstrip(" ."):
+        raise error(f"{label}不得以点或空格结尾（Windows 上会变成别名）：{name!r}")
 
 #: 4 位随机后缀的字母表（与生成式 id 的字符类一致）。
 _SUFFIX_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -128,11 +162,15 @@ class ArtifactCommitError(RuntimeError, StorageFailure):
 
 
 def validate_thread_id(thread_id: str) -> str:
-    """校验 thread_id 是安全的单段目录名，返回原值；非法抛 `ThreadIdError`。"""
+    """校验 thread_id 是安全的单段目录名，返回原值；非法抛 `ThreadIdError`。
+
+    除字符形状外还拒绝 Windows 保留设备名与结尾点/空格（全平台统一，保证可移植）。
+    """
     if not isinstance(thread_id, str) or not EXPLICIT_ID_RE.fullmatch(thread_id):
         raise ThreadIdError(
             f"非法 thread_id：{thread_id!r}（须匹配 {EXPLICIT_ID_RE.pattern}，禁止路径分隔符）"
         )
+    check_portable_name(thread_id, label="thread_id", error=ThreadIdError)
     return thread_id
 
 
@@ -213,6 +251,23 @@ def thread_dir(home: Path, thread_id: str, app_dir: str = DEFAULT_APP_DIR) -> Pa
     return directory
 
 
+def trusted_root(directory: Path) -> Path:
+    """受信存储根：线程目录自身不得是符号链接（读写共用，S03）。
+
+    根由 `thread_dir` 校验；这里在每次持久化对象访问前复查。
+    父级允许是链接（用户自己的 home 可以是链接），只拒绝最后一级。
+
+    **承诺边界（M4，如实声明）**：只拒绝「访问开始前已经存在」的链接根。
+    检查与实际 open/replace 之间的并发换链无法在纯路径 API 上完全消除
+    （需要目录句柄相对操作：POSIX 可尽力，Windows 没有 stdlib 手段）；
+    写侧的提交点会再复查一次，缩小窗口但不宣称完全免疫。
+    """
+    root = Path(directory)
+    if root.is_symlink():
+        raise StoreError(f"线程目录不得是符号链接：{root}")
+    return root
+
+
 def _lock_timeout(timeout_s: float | None) -> float:
     """解析超时：显式参数优先，否则读环境变量，默认 10s。
 
@@ -277,18 +332,38 @@ def _release(fd: int) -> None:
 
 #: 进程内互斥表：OS 咨询锁不能可靠地排除同进程的多个线程
 #: （flock 按打开文件描述计、msvcrt 按句柄计），因此每个锁路径先过一把进程内 mutex。
+#: 引用计数随持有/等待者增减，归零即删除条目（注册表不会随线程数无限增长，C06）。
 _PROCESS_LOCKS: dict[str, threading.Lock] = {}
+_PROCESS_LOCKS_REFS: dict[str, int] = {}
 _PROCESS_LOCKS_GUARD = threading.Lock()
 
 
+def _process_lock_key(path: Path) -> str:
+    """进程内互斥键：规范化绝对路径（Windows 路径大小写不敏感）。"""
+    return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
 def _process_lock_for(path: Path) -> threading.Lock:
-    """同一锁文件路径对应同一把进程内 mutex（Windows 路径大小写不敏感）。"""
-    key = os.path.normcase(os.path.abspath(os.fspath(path)))
+    """同一锁文件路径对应同一把进程内 mutex；取得一个引用（必须配对 `_release_process_lock`）。"""
+    key = _process_lock_key(path)
     with _PROCESS_LOCKS_GUARD:
         lock = _PROCESS_LOCKS.get(key)
         if lock is None:
             lock = _PROCESS_LOCKS[key] = threading.Lock()
+        _PROCESS_LOCKS_REFS[key] = _PROCESS_LOCKS_REFS.get(key, 0) + 1
         return lock
+
+
+def _release_process_lock(path: Path) -> None:
+    """释放一个引用；归零时移除条目（等待者/持有者都计过引用，故不会有孤儿锁）。"""
+    key = _process_lock_key(path)
+    with _PROCESS_LOCKS_GUARD:
+        refs = _PROCESS_LOCKS_REFS.get(key, 0) - 1
+        if refs > 0:
+            _PROCESS_LOCKS_REFS[key] = refs
+        else:
+            _PROCESS_LOCKS_REFS.pop(key, None)
+            _PROCESS_LOCKS.pop(key, None)
 
 
 def _same_inode(fd: int, path: Path) -> bool:
@@ -337,6 +412,21 @@ def _acquire_lock_fd(lock_path: Path, timeout: float) -> int:
             raise LockTimeoutError(f"等待线程锁超时（{timeout}s）：{lock_path}")
 
 
+def _acquire_process_mutex(mutex: threading.Lock, deadline: float) -> bool:
+    """等待进程内 mutex 直到共享 deadline，成功返回 True。
+
+    `threading.Lock` 的单次 timeout 有平台上限（`_MAX_MUTEX_WAIT_S`，过大时会溢出平台
+    时间戳）：预算更长时分段等待，每段之后检查总 deadline 是否还有剩余（M6），
+    不会因为一个分段到期就提前结束调用方给的等待预算。
+    """
+    while True:
+        remaining = max(0.0, deadline - time.monotonic())
+        if mutex.acquire(timeout=min(remaining, _MAX_MUTEX_WAIT_S)):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+
+
 def _remove_unused_thread_dir(lock_path: Path) -> None:
     """块结束时若无 state 且目录里只剩锁文件，则清理目录（best-effort）。
 
@@ -368,6 +458,7 @@ def thread_lock(
     """对线程目录加排他锁（`<thread_dir>/.lock`），超时抛 `LockTimeoutError`。
 
     先取进程内 mutex（排除同进程线程），再轮询 OS 锁（排除其它进程）；
+    两阶段共用一个 monotonic deadline，总等待 ≈ `timeout`（不是 2×）。
     非阻塞轮询（间隔 50ms）换取跨平台统一的可控超时；退出上下文即释放。
     `cleanup_if_unused=True` 时，块结束若线程目录仍无 state，则清理空目录。
     """
@@ -375,32 +466,95 @@ def thread_lock(
     directory = Path(directory)
     lock_path = directory / LOCK_FILE
 
-    mutex = _process_lock_for(lock_path)
+    # 两阶段（进程内 mutex → OS 锁）共用一个 monotonic deadline：总等待 ≈ timeout，
+    # 而不是每阶段各等一个 timeout（C02）。
+    deadline = time.monotonic() + max(timeout, 0.0)
     started = time.perf_counter()
-    if not mutex.acquire(timeout=min(timeout, _MAX_MUTEX_WAIT_S)):
-        safe_count("store.thread_lock", outcome="timeout")
-        raise LockTimeoutError(f"等待线程锁超时（{timeout}s）：{lock_path}")
+    mutex = _process_lock_for(lock_path)
     try:
-        deadline = time.monotonic() + max(timeout, 0.0)
-        try:
-            fd = _acquire_lock_fd(lock_path, timeout=max(0.0, deadline - time.monotonic()))
-        except LockTimeoutError:
+        if not _acquire_process_mutex(mutex, deadline):
             safe_count("store.thread_lock", outcome="timeout")
-            raise
+            raise LockTimeoutError(f"等待线程锁超时（{timeout}s）：{lock_path}")
         try:
-            # 只记等待时长与结果，不记锁文件路径（路径内容不进观测字段）。
-            safe_observe("store.thread_lock.wait_ms", (time.perf_counter() - started) * 1000.0)
-            safe_count("store.thread_lock", outcome="acquired")
-            yield
+            try:
+                fd = _acquire_lock_fd(lock_path, timeout=max(0.0, deadline - time.monotonic()))
+            except LockTimeoutError:
+                safe_count("store.thread_lock", outcome="timeout")
+                raise
+            try:
+                # 只记等待时长与结果，不记锁文件路径（路径内容不进观测字段）。
+                safe_observe("store.thread_lock.wait_ms", (time.perf_counter() - started) * 1000.0)
+                safe_count("store.thread_lock", outcome="acquired")
+                yield
+            finally:
+                # 清理必须在仍持有 OS 锁时进行：否则别的进程可能已拿到锁，
+                # 我们会把它的锁文件删掉，导致同一线程出现两把互不相干的锁。
+                if cleanup_if_unused:
+                    _remove_unused_thread_dir(lock_path)
+                _release(fd)
+                os.close(fd)
         finally:
-            # 清理必须在仍持有 OS 锁时进行：否则别的进程可能已拿到锁，
-            # 我们会把它的锁文件删掉，导致同一线程出现两把互不相干的锁。
-            if cleanup_if_unused:
-                _remove_unused_thread_dir(lock_path)
-            _release(fd)
-            os.close(fd)
+            mutex.release()
     finally:
-        mutex.release()
+        _release_process_lock(lock_path)
+
+
+#: `os.replace` 遇到 Windows 共享冲突时的重试窗口（读者持句柄的窗口通常是毫秒级）。
+REPLACE_RETRY_S = 1.0
+_REPLACE_RETRY_INITIAL_S = 0.005
+#: 只有 Windows 需要重试：POSIX 的 rename 不受读句柄影响，权限错误应立即暴露（M1）。
+_REPLACE_RETRIES = sys.platform == "win32"
+
+
+def _replace_with_retry(source: Path, target: Path) -> None:
+    """`os.replace`，对 Windows「目标被读句柄占用」做有界重试（G03）。
+
+    Windows 上替换一个正被其他句柄打开（未共享删除）的文件会抛
+    PermissionError（WinError 5）；纯读窗口通常是毫秒级，短重试即可消化。
+    超过窗口仍失败则原样抛出（保留为 `StoreError.__cause__`）。
+    **只在 Windows 重试**：POSIX 上的 PermissionError 是真实权限问题，第一次就抛。
+    """
+    if not _REPLACE_RETRIES:
+        os.replace(source, target)
+        return
+    deadline = time.monotonic() + REPLACE_RETRY_S
+    delay = _REPLACE_RETRY_INITIAL_S
+    while True:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(min(delay, max(0.0, deadline - time.monotonic())))
+            delay = min(0.1, delay * 2)
+
+
+def _fsync_dir(directory: Path) -> bool:
+    """目录 fsync（POSIX）：让 rename / 新建目录项本身落盘（C07 / M5）。
+
+    只影响**断电/掉盘持久性**；**进程崩溃安全**已由文件 fsync + `os.replace` 保证。
+    成功返回 True；平台不支持或失败返回 False（持久性降级），不抛异常：
+    业务写入已经成功，降级通过返回值与 `store.fsync_dir` 观测信号暴露。
+    Windows 没有 stdlib 的目录句柄刷新手段（需 CreateFile + FlushFileBuffers）。
+    """
+    if sys.platform == "win32":  # pragma: no cover - Windows 无 stdlib 目录 fsync
+        safe_count("store.fsync_dir", outcome="unsupported")
+        return False
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:  # pragma: no cover - 平台不支持目录 fd
+        safe_count("store.fsync_dir", outcome="error")
+        return False
+    try:
+        os.fsync(fd)  # pragma: no cover - POSIX 分支由 CI 真跑
+    except OSError:  # pragma: no cover
+        safe_count("store.fsync_dir", outcome="error")
+        return False
+    finally:
+        os.close(fd)
+    safe_count("store.fsync_dir", outcome="ok")
+    return True
 
 
 def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | None = None) -> None:
@@ -410,7 +564,7 @@ def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | No
     = 256 KB，可经 `max_bytes` 收紧/放宽）抛 `StateTooLargeError`，不写临时文件、
     不 `os.replace`，旧 `state.json` 保持不变。其余失败同样清理临时文件、保留旧文件。
     """
-    directory = Path(directory)
+    directory = trusted_root(Path(directory))
     started = time.perf_counter()
     payload = json.dumps(dict(state), ensure_ascii=False, indent=2) + "\n"
     size = len(payload.encode("utf-8"))
@@ -419,7 +573,11 @@ def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | No
         if size > limit:
             raise StateTooLargeError(f"state 体积超上限：{size} 字节 > {limit} 字节，拒绝写入")
 
+        created = not directory.exists()
         directory.mkdir(parents=True, exist_ok=True)
+        if created:
+            # 新建的线程目录项本身也要落盘，断电后目录才存在（M5）。
+            _fsync_dir(directory.parent)
         target = directory / STATE_FILE
 
         fd, tmp_name = tempfile.mkstemp(prefix=".state-", suffix=".tmp", dir=directory)
@@ -429,7 +587,14 @@ def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | No
                 fh.write(payload)
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.replace(tmp_path, target)
+            # 提交前复查受信根：进入检查之后被换成链接时不再提交（M4 的已声明边界）。
+            trusted_root(directory)
+            try:
+                _replace_with_retry(tmp_path, target)
+            except OSError as exc:
+                # 重试窗口内仍被占用（或磁盘错误）：统一成 StoreError，不抛裸 OSError（G03）。
+                raise StoreError(f"state.json 替换失败（可能有读者持有句柄）：{target}（{exc}）") from exc
+            _fsync_dir(directory)
         except BaseException:
             tmp_path.unlink(missing_ok=True)
             raise
@@ -444,8 +609,13 @@ def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | No
 
 
 def load_state(directory: Path) -> dict[str, Any]:
-    """读回 `state.json`；不存在或不是合法 JSON 对象时抛 `StoreError`。"""
-    path = Path(directory) / STATE_FILE
+    """读回 `state.json`；不存在或不是合法 JSON 对象时抛 `StoreError`。
+
+    `state.json` 自身是符号链接时拒绝（不跟随，S03）。
+    """
+    path = trusted_root(Path(directory)) / STATE_FILE
+    if path.is_symlink():
+        raise StoreError(f"state.json 不得是符号链接：{path}")
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
@@ -473,8 +643,15 @@ def safe_path(root: Path, relative: str) -> Path:
     parts = relative.split("/")
     if any(part in ("", ".", "..") for part in parts):
         raise UnsafePathError(f"路径必须是规范化的相对路径（禁止空段 / . / ..）：{relative!r}")
+    # 保留名 / 结尾点空格在 Windows 上是设备或别名：全平台统一拒绝（S03）。
+    for part in parts:
+        check_portable_name(part, label="路径段", error=UnsafePathError)
 
-    base = Path(root).resolve()
+    base = Path(root)
+    if base.is_symlink():
+        # 根自身是链接时 resolve() 会跟随到别处：先拒绝（M3 / S03）。
+        raise UnsafePathError(f"根目录不得是符号链接：{base}")
+    base = base.resolve()
     candidate = base.joinpath(*parts)
     try:
         resolved = candidate.resolve()
@@ -553,7 +730,7 @@ def staged_artifacts(directory: Path, node: str) -> Iterator[Path]:
     - 节点异常：保留暂存目录，抛 `ArtifactCommitError(dirty=...)`，原异常挂在
       `__cause__`；正式目录不出现该暂存里的任何文件。
     """
-    target_dir = Path(directory)
+    target_dir = trusted_root(Path(directory))
     if not isinstance(node, str) or not node or node in (".", "..") or "/" in node or "\\" in node:
         raise UnsafePathError(f"非法节点名：{node!r}")
 
@@ -622,7 +799,7 @@ def save_json_atomic(directory: Path, name: str, data: Any) -> Path:
     用于 `artifacts.json` 这类提交点文件：中途失败时旧文件保持完整、新文件不出现，
     临时文件会被清理。返回目标路径。
     """
-    target = safe_path(directory, name)
+    target = safe_path(trusted_root(Path(directory)), name)
     payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}-", suffix=".tmp", dir=target.parent)
@@ -632,7 +809,12 @@ def save_json_atomic(directory: Path, name: str, data: Any) -> Path:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_path, target)
+        try:
+            trusted_root(Path(directory))  # 提交前复查：检查后被换链则不再提交（M4）
+            _replace_with_retry(tmp_path, target)
+        except OSError as exc:
+            raise StoreError(f"原子写替换失败（可能有读者持有句柄）：{target}（{exc}）") from exc
+        _fsync_dir(target.parent)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise
@@ -649,8 +831,13 @@ def save_failure(directory: Path, failure: Mapping[str, Any]) -> Path:
 
 
 def load_failure(directory: Path) -> dict[str, Any] | None:
-    """读回 `failure.json`：不存在返回 None；损坏抛 `StoreError`。"""
-    path = Path(directory) / FAILURE_FILE
+    """读回 `failure.json`：不存在返回 None；损坏抛 `StoreError`。
+
+    `failure.json` 自身是符号链接时拒绝（不跟随，S03）。
+    """
+    path = trusted_root(Path(directory)) / FAILURE_FILE
+    if path.is_symlink():
+        raise StoreError(f"failure.json 不得是符号链接：{path}")
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -674,7 +861,7 @@ def iterations_dir(directory: Path) -> Path:
 
 def _snapshot_root(directory: Path) -> Path:
     """快照根；它是符号链接时拒绝（与 `safe_path` 同一安全口径，不写穿链接）。"""
-    root = iterations_dir(directory)
+    root = iterations_dir(trusted_root(Path(directory)))
     if root.is_symlink():
         raise StoreError(f"快照根不得是符号链接：{root}")
     return root
@@ -947,7 +1134,11 @@ def save_snapshot(
             }
         )
         save_json_atomic(root, PENDING_FILE, {"op": "snapshot", "n": n, "history": history})
-        os.replace(staging, root / str(n))
+        try:
+            _replace_with_retry(staging, root / str(n))
+        except OSError as exc:
+            raise StoreError(f"快照发布失败（可能有读者持有句柄）：{root / str(n)}（{exc}）") from exc
+        _fsync_dir(root)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         # 未发布：撤销事务日志（history/current 从未被本事务修改），编号可复用。

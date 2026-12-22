@@ -452,6 +452,51 @@ resume 必失败。
 
 **受影响 API 层**：稳定（`graph` 的入口校验）。
 
+### M22 · thread_id 与路径段拒绝 Windows 保留名 / 结尾点（#48 G02 / S03）
+
+**改了什么**：`validate_thread_id` 与 `safe_path` 统一拒绝 Windows 保留设备名
+（`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`，含上标数字形式 `COM¹` 等与
+`nul.txt` 这类带扩展名形式）与结尾点 / 空格，全平台生效（可移植性）。
+
+**为什么**：Windows 上 `nul` 线程的锁永远拿不到、`CON` 指向控制台设备、`abc.` 与 `abc` 是
+同一目录（已在本机复现）→ 锁与 state 串线、写入被丢弃。
+
+**怎么改**：thread_id 与产物名不要用保留名或结尾点；改名（如 `nul` → `null-report`）。
+
+```diff
+- thread_dir(home, "nul")
++ thread_dir(home, "null-report")
+```
+
+**受影响 API 层**：稳定（`store` 的 `thread_id` / `safe_path` 规则）。
+
+### M23 · 存储边界：替换重试、锁 deadline、注册表生命周期、durability 等级（#48 G03 / C02 / C06 / C07）
+
+**改了什么**：
+
+- `os.replace` 遇到 Windows 读句柄占用时做有界重试（约 1s，**只在 Windows**；POSIX 权限错误立即抛出）；
+  最终失败包装为 `StoreError`（原异常在 `__cause__`，不再抛裸 `OSError`）；
+- `thread_lock` 两阶段（进程内 mutex → OS 锁）共用一个 monotonic deadline：总等待 ≈ `timeout`；
+  单次 mutex 等待的平台上限不切短总预算（分段等到 deadline）；
+- 进程内 mutex 注册表按引用计数清理，十万级不同 thread_id 不累积内存；
+- durability 分两级声明：文件 fsync + `os.replace` = 进程崩溃安全；目录 fsync（POSIX 成功时，
+  含首次建线程目录的父目录）= 断电持久；失败/不支持时降级由 `store.fsync_dir` 观测信号暴露。
+
+**为什么**：Windows 上一个正在读 state.json 的进程会让写者 `PermissionError`；锁等待会双倍；
+常驻服务的注册表无界增长；持久性保证此前混在一起说。
+
+**怎么改**：调用方无需改；捕获 `OSError` 处理 state 替换失败的代码改为捕获 `StoreError`
+（`StoreError` 是 `RuntimeError`，不是 `OSError` 子类）。需要断电级持久性时在 POSIX 上部署。
+路径安全的承诺边界：只拒绝访问开始前已存在的链接根（并发换链不在承诺内，见 02 §6）。
+
+```diff
+- except OSError as exc:
++ except StoreError as exc:
+      ...
+```
+
+**受影响 API 层**：稳定（`store` 的异常类型与锁/deadline 语义）。
+
 ## 弃用流程
 
 > 策略来源：design-freeze §3-C「弃用策略」与 §5「变更纪律」：0.x 内不静默删除；

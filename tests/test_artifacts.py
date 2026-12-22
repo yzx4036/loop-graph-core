@@ -60,6 +60,25 @@ def test_resolve_artifact_rejects_escape(tmp_path):
             resolve_artifact(thread, bad)
 
 
+def test_resolve_artifact_rejects_windows_reserved_names(tmp_path):
+    """S03（#48）：产物名同样拒绝保留设备名与结尾点（全平台可移植）。"""
+    thread = tmp_path / "thread"
+    thread.mkdir()
+    for bad in ("nul", "sub/CON.json", "dir./x", "x "):
+        with pytest.raises(ArtifactPathError):
+            resolve_artifact(thread, bad)
+
+
+def test_resolve_artifact_rejects_superscript_device_names(tmp_path):
+    """M2（#48 二轮）：COM¹/²/³、LPT¹/²/³ 也是 Windows 保留名。"""
+    thread = tmp_path / "thread"
+    thread.mkdir()
+    for bad in ("COM¹", "COM².txt", "COM³", "LPT¹", "LPT².log", "LPT³"):
+        with pytest.raises(ArtifactPathError):
+            resolve_artifact(thread, bad)
+    assert resolve_artifact(thread, "normal.txt") == (thread / "normal.txt").resolve()
+
+
 def test_export_artifacts(tmp_path):
     from loop_graph_core.artifacts import export_artifacts
 

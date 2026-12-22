@@ -54,6 +54,24 @@ with thread_lock(directory, timeout_s=None, cleanup_if_unused=False):
     save_snapshot(directory, state, clock=clock, meta={"status": state["status"]})
 ```
 
+**thread_id 规则**（`validate_thread_id`，全平台统一）：单段目录名，
+`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`；另外拒绝 Windows 保留设备名
+（`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`，含 `nul.txt` 这类带扩展名形式）
+与结尾点 / 空格（Windows 上会变成设备或别名，例如 `abc.` 与 `abc` 是同一目录）。
+
+**durability 等级**（C07 / M5）：
+
+| 等级 | 保证 | 手段 |
+|---|---|---|
+| 进程崩溃安全 | 崩溃后 state 要么是旧值、要么是新值，绝不半截 | 文件 fsync + `os.replace` |
+| 断电 / 掉盘持久 | rename 与新建目录项本身也落盘 | 目录 fsync（POSIX 且成功时；首次建线程目录连父目录一起）。失败或 Windows 不支持 = 降级，由 `store.fsync_dir` 观测信号暴露 |
+
+两个等级分开声明：目录 fsync 失败不影响业务写入（只有持久性降级）。
+
+**路径安全的承诺边界**（M4）：`trusted_root` 只拒绝「访问开始前已存在」的链接根，
+写侧在提交点再复查一次；检查与 open/replace 之间的并发换链无法用纯路径 API 完全消除
+（POSIX 可再收紧，Windows 无 stdlib 手段）。
+
 ### 1.3 `loop_graph_core.session`
 
 ```python

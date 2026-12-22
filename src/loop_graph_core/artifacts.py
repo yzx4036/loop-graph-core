@@ -25,6 +25,7 @@ from .store import (
     UnsafePathError,
     safe_path,
     save_json_atomic,
+    trusted_root,
 )
 
 #: 产物清单文件名。
@@ -61,7 +62,7 @@ def collect_artifacts(
     - 只收录真实普通文件：符号链接（可能指向目录外）一律拒绝。
     """
     manifest: dict[str, str] = {}
-    root = Path(directory)
+    root = trusted_root(Path(directory))
     if not root.exists():
         return manifest
     for path in sorted(root.rglob("*")):

@@ -203,11 +203,19 @@ traceback 先脱敏（Bearer / api_key / token / secret / password）再截断�
 
 - 线程锁 `<thread_dir>/.lock`：先取**进程内 mutex**（OS 咨询锁不排除同进程线程），
   再轮询 OS 锁（POSIX `flock` / Windows `msvcrt.locking`）；超时抛 `LockTimeoutError`。
+- 两个阶段共用一个 monotonic deadline：总等待 ≈ `timeout`，而不是每阶段各等一份（C02）。
+- 进程内 mutex 注册表按引用计数管理，归零即移除：常驻服务跑大量不同线程不会累积（C06）。
 - 超时：`LOOP_THREAD_LOCK_TIMEOUT`（秒，缺省 10；非法值显式报错）。
 - 锁文件被清理时按 **inode 复检**重试，不会分裂成两把独立的锁。
 - 仓库级锁：`repo_lock_dir(home, repo)` 返回 `<home>/<app_dir>/locks/repo-<sha256[:16]>`；
   **锁序恒为线程锁 → 仓库锁**。
 - `inspect` / `compare` 纯读不加锁；`rollback` 与 `run/resume` 同一线程锁。
+- 原子替换（state / failure / 快照发布）：**只在 Windows** 对读句柄占用做有界重试
+  （读者窗口是毫秒级），窗口耗尽仍失败则包装为 `StoreError`（原异常在 `__cause__`）；
+  POSIX 的 rename 不受读句柄影响，权限错误第一次即抛（G03 / M1）。
+- 路径安全的**承诺边界**（M4）：`trusted_root` 拒绝「访问开始前已存在」的链接根，
+  写侧在提交点再复查一次；检查与 open/replace 之间的并发换链无法用纯路径 API 完全消除
+  （POSIX 目录句柄相对操作可再收紧，Windows 无 stdlib 手段）。
 
 ## 7. 预算（recursion）
 
@@ -236,4 +244,9 @@ LangGraph 的 tick 先查步数上限再查任务：图恰好在第 `max_steps` 
 - 每轮 invoke 后追加 `iterations/<n>/{state.json,diff.json}` + `history.json` + `current.json`；
 - 快照只追加、不可变；回滚不删除快照；
 - 元数据由下游注入（`save_snapshot(meta=...)`），框架只维护 `n / phase / timestamp`；
-- 多文件提交有事务日志（`.pending.json`），中断后可补完，读者永远看到完整快照。
+- 多文件提交有事务日志（`.pending.json`），中断后可补完，读者永远看到完整快照；
+- durability 分两级（C07 / M5）：文件 fsync + `os.replace` 保证**进程崩溃安全**；
+  **断电/掉盘持久** 只有在目录 fsync 成功且父目录已持久化时才成立（POSIX 上已做，首次
+  创建线程目录时连父目录一起 fsync）。失败或平台不支持时写入仍成功，但持久性降级：
+  该事实通过 `store.fsync_dir` 观测信号（`ok` / `error` / `unsupported`）暴露，
+  不谎报为断电安全。
