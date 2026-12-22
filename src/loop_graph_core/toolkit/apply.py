@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ExecutionFailure
+from ..store import save_json_atomic
 from .patch import (
     check_rel_path,
     parse_patch,
@@ -209,6 +210,11 @@ def _backend_targets(repo: Path, patch: str, parsed: Mapping[str, Any], real_cmd
 # --------------------------------------------------------------------------- #
 
 
+def _write_manifest(backup_dir: Path, manifest: Mapping[str, Any]) -> None:
+    """原子回写清单（同目录暂存 + 替换）：半截清单绝不会被当成漂移基准（M2）。"""
+    save_json_atomic(backup_dir, MANIFEST_FILE, manifest)
+
+
 def _manifest_item(repo: Path, rel: str) -> dict:
     """写入前快照一个目标（类型 / sha256 / mode / 备份路径 / 需新建目录）。"""
     target = repo / rel
@@ -272,6 +278,43 @@ def _precheck_backups(backup_dir: Path, items: Sequence[Mapping[str, Any]]) -> l
     return errors
 
 
+def _record_applied_digests(repo: Path, items: Sequence[dict]) -> None:
+    """把「apply 后」的 sha256 / mode 写回清单条目（漂移检测的基准，G05）。"""
+    for item in items:
+        target = repo / item["path"]
+        if target.is_file() and not target.is_symlink():
+            item["applied_sha256"] = _sha256_file(target)
+            item["applied_mode"] = _file_mode(target)
+        else:
+            item["applied_sha256"] = None
+            item["applied_mode"] = None
+
+
+def _drifted_items(repo: Path, items: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """apply 之后又被外部修改的目标：`{相对路径: 说明}`（G05）。
+
+    没有 `applied_sha256` 基准的条目（旧清单 / apply 中途失败）不参与判定。
+    """
+    drifted: dict[str, str] = {}
+    for item in items:
+        expected = item.get("applied_sha256")
+        if expected is None:
+            continue
+        rel = str(item["path"])
+        target = repo / rel
+        if not target.is_file() or target.is_symlink():
+            drifted[rel] = "目标在 apply 之后被删除或不再是普通文件"
+            continue
+        actual = _sha256_file(target)
+        if actual != expected:
+            drifted[rel] = f"内容在 apply 之后被修改（expected {str(expected)[:12]}…, got {actual[:12]}…）"
+            continue
+        mode = item.get("applied_mode")
+        if isinstance(mode, int) and not _mode_matches(target, mode):
+            drifted[rel] = f"权限位在 apply 之后被修改（expected {oct(mode)}, got {oct(_file_mode(target))}）"
+    return drifted
+
+
 def _restore_file(backup: Path, target: Path, item: Mapping[str, Any]) -> None:
     """从备份恢复单个文件：校验后才碰目标，内容经唯一临时文件原子替换。"""
     _verify_backup(backup, item)
@@ -296,13 +339,22 @@ def _restore_file(backup: Path, target: Path, item: Mapping[str, Any]) -> None:
         raise
 
 
-def _rollback(repo: Path, backup_dir: Path, items: Sequence[Mapping[str, Any]]) -> list[str]:
-    """按清单逆序撤销半完成的落地；返回错误字符串列表。"""
+def _rollback(
+    repo: Path, backup_dir: Path, items: Sequence[Mapping[str, Any]], *, force: bool = False
+) -> list[str]:
+    """按清单逆序撤销半完成的落地；返回错误字符串列表。
+
+    与 revert 同一漂移口径（G05）：目标在 apply 之后又被改过时默认不覆盖，只登记错误
+    （`force=True` 显式越过）。
+    """
     bad_backups = _precheck_backups(backup_dir, items)
     if bad_backups:
         return bad_backups
-    errors: list[str] = []
+    drifted = {} if force else _drifted_items(repo, items)
+    errors: list[str] = [f"{rel}: {why}（拒绝覆盖，可用 force=True 越过）" for rel, why in sorted(drifted.items())]
     for item in reversed(items):
+        if str(item["path"]) in drifted:
+            continue
         target = repo / item["path"]
         try:
             if item["existed_before"]:
@@ -375,16 +427,14 @@ def apply_patch(
     apply_id = _new_apply_id()
     backup_dir = Path(backup_root) / apply_id
     items = [_manifest_item(repo_path, rel) for rel in files]
-    manifest = {
+    manifest: dict[str, Any] = {
         "apply_id": apply_id,
         "repo": str(repo_path),
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "items": items,
     }
     backup_dir.mkdir(parents=True, exist_ok=True)
-    (backup_dir / MANIFEST_FILE).write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    _write_manifest(backup_dir, manifest)
 
     # 阶段 1：备份。仓库尚未写入，坏备份在此中止，无需恢复。
     for item in items:
@@ -416,6 +466,14 @@ def apply_patch(
                 raise PatchApplyError(
                     f"failed to set mode {oct(expected)} on {rel} (got {oct(_file_mode(target))})"
                 )
+
+        # 全部 apply 后处理（含 chmod）完成之后才记漂移基准：否则预期内的 chmod
+        # 会被 revert / 回滚误判成外部修改（M1）。
+        _record_applied_digests(repo_path, items)
+        manifest["applied"] = True
+        # 漂移基准必须可靠落盘（原子回写）：失败就 fail closed 并撤销已落地的写入，
+        # 绝不留下「报告成功、revert 却跳过漂移检测」的清单（M2）。
+        _write_manifest(backup_dir, manifest)
     except BaseException as exc:
         errors = _rollback(repo_path, backup_dir, items)
         if errors:
@@ -452,11 +510,13 @@ def revert_patch(
     apply_id: str | None = None,
     dry_run: bool = True,
     allow_write: bool = False,
+    force: bool = False,
 ) -> PatchResult:
     """从备份清单恢复仓库（`apply_id=None` 取最新一份清单）。
 
     与 apply 同一安全口径：清单里的路径必须仍在仓库内、不得穿符号链接、
-    备份路径不得逃出备份目录；全部备份先校验再动手（全有或全无）；
+    备份路径不得逃出备份目录；全部备份先校验再动手（全有或全无）。
+    **漂移检测**（G05）：目标在 apply 之后又被修改时默认拒绝，`force=True` 显式越过。
     `dry_run=False` 需要 `allow_write=True`。调用方负责持锁。
     """
     repo_path = Path(repo).expanduser().resolve()
@@ -492,6 +552,14 @@ def revert_patch(
     bad_backups = _precheck_backups(backup_dir, items)
     if bad_backups:
         raise PatchApplyError("revert aborted before writing (bad backup): " + "; ".join(bad_backups))
+
+    # 漂移检测（G05）：apply 之后的外部修改不得被静默覆盖（dry-run 同样报）。
+    drifted = {} if force else _drifted_items(repo_path, items)
+    if drifted:
+        detail = "; ".join(f"{rel}: {why}" for rel, why in sorted(drifted.items()))
+        raise PatchApplyError(
+            f"revert refused: target(s) changed after apply (use force=True to override): {detail}"
+        )
 
     if dry_run:
         return PatchResult(

@@ -584,6 +584,36 @@ python scripts/check-coverage.py coverage.json
 **受影响 API 层**：稳定（`toolkit.process.run_cmd` 的错误模型）、实验（`llm` 配置、
 `provider_login` / `subscription` 的子进程细节）。
 
+### M27 · 小修集合（#53：G05 G07 G12 G13 G14 S02）
+
+**改了什么**：
+
+- `revert_patch` 增加漂移检测（G05）：备份清单在**全部 apply 后处理（含 chmod）完成之后**
+  原子回写 apply 后的 sha256 / mode；清单回写失败即 fail closed（撤销已落地写入并报错）。
+  revert（含 dry-run）与失败回滚在目标被外部修改时默认拒绝，`force=True` 显式越过；
+  旧清单没有 apply 后基准，仍可恢复但无法检测漂移（兼容口径）；
+- `DagSpec.from_dict` 拒绝未知顶层键与节点键（G13）；
+- `OpenAICompatLLM` / `AnthropicLLM` 的 `api_key` 改为私有槽位 + 只读 property
+  （`__slots__`：不进 `__dict__`；`__getstate__` 剥离：pickle 不带出）（G14 / M3）；
+- `decision` 解析把超深嵌套的 `RecursionError` 转成 `DecisionError`（G12）；
+- `failure.json` 的 `traceback` 字段改为安全摘要（类型 + 位置 + 脱敏短消息），观测适配器的
+  `record_error` 只收到安全视图（M4）；
+- 文档补数据分类与日志口径三档（S02，03-interfaces §4.1）。
+
+**为什么**：apply 后的外部修改会被静默覆盖；DAG 拼写错误被静默忽略；凭据是普通属性；深嵌套
+JSON 会逃出决策错误模型；诊断与观测可能把完整 prompt 落盘。
+
+**怎么改**：`revert_patch` 在 apply 之后有人改过目标时会拒绝，确认可以覆盖后再传
+`force=True`；DAG 规格去掉未知键；`llm.api_key` 仍可读（但 repr / pickle 不带出）；
+`failure.json.traceback` 现在是摘要而不是完整堆栈（定位靠最内层文件:行号与短消息）。
+
+```diff
+- revert_patch(repo, backup_root=root, dry_run=False, allow_write=True)
++ revert_patch(repo, backup_root=root, dry_run=False, allow_write=True, force=True)  # 确认可覆盖时
+```
+
+**受影响 API 层**：实验（`toolkit.apply` 的 revert、`graph.dag` 的解析、`llm` transport 属性）。
+
 ## 弃用流程
 
 > 策略来源：design-freeze §3-C「弃用策略」与 §5「变更纪律」：0.x 内不静默删除；

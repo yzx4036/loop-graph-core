@@ -450,3 +450,25 @@ def test_complete_structured_retries_with_validation_error():
 
     assert complete_structured(RecordingLLM(), "node", {"x": 1}, validate) == {"value": "ok"}
     assert seen_requests[1]["validation_error"] == "value 必须是 ok"
+
+
+def test_transport_api_key_is_not_exported():
+    """M3（G14/S02）：key 只在私有槽位：repr / str / vars / pickle 都不带出；只读 property 可用。"""
+    import pickle
+
+    from loop_graph_core.llm import AnthropicLLM, OpenAICompatLLM
+
+    for llm in (
+        OpenAICompatLLM(base_url="http://x", api_key="sk-SECRET-123", model="m"),
+        AnthropicLLM(api_key="sk-SECRET-123", model="m"),
+    ):
+        assert llm.api_key == "sk-SECRET-123"
+        with pytest.raises(AttributeError):
+            llm.api_key = "other"  # 只读 property
+        assert "sk-SECRET-123" not in repr(llm)
+        assert "sk-SECRET-123" not in str(llm)
+        with pytest.raises(TypeError):
+            vars(llm)  # __slots__：没有 __dict__，通用对象导出拿不到凭据
+        restored = pickle.loads(pickle.dumps(llm))
+        assert restored.api_key == ""  # 凭据不随 pickle 传播
+        assert "sk-SECRET-123" not in repr(restored)

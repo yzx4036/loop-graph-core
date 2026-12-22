@@ -248,9 +248,12 @@ def test_span_records_error_and_reraises(recorder: Recorder) -> None:
     failure = ValueError("boom")
     with pytest.raises(ValueError) as info, span("failing", phase="work"):
         raise failure
-    assert info.value is failure
+    assert info.value is failure  # 业务侧拿到原始异常
     [recorded] = recorder.spans
-    assert recorded.errors == [failure]
+    # 适配器只拿安全视图（类型 + 摘要），不是原始异常对象（M4）。
+    assert len(recorded.errors) == 1
+    assert recorded.errors[0] is not failure
+    assert str(recorded.errors[0]) == "ValueError: boom"
     assert "duration_ms" in recorded.attributes
 
 
@@ -658,3 +661,48 @@ def test_zero_hard_dependency_on_opentelemetry() -> None:
     )
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.strip() == "ok"
+
+
+def test_span_hands_adapters_a_safe_error_view():
+    """M4：record_error 只拿安全摘要（类型 + 脱敏短摘要），不含完整 prompt。"""
+    from contextlib import nullcontext
+
+    from loop_graph_core.observability import set_observability, span
+
+    recorded: dict[str, str] = {}
+
+    class RecordingSpan:
+        def set_attribute(self, key, value):
+            pass
+
+        def record_error(self, exc):
+            recorded["type"] = type(exc).__name__
+            recorded["text"] = str(exc)
+            recorded["repr"] = repr(exc)
+
+    class RecordingObservability:
+        def log(self, level, message, **fields):
+            pass
+
+        def count(self, name, value=1, **tags):
+            pass
+
+        def observe(self, name, value, **tags):
+            pass
+
+        def span(self, name, **attributes):
+            return nullcontext(RecordingSpan())
+
+    previous = set_observability(RecordingObservability())
+    try:
+        with pytest.raises(RuntimeError), span("probe"):
+            raise RuntimeError(
+                "token sk-0123456789abcdefghijklmn " + "长正文。" * 100 + " SENTINEL-PROMPT"
+            )
+    finally:
+        set_observability(previous)
+
+    assert "SENTINEL-PROMPT" not in recorded["text"]
+    assert "SENTINEL-PROMPT" not in recorded["repr"]
+    assert "sk-0123456789abcdefghijklmn" not in recorded["text"]
+    assert recorded["type"] == "RuntimeError"  # 类型名作为元数据保留

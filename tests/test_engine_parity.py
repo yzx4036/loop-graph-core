@@ -667,6 +667,32 @@ def test_reducer_error_mid_batch_state_is_pre_superstep():
         }
 
 
+def test_parallel_reducer_call_count_parity():
+    """G07：同一批次只落定一次：reducer 调用次数与 minigraph 一致。"""
+    counts: dict[str, int] = {}
+    for engine in ENGINES:
+        calls: list[int] = []
+
+        def counting_add(old, new, _calls=calls):
+            _calls.append(1)
+            return old + new
+
+        spec = GraphSpec(
+            entry="a",
+            nodes={"a": lambda s: {}, "m": lambda s: {"log": ["m"]}, "n": lambda s: {"log": ["n"]}},
+            parallel_edges={"a": ("m", "n")},
+            edges={"m": END, "n": END},
+        )
+        compiled = compile_graph(spec, max_steps=10, engine=engine, reducers={"log": counting_add})
+        compiled.invoke({"log": []})
+        counts[engine] = len(calls)
+    first = ENGINES[0]
+    for engine in ENGINES[1:]:
+        assert counts[engine] == counts[first], counts
+    assert counts[first] == 2  # 两次同键写各调用一次 reducer
+    _skip_if_parity_unverified()
+
+
 def test_engine_resolution(monkeypatch):
     """LOOP_ENGINE：缺省自动、可强制、非法值与未安装都是明确错误。"""
     from loop_graph_core.graph import engine as engine_mod

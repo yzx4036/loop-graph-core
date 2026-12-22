@@ -1161,3 +1161,25 @@ def test_snapshot_failure_marker_unwritable_still_blocks_resume(tmp_path, monkey
     with pytest.raises(RecoverRefusedError, match="收尾快照失败"):
         resume_thread(spec, "t1", home=tmp_path, clock=CLOCK, decision="recover", max_steps=16, allowed_keys=ALLOWED)
     assert len(calls) == 1  # 业务节点没有重复执行
+
+
+def test_failure_record_keeps_only_a_safe_summary(tmp_path):
+    """M4：failure.json 只记异常摘要（类型 + 位置 + 短摘要），不落完整 prompt；凭据仍脱敏。"""
+    from loop_graph_core.session import ERROR_SUMMARY_LIMIT, failure_record
+
+    def boom():
+        raise RuntimeError(
+            "token sk-0123456789abcdefghijklmn " + "长正文。" * 100 + " SENTINEL-PROMPT"
+        )
+
+    try:
+        boom()
+    except RuntimeError as exc:
+        record = failure_record(tmp_path, exc, "work", CLOCK)
+    text = record["traceback"]
+    assert "SENTINEL-PROMPT" not in text  # 完整 prompt 不落盘
+    assert "sk-0123456789abcdefghijklmn" not in text  # 凭据仍脱敏
+    assert "***" in text
+    assert text.startswith("RuntimeError: ")
+    assert "（at " in text  # 保留可定位的最内层位置
+    assert len(text) <= ERROR_SUMMARY_LIMIT + 200

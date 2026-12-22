@@ -28,6 +28,8 @@ from .spec import END, GraphSpec, GraphSpecError, NodeFn, RouterFn
 DAG_SCHEMA_VERSION = 1
 #: DAG 规格在 state 里的键（下游 inspect 直接读 `state["dag"]`）。
 DAG_STATE_KEY = "dag"
+#: `DagSpec.from_dict` 接受的顶层键：未知键直接拒绝（G13）。
+SPEC_KEYS = frozenset({"schema_version", "entry", "nodes", "edges", "transitions", "metadata"})
 
 #: 「未给出」哨兵：区分 equals 缺省与显式 equals=None / False / 0。
 _UNSET = object()
@@ -98,9 +100,15 @@ class DagSpec:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> DagSpec:
-        """解析并校验 JSON 形状的 DAG 规格；任何违规都抛 `DagError`。"""
+        """解析并校验 JSON 形状的 DAG 规格；任何违规都抛 `DagError`。
+
+        未知顶层键直接拒绝（拼写错误如 `transiton` 不会被静默忽略，G13）。
+        """
         if not isinstance(data, Mapping):
             raise DagError(f"DAG 规格必须是 JSON 对象，实际 {type(data).__name__}")
+        unknown = sorted(set(data) - SPEC_KEYS)
+        if unknown:
+            raise DagError(f"DAG 规格含未知顶层键：{unknown}（合法键：{sorted(SPEC_KEYS)}）")
 
         version = _check_schema_version(data.get("schema_version", DAG_SCHEMA_VERSION))
 
@@ -177,6 +185,9 @@ def _parse_nodes(raw: Any) -> dict[str, DagNode]:
     for index, item in enumerate(raw):
         if not isinstance(item, Mapping):
             raise DagError(f"nodes[{index}] 必须是对象：{item!r}")
+        unknown = sorted(set(item) - {"id", "type", "params"})
+        if unknown:
+            raise DagError(f"nodes[{index}] 含未知键：{unknown}（合法键：id / type / params）")
         node_id = _require_name(item.get("id"), f"nodes[{index}].id")
         type_name = _require_name(item.get("type"), f"nodes[{index}].type（{node_id!r}）")
         if node_id == END:

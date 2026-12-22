@@ -195,6 +195,50 @@ def test_corrupt_backup_aborts_revert(tmp_path):
 
 
 @requires_patch
+def test_revert_refuses_external_drift(tmp_path):
+    """G05：apply 之后的外部修改不被静默覆盖：默认拒绝，force=True 越过。"""
+    import hashlib
+    import json
+
+    repo = make_repo(tmp_path)
+    backup_root = tmp_path / "backups"
+    result = apply_patch(
+        MODIFY,
+        repo,
+        backup_root=backup_root,
+        declared_files=["a.txt"],
+        dry_run=False,
+        allow_write=True,
+    )
+    assert result.backup_dir is not None
+    manifest = json.loads((result.backup_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["applied"] is True
+    assert manifest["items"][0]["applied_sha256"] == hashlib.sha256(b"two\n").hexdigest()
+
+    (repo / "a.txt").write_text("externally edited\n", encoding="utf-8")
+    with pytest.raises(PatchApplyError, match="changed after apply"):
+        revert_patch(
+            repo,
+            backup_root=backup_root,
+            apply_id=result.backup_dir.name,
+            dry_run=False,
+            allow_write=True,
+        )
+    assert (repo / "a.txt").read_text(encoding="utf-8") == "externally edited\n"  # 未被覆盖
+
+    forced = revert_patch(
+        repo,
+        backup_root=backup_root,
+        apply_id=result.backup_dir.name,
+        dry_run=False,
+        allow_write=True,
+        force=True,
+    )
+    assert forced.applied is False
+    assert (repo / "a.txt").read_text(encoding="utf-8") == "one\n"  # force 后恢复
+
+
+@requires_patch
 def test_revert_manifest_repo_mismatch(tmp_path):
     repo = make_repo(tmp_path)
     backup_root = tmp_path / "backups"
@@ -216,3 +260,104 @@ def test_revert_manifest_repo_mismatch(tmp_path):
             dry_run=False,
             allow_write=True,
         )
+
+
+#: 创建可执行文件（100755）的补丁：非 git 后端由 chmod 后处理补上权限位。
+CREATE_EXEC = (
+    "diff --git a/exec.sh b/exec.sh\n"
+    "new file mode 100755\n"
+    "--- /dev/null\n"
+    "+++ b/exec.sh\n"
+    "@@ -0,0 +1 @@\n"
+    "+#!/bin/sh\n"
+)
+
+
+@requires_patch
+def test_revert_succeeds_for_created_executable(tmp_path):
+    """M1：漂移基准在 chmod 之后记录：普通 revert 不把预期 chmod 误判为漂移。"""
+    repo = make_repo(tmp_path)
+    backup_root = tmp_path / "backups"
+    result = apply_patch(
+        CREATE_EXEC,
+        repo,
+        backup_root=backup_root,
+        declared_files=["exec.sh"],
+        dry_run=False,
+        allow_write=True,
+    )
+    assert result.backup_dir is not None
+    assert (repo / "exec.sh").is_file()
+    revert_patch(
+        repo,
+        backup_root=backup_root,
+        apply_id=result.backup_dir.name,
+        dry_run=False,
+        allow_write=True,
+    )
+    assert not (repo / "exec.sh").exists()
+
+
+@requires_patch
+def test_revert_refuses_mode_drift(tmp_path):
+    """M1：单独改权限位也是漂移：revert（含 dry-run）默认拒绝。"""
+    repo = make_repo(tmp_path)
+    backup_root = tmp_path / "backups"
+    result = apply_patch(
+        CREATE_EXEC,
+        repo,
+        backup_root=backup_root,
+        declared_files=["exec.sh"],
+        dry_run=False,
+        allow_write=True,
+    )
+    assert result.backup_dir is not None
+    target = repo / "exec.sh"
+    drifted_mode = 0o444 if os.name == "nt" else 0o644
+    os.chmod(target, drifted_mode)
+    try:
+        with pytest.raises(PatchApplyError, match="changed after apply"):
+            revert_patch(
+                repo,
+                backup_root=backup_root,
+                apply_id=result.backup_dir.name,
+                dry_run=True,
+            )
+        with pytest.raises(PatchApplyError, match="changed after apply"):
+            revert_patch(
+                repo,
+                backup_root=backup_root,
+                apply_id=result.backup_dir.name,
+                dry_run=False,
+                allow_write=True,
+            )
+    finally:
+        os.chmod(target, 0o644)  # 便于临时目录清理
+
+
+@requires_patch
+def test_manifest_write_failure_fails_closed(tmp_path, monkeypatch):
+    """M2：最终清单回写失败不得报告成功落地：撤销已落地写入并报错。"""
+    import loop_graph_core.toolkit.apply as apply_mod
+
+    repo = make_repo(tmp_path)
+    original = (repo / "a.txt").read_text(encoding="utf-8")
+    real = apply_mod.save_json_atomic
+
+    def failing(directory, name, data):
+        if name == apply_mod.MANIFEST_FILE and data.get("applied"):
+            raise OSError("manifest disk full")
+        return real(directory, name, data)
+
+    monkeypatch.setattr(apply_mod, "save_json_atomic", failing)
+    with pytest.raises(OSError, match="manifest disk full"):
+        apply_patch(
+            MODIFY,
+            repo,
+            backup_root=tmp_path / "backups",
+            declared_files=["a.txt"],
+            dry_run=False,
+            allow_write=True,
+        )
+    # 已落地的文件被回滚：不会留下「成功但缺漂移基准」的状态。
+    assert (repo / "a.txt").read_text(encoding="utf-8") == original

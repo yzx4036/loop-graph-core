@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import json
-import traceback
+import sys
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -209,6 +209,27 @@ def _new_failure_meta(
     }
 
 
+#: 诊断里异常消息摘要的上限（字符）：不落完整 prompt / 文件正文（S02）。
+ERROR_SUMMARY_LIMIT = 200
+
+
+def _safe_traceback(exc: BaseException) -> str:
+    """诊断用异常摘要：类型 + 最内层位置 + 脱敏限长的消息（不落完整 traceback）。
+
+    完整 traceback 会带上每个栈帧的源码行与完整异常消息（可能是整个 prompt 或文件
+    正文，S02 的「禁止记录」档），因此只保留可定位的元数据与短摘要。
+    """
+    frames = 0
+    where = "?"
+    tb = exc.__traceback__
+    while tb is not None:
+        frames += 1
+        where = f"{tb.tb_frame.f_code.co_filename}:{tb.tb_lineno}"
+        tb = tb.tb_next
+    message = redact_secrets(f"{type(exc).__name__}: {exc}", limit=ERROR_SUMMARY_LIMIT)
+    return f"{message}\n（at {where}；{frames} 个栈帧已折叠，不落完整 traceback）"
+
+
 def failure_record(
     directory: Path,
     exc: BaseException,
@@ -235,7 +256,7 @@ def failure_record(
         "recover_count": count
         if isinstance(count, int) and not isinstance(count, bool)
         else _previous_recover_count(directory, phase, info.code),
-        "traceback": redact_traceback(traceback.format_exc()),
+        "traceback": _safe_traceback(exc),
         "dirty_artifacts": _dirty_of(exc),
         "timestamp": clock.now().isoformat(),
     }
@@ -381,9 +402,10 @@ def _poison_after_snapshot_failure(
     marked = dict(saved)
     marked["status"] = "failed"
     marked[FAILURE_KEY] = failure
+    current = sys.exc_info()[1]
     record = {
         **failure,
-        "traceback": redact_traceback(traceback.format_exc()),
+        "traceback": _safe_traceback(current) if current is not None else "",
         "dirty_artifacts": [],
         "timestamp": clock.now().isoformat(),
     }

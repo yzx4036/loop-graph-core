@@ -265,6 +265,40 @@ engine
 
 LLM 变量前缀可参数化：`load_config(env, prefix="GDW_LLM")`。
 
+### 4.1 数据分类与日志口径（S02）
+
+三档，所有日志 / 观测字段 / 诊断文件都按它归类：
+
+| 档 | 含义 | 例 |
+|---|---|---|
+| **允许记录** | 结构化、非敏感，可原样进日志 / 观测字段 / 告警 | engine、超时秒数、退出码、计数、错误码、HTTP 状态码、线程数 |
+| **必须脱敏** | 可能含敏感内容，出日志或诊断文件前必须脱敏并限长 | 模型输出摘录、stderr 摘录、failure traceback、HTTP 响应摘要、命令输出 |
+| **禁止记录** | 凭据及其派生形态，任何渠道都不写 | API key / token / 密码、Authorization 头、`.env` 原值、完整 prompt 或文件正文作为字段 |
+
+各模块现状：
+
+| 模块 | 现状 |
+|---|---|
+| `redact.redact_secrets` | 统一脱敏入口（前缀级 + 值级 + base64 形态），`llm` / `session` / `provider_login` / `observability` 共用 |
+| `session.failure_record` | 只记异常摘要：类型 + 最内层位置 + 脱敏限长消息；不落完整 traceback（栈帧源码行与完整消息可能含 prompt / 文件正文） |
+| `llm` transport | 错误摘要先脱敏再限长；`LLMConfig.api_key` 为 `repr=False`；`OpenAICompatLLM` / `AnthropicLLM` 的 key 只在私有槽位（`__slots__` + 只读 property，`__getstate__` 剥离，pickle 不带出） |
+| `observability.span` | 适配器的 `record_error` 只收到安全视图（类型名 + 脱敏短摘要）；`manager.__exit__` 按标准上下文管理协议仍拿到原始异常，适配器**不得**原样持久化它（处理责任在下游） |
+| `provider_login` | CLI 输出摘要脱敏；观测只记超时等元数据，不记命令与输出 |
+| `subscription` | 错误摘要脱敏；状态码可记 |
+| `store` / `session` 观测 | 只记 outcome / bytes / duration 等数值，不记路径内容或 state 值 |
+| `toolkit.process.run_cmd` | **返回** `(退出码, stdout+stderr 的尾部)`：属于「必须脱敏」档的原始数据；框架不打印它，调用方写日志前必须脱敏。命令字符串会带调用方参数，禁止把密钥拼进命令 |
+
+守卫测试示例（`tests/test_llm_transport.py::test_transport_api_key_is_not_exported`）：
+
+```python
+llm = OpenAICompatLLM(base_url="http://x", api_key="sk-SECRET", model="m")
+assert "sk-SECRET" not in repr(llm)          # 禁止记录
+with pytest.raises(TypeError):
+    vars(llm)                               # __slots__：没有 __dict__
+assert "sk-SECRET" not in repr(pickle.loads(pickle.dumps(llm)))
+assert llm.api_key == "sk-SECRET"            # 只读取用
+```
+
 ## 5. 兼容策略
 
 - `0.x`：API 可调整；每个破坏性变更必须同时更新本文件、`design-freeze` 与 CHANGELOG（若有）。

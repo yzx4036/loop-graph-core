@@ -58,6 +58,21 @@ def make_spec(**overrides: Any) -> dict[str, Any]:
     return data
 
 
+def test_from_dict_rejects_unknown_top_level_key():
+    """G13：拼写错误的顶层键（如 transiton）直接报错，不静默忽略。"""
+    data = make_spec()
+    data["transiton"] = []
+    with pytest.raises(DagError, match="未知顶层键"):
+        DagSpec.from_dict(data)
+
+
+def test_from_dict_rejects_unknown_node_key():
+    """G13：节点对象的未知键同样拒绝（如 `parms`）。"""
+    data = make_spec(nodes=[{"id": "start", "type": "echo", "parms": {}}])
+    with pytest.raises(DagError, match="未知键"):
+        DagSpec.from_dict(data)
+
+
 def echo_factory(node: DagNode):
     """记录「这个节点跑过」的最小节点工厂。"""
 

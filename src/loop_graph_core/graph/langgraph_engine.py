@@ -57,10 +57,11 @@ class _BspBatch:
 
     `base` 是批次之前的 state，`step` 是批次号，`writes` 是 `节点名 -> partial`，
     `origin` 是产生本批的上一超步已执行节点（失败现场记录用，不靠 frontier 反查）。
+    `materialized` 是落定结果的缓存：同一批次只真正合并一次（reducer 不会被重复调用，G07）。
     批次在下一批写入到来（或 invoke 收尾）时落定：按名序合并 + 记账 + 校验。
     """
 
-    __slots__ = ("base", "origin", "step", "writes")
+    __slots__ = ("base", "materialized", "origin", "step", "writes")
 
     def __init__(
         self,
@@ -73,6 +74,7 @@ class _BspBatch:
         self.step = step
         self.writes = writes
         self.origin = origin
+        self.materialized: dict[str, Any] | None = None
 
 
 def _langgraph_modules():
@@ -107,16 +109,22 @@ def compile_langgraph(
     track: dict[str, Any] = {"state": {}}
 
     def flush(batch: _BspBatch) -> dict[str, Any]:
-        """落定一个批次：两引擎共用的合并真源。"""
-        return apply_superstep(
-            batch.base,
-            list(batch.writes.items()),
-            reducers=reducers,
-            limits=limits,
-            enums=enums,
-            allowed_keys=allowed_keys,
-            events_tail=events_tail,
-        )
+        """落定一个批次：两引擎共用的合并真源。
+
+        结果缓存在批次对象上：同一批次（同一个通道值）只真正合并一次，
+        reducer 不会因为多次读取 / 多次等待而被重复调用（G07）。
+        """
+        if batch.materialized is None:
+            batch.materialized = apply_superstep(
+                batch.base,
+                list(batch.writes.items()),
+                reducers=reducers,
+                limits=limits,
+                enums=enums,
+                allowed_keys=allowed_keys,
+                events_tail=events_tail,
+            )
+        return dict(batch.materialized)
 
     def read(value: Any) -> dict[str, Any]:
         """通道值 → 当前 state（待落定批次先物化，不改写通道）。"""
@@ -125,7 +133,16 @@ def compile_langgraph(
         try:
             return flush(value)
         except BaseException as exc:
-            _attach_state(exc, value.base)
+            # 失败现场与 minigraph 一致：超步前 state + 该超步名单 + 真实来源。
+            if not hasattr(exc, "state"):
+                _attach_state(
+                    exc,
+                    {
+                        **value.base,
+                        "frontier": sorted(value.writes),
+                        "frontier_source": list(value.origin),
+                    },
+                )
             raise
 
     def reduce(prev: Any, write: Any) -> _BspBatch:
@@ -162,22 +179,9 @@ def compile_langgraph(
         writes[name] = partial
         batch = _BspBatch(prev.base, prev.step, writes, prev.origin)
         track["batch"] = batch
-        # 供 recursion 失败现场使用：批内逐步物化。物化失败 = 半超步不可用：
-        # track 回退到超步前现场，异常连带 base 上抛（#37 的原子性）。
-        try:
-            track["state"] = flush(batch)
-        except BaseException as exc:
-            track["state"] = dict(batch.base)
-            if not hasattr(exc, "state"):
-                _attach_state(
-                    exc,
-                    {
-                        **batch.base,
-                        "frontier": sorted(batch.writes),
-                        "frontier_source": list(batch.origin),
-                    },
-                )
-            raise
+        # 记「最后一个已落定超步」的现场：base 就是上一批的合并结果，
+        # 不在半成品批次上重复跑 reducer（G07）。
+        track["state"] = dict(batch.base)
         return batch
 
     schema = typed_dict("_LoopChannel", {"data": Annotated[dict[str, Any], reduce]})

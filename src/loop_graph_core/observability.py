@@ -27,6 +27,22 @@ from contextlib import AbstractContextManager, contextmanager
 from types import TracebackType
 from typing import Any, Protocol
 
+from .redact import redact_secrets
+
+#: 交给适配器的异常摘要上限（字符）：原始异常可能带完整 prompt / 文件正文（S02）。
+ERROR_DETAIL_LIMIT = 200
+
+
+def _safe_exception(exc: BaseException) -> BaseException:
+    """给观测适配器的安全异常视图：只有类型名与脱敏限长的摘要。
+
+    原始异常可能携带完整 prompt、文件正文或凭据（S02 的「禁止记录」档），
+    不能原样交给下游适配器落盘。适配器能拿到的是异常类型名与短摘要，
+    定位靠 span 属性与日志里的结构化字段。
+    """
+    summary = redact_secrets(str(exc), limit=ERROR_DETAIL_LIMIT)
+    return RuntimeError(f"{type(exc).__name__}: {summary}")
+
 
 class Span(Protocol):
     """一次 tracing span 的句柄（OTel 习惯的子集）。"""
@@ -195,7 +211,8 @@ def span(name: str, **attributes: Any) -> Iterator[Span]:
         raise
     except BaseException as exc:
         caught = exc
-        _guard(handle.record_error, exc)
+        # 适配器只拿安全视图：原始异常可能带完整 prompt / 文件正文（S02）。
+        _guard(handle.record_error, _safe_exception(exc))
         raise
     finally:
         _guard(

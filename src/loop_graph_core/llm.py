@@ -699,6 +699,8 @@ class OpenAICompatLLM:
     """任意 OpenAI 风格 `/chat/completions` 端点（DeepSeek / DashScope / vLLM / LM Studio…）。"""
 
     name = "openai-compatible"
+    #: 槽位而不是 __dict__：凭据不会被 vars() / json.dumps(vars()) 这类通用导出带出。
+    __slots__ = ("_api_key", "base_url", "max_retries", "model", "timeout")
 
     def __init__(
         self,
@@ -709,11 +711,26 @@ class OpenAICompatLLM:
         max_retries: int | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
-        self.api_key = api_key
+        # 凭据只放私有字段：repr / vars 不带出，只经只读 property 暴露（S02 数据分类）。
+        self._api_key = api_key
         self.model = model
         self.timeout = timeout
         # None = 由 post_json_with_retry 按环境变量解析（缺省前缀 LOOP_LLM）。
         self.max_retries = max_retries
+
+    @property
+    def api_key(self) -> str:
+        """API key（只读；不参与 repr，也不进 __dict__ / pickle）。"""
+        return self._api_key
+
+    def __getstate__(self) -> dict[str, Any]:
+        """序列化口径：凭据不进入 pickle 状态（反序列化后需重新构造 transport）。"""
+        return {slot: getattr(self, slot) for slot in self.__slots__ if slot != "_api_key"}
+
+    def __setstate__(self, state: Mapping[str, Any]) -> None:
+        for slot, value in state.items():
+            setattr(self, slot, value)
+        self._api_key = ""
 
     def _request(
         self, system: str, user: str, *, json_mode: bool, stream: bool
@@ -735,7 +752,7 @@ class OpenAICompatLLM:
             data=json.dumps(body).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
+                "Authorization": f"Bearer {self._api_key}",
             },
             method="POST",
         )
@@ -765,6 +782,8 @@ class AnthropicLLM:
     """Anthropic Messages API（urllib 直连）。"""
 
     name = "anthropic"
+    #: 槽位而不是 __dict__：凭据不会被通用对象导出带出。
+    __slots__ = ("_api_key", "base_url", "max_retries", "model", "timeout")
 
     def __init__(
         self,
@@ -774,11 +793,25 @@ class AnthropicLLM:
         base_url: str = ANTHROPIC_BASE_URL,
         max_retries: int | None = None,
     ) -> None:
-        self.api_key = api_key
+        self._api_key = api_key
         self.model = model
         self.timeout = timeout
         self.base_url = base_url.rstrip("/")
         self.max_retries = max_retries
+
+    @property
+    def api_key(self) -> str:
+        """API key（只读；不参与 repr，也不进 __dict__ / pickle）。"""
+        return self._api_key
+
+    def __getstate__(self) -> dict[str, Any]:
+        """序列化口径：凭据不进入 pickle 状态（反序列化后需重新构造 transport）。"""
+        return {slot: getattr(self, slot) for slot in self.__slots__ if slot != "_api_key"}
+
+    def __setstate__(self, state: Mapping[str, Any]) -> None:
+        for slot, value in state.items():
+            setattr(self, slot, value)
+        self._api_key = ""
 
     def _request(self, system: str, user: str, *, stream: bool) -> urllib.request.Request:
         body: dict[str, Any] = {
@@ -794,7 +827,7 @@ class AnthropicLLM:
             data=json.dumps(body).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
-                "x-api-key": self.api_key,
+                "x-api-key": self._api_key,
                 "anthropic-version": "2023-06-01",
             },
             method="POST",

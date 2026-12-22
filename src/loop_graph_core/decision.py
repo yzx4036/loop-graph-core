@@ -416,11 +416,12 @@ def _parse_payload(raw: str, keys: tuple[str, ...]) -> dict[str, Any]:
     problem: str | None = None
     try:
         payload = json.loads(text, object_pairs_hook=_unique_object)
-    except ValueError as exc:
-        # JSONDecodeError、重复键、超长整数字面量都落在这里。
+    except (ValueError, RecursionError) as exc:
+        # JSONDecodeError、重复键、超长整数字面量（ValueError）与超深嵌套
+        # （RecursionError）都落在这里，统一转成 DecisionError。
         problem = (
             f"决策输出不是合法 JSON 对象（问题 key {_summary(repr(keys))}）："
-            f"{_summary(str(exc))}"
+            f"{_summary(str(exc) or type(exc).__name__)}"
         )
     if problem is not None:
         raise _safe_error(problem)

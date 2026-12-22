@@ -187,6 +187,13 @@ def test_llm_decision_works_with_mock_chat_llm() -> None:
     assert decision.results["q"] == {"yes": 0.75, "no": 0.25}
 
 
+def test_llm_decision_deeply_nested_json_is_a_decision_error() -> None:
+    """G12：超深嵌套（RecursionError）也转成 DecisionError，不逃出解析器细节。"""
+    deep = "[" * 5000 + "]" * 5000
+    with pytest.raises(DecisionError):
+        LLMDecision(FakeChatLLM(deep)).evaluate("", [_noul()])
+
+
 def test_llm_json_mode_flag_is_forwarded() -> None:
     chat = FakeChatLLM(json.dumps({"q": {"yes": 0.75, "no": 0.25}}))
     LLMDecision(chat, json_mode=False).evaluate("", [_noul()])
