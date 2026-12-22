@@ -1,0 +1,10 @@
+{
+  "task_id": "20261222-v035-audit-gap",
+  "project": "loop-graph-core",
+  "type": "audit",
+  "branch": "main",
+  "actor": "opencode-main",
+  "max_attempts": 3,
+  "created": "2026-12-22",
+  "x-issues": []
+}

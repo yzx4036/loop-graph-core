@@ -1,0 +1,1819 @@
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.179.0
+--------
+workdir: E:\_Proj\LangGraphProj\loop-graph-core
+model: gpt-6.3-astra
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a29d56-1830-7ab0-ac86-f2f0d46cf21b
+--------
+user
+# 鍏ㄩ潰缂哄彛瀹¤锛歭oop-graph-core v0.3.5锛?.4 绾垮伐浣滃尯锛?
+> 鏃ユ湡 2026-12-22 路 鍙瀹¤锛屼笉鏀逛笟鍔′唬鐮?路 鍞竴鍙啓鏂囦欢锛氭湰浠诲姟鐩綍涓嬬殑瀹¤浜х墿
+> 浠撳簱锛欵:\_Proj\LangGraphProj\loop-graph-core锛堝綋鍓嶅伐浣滃尯 = 0.4 绾垮凡鍚堝苟浣嗘湭鍙戝竷锛?
+## 瀹¤缁村害锛堥€愰」锛?
+1. **浠ｇ爜涓庡绾?*锛氬叕鍏?API 涓€鑷存€э紙03-interfaces vs 瀹炵幇锛夈€侀敊璇ā鍨嬨€佸苟鍙?澶辫触/鎭㈠璇箟銆佸钩鍙板垎鏀紙Windows/POSIX锛夈€佽秴鏃朵笌杩涚▼娓呯悊銆?2. **娴嬭瘯涓庤川閲?*锛氳鐩栫巼涓庣己鍙ｃ€佸亣缁块闄┿€佹椂闂存晱鎰?鐜渚濊禆鐢ㄤ緥銆乻kip 鍙ｅ緞銆丆I 鐭╅樀涓庝綔涓氬畬鏁存€с€?3. **鏂囨。涓庣敓鎬?*锛歞ocs 涓庝唬鐮佹紓绉汇€佽縼绉绘寚鍗楀畬鏁存€с€丄PI 鍙傝€冦€佽础鐚枃浠躲€佺増鏈彊杩颁竴鑷存€с€?4. **鎵撳寘涓庡彂甯?*锛歟xtras 鍙畨瑁呮€с€亀heel 鍐呭銆佺増鏈彿銆丳yPI 灏辩华搴︺€乺elease 宸ヤ綔娴併€?5. **瀹夊叏**锛氬嚟鎹鍙栭潰銆佽矾寰勯€冮€搞€佸懡浠ゆ敞鍏ャ€佸瓙杩涚▼銆佽劚鏁忋€佹棩蹇楁硠婕忋€?6. **鎴愮啛搴?*锛氫綔涓哄晢涓氬簳搴ц繕缂轰粈涔堬紙涓?2026-12-22 鐨勬垚鐔熷害璇勪及瀵归綈锛屾壘瀹冩紡鎺夌殑椤癸級銆?
+## 杈撳嚭瑕佹眰
+
+- 鍒嗙骇锛氿煍?闃绘柇 / 馃煚 閲嶈 / 馃煛 寤鸿銆?- 姣忔潯蹇呴』鏈?`file:line` 鎴栧彲澶嶈窇鍛戒护 + 璇绘暟锛?*娌℃湁瀹炶瘉鐨勪弗閲嶅害鏂█涓€寰嬫爣銆屽緟澶嶇幇銆嶏紝涓嶅緱缁?馃敶/馃煚**銆?- 姣忔潯缁欙細鐜拌薄銆佽瘉鎹€佸奖鍝嶃€佸缓璁慨娉曘€佸伐浣滈噺閲忕骇锛堝皬/涓?澶э級銆?- 鏈€鍚庣粰銆屽凡瑕嗙洊缁村害 / 鏈鐩栫淮搴?/ 鏈€澶х殑鏈煡椋庨櫓銆嶅悇涓€鑺傘€?- 鍙锛氫笉瑕佷慨鏀逛粨搴撻噷浠讳綍鏂囦欢锛涙姤鍛婄洿鎺ヤ綔涓烘渶缁堝洖澶嶈緭鍑恒€?
+
+codex
+鎴戜細鍏堟牳瀵瑰伐浣滃尯銆佹垚鐔熷害璇勪及鍜?CI 閰嶇疆锛屽啀娌垮绾﹁拷鍒板疄鐜颁笌娴嬭瘯銆傚叏绋嬪彧璇伙紝鎶ュ憡鐩存帴鏀惧湪鍥炲閲屻€?exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command 'git --no-optional-locks status --short; git log -1 --oneline; Get-ChildItem -Name; rg --files | Select-String "鎴愮啛|matur|03-interface|workflows|migration" | Select-Object -First 35; Get-Content pyproject.toml' in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 400ms:
+?? docs/.threeforge/tasks/20261222-v035-audit-gap/
+f3f7fea docs: 鍥炲～杩唬 22 鎵ц鐘舵€侊紙8b29e91锛?.github
+.mypy_cache
+.pytest_cache
+.ruff_cache
+build
+dist
+docs
+examples
+scripts
+src
+tests
+.coverage
+.gitignore
+CHANGELOG.md
+CODE_OF_CONDUCT.md
+CONTRIBUTING.md
+LICENSE
+pyproject.toml
+README.md
+SECURITY.md
+
+docs\MIGRATION.md
+docs\design\03-interfaces.md
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "loop-graph-core"
+version = "0.3.5"
+description = "LangGraph 浼樺厛銆侀浂渚濊禆鍙檷绾х殑 Python 杩唬鍥炬鏋讹細鍙仮澶嶃€佸彲浜哄銆佸彲鐗堟湰鍖栥€?
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+# 杩愯鏃堕浂渚濊禆锛氬彧鐢?Python 鏍囧噯搴擄紱LangGraph 鏄彲閫夊姞閫?鎵ц鍣ㄣ€?
+dependencies = []
+
+[project.optional-dependencies]
+# 鐪熸鐨?LangGraph 鎵ц鍣紙鏈畨瑁呮椂鑷姩闄嶇骇 minigraph锛夈€?
+# langgraph>=1.3 瑕佹眰 Python>=3.11锛?.10 涓?extra 涓虹┖锛岃嚜鍔ㄨ蛋 minigraph銆?
+langgraph = ["langgraph>=1.3,<2; python_version >= '3.11'"]
+# CDP 璋冭瘯瀹㈡埛绔殑 WebSocket 浼犺緭锛坉ebug/cdp.py 鎳掑姞杞斤紱涓嶈涔熻兘鐢ㄦ敞鍏ヤ紶杈擄級銆?
+cdp = ["websocket-client>=1.6"]
+dev = ["pytest", "pytest-cov", "pytest-timeout", "jsonschema", "ruff==0.17.8", "mypy==2.5.0", "pdoc==16.0.0"]
+
+[tool.setuptools]
+# src layout锛沞xamples/full_demo 浣滀负鐙珛鍖呭畨瑁咃紝渚?`python -m full_demo` 杩愯銆?
+package-dir = { "" = "src", "full_demo" = "examples/full_demo" }
+
+[tool.setuptools.package-data]
+# DAG 绀轰緥瑙勬牸鏄繍琛屾湡鏁版嵁锛坉ag validate/run 涓庢€诲墽鏈兘瑕佽锛夛細鏄惧紡鎵撹繘 wheel/sdist銆?
+full_demo = ["dags/*.json"]
+
+[tool.setuptools.packages.find]
+where = ["src", "examples"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 鍗曚釜娴嬭瘯瓒呮椂锛堢锛夛細鎸傛 鈫?甯︾敤渚嬪悕鐨勫け璐ワ紙鑰屼笉鏄暣 job 琚彇娑堛€佹棩蹇椾涪澶憋級銆?
+timeout = 300
+
+[tool.coverage.run]
+branch = true
+source = ["loop_graph_core"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+# CI 瑕嗙洊闂紙#32锛夛細0.3 绾垮熀绾?71%锛?026-12-20锛夛紝鍙栫暐浣庝簬鍩虹嚎鐨?70 闃茶鏁版姈鍔ㄣ€?
+# 鍙粺璁?source = ["loop_graph_core"]锛涙棤 patch 鐜璇绘暟 63% 灞炵幆澧冪己闄凤紝涓嶉檷闃堝€笺€?
+fail_under = 70
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.mypy]
+# 绫诲瀷妫€鏌ヨ捣姝ュ彛寰勶紙#34锛夛細瀹芥澗妯″紡锛屼笉杩芥眰 strict锛涘叕鍏?API 妯″潡鍏堣揪鏍囥€?
+# requires-python >= 3.10锛氭寜鏈€浣庢敮鎸佺増鏈鏌ワ紙鏃?mypy 鏃?3.10 甯告暟鏃舵敼 3.11 骞跺湪 CI 娉ㄦ槑锛夈€?
+python_version = "3.10"
+# 鏈敞瑙ｅ嚱鏁颁篃妫€鏌ュ嚱鏁颁綋锛氬厛鎶婃槑鏄鹃敊璇尅鍦?CI銆?
+check_untyped_defs = true
+# 鍙€変緷璧栵紙langgraph / websocket-client锛夋湭瑁呮椂涓嶈 import 鎶ラ敊銆?
+ignore_missing_imports = true
+# ignore 涓嶈澶氫綑锛氬け鏁堢殑 type: ignore 涔熸槸閿欒銆?
+warn_unused_ignores = true
+
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "Get-ChildItem dist,.github/workflows,docs -Name; rg --hidden -l \"鎴愮啛搴" docs | Select-Object -First 15; rg -n \"pytest|matrix|install|publish|tag|skip|wheel\" .github/workflows; rg -n \"Popen|shell=True|killpg|taskkill|os.environ\\[\" src | Select-Object -First 45" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 376ms:
+loop_graph_core-0.3.5-py3-none-any.whl
+loop_graph_core-0.3.5.tar.gz
+ci.yml
+release.yml
+.threeforge
+api
+archive
+audit
+design
+棰勭爺-鐗规晥鐢熸垚璧勪骇搴?md
+coding-result.md
+extraction-notes.md
+MIGRATION.md
+README.md
+usage.md
+docs\design\05-milestones.md
+docs\.threeforge\tasks\20261222-v035-audit-gap\requirements.md
+.github/workflows\release.yml:3:# 榛樿鍦ㄧ増鏈?tag 涓婂彂甯冿紙渚嬪 v0.1.2锛涗篃鍙墜鍔ㄨЕ鍙戯級銆傛瀯寤?sdist/wheel 鍚庯紝
+.github/workflows\release.yml:7:#   1. PyPI 渚у姞 trusted publisher锛堥」鐩皻鏈垱寤烘椂鍔?pending publisher锛夛細
+.github/workflows\release.yml:8:#      - 椤圭洰宸插瓨鍦細Your projects 鈫?loop-graph-core 鈫?Publishing 鈫?Add a trusted publisher
+.github/workflows\release.yml:9:#      - 椤圭洰灏氭湭鍒涘缓锛歨ttps://pypi.org/manage/account/publishing/
+.github/workflows\release.yml:16:    tags: ["v*"]
+.github/workflows\release.yml:17:  # 閰嶇疆濂?PyPI trusted publisher 鍚庡彲鎵嬪姩瑙﹀彂锛堟棤闇€鏂?tag锛夛細
+.github/workflows\release.yml:33:      - run: pip install build
+.github/workflows\release.yml:40:  publish:
+.github/workflows\release.yml:41:    name: publish to PyPI (trusted publishing)
+.github/workflows\release.yml:44:    # PyPI 渚ч厤濂?trusted publisher 鍚庯紝鎶婁粨搴撳彉閲?PYPI_TRUSTED_PUBLISHING 璁句负 true锛?
+.github/workflows\release.yml:45:    # 鍦ㄦ涔嬪墠璺宠繃鑰屼笉鎶ョ孩锛坱ag 浠嶄細浜у嚭 build 浜х墿锛夈€?
+.github/workflows\release.yml:55:      - uses: pypa/gh-action-pypi-publish@release/v1
+.github/workflows\release.yml:58:          skip-existing: true
+.github/workflows\ci.yml:25:      - run: pip install -e ".[dev]"
+.github/workflows\ci.yml:34:    name: test (${{ matrix.os }}, py${{ matrix.python }})
+.github/workflows\ci.yml:35:    runs-on: ${{ matrix.os }}
+.github/workflows\ci.yml:38:      matrix:
+.github/workflows\ci.yml:52:          python-version: ${{ matrix.python }}
+.github/workflows\ci.yml:55:      - run: pip install -e ".[dev]"
+.github/workflows\ci.yml:56:      - run: pytest -q
+.github/workflows\ci.yml:69:      - run: pip install -e ".[dev,langgraph]"
+.github/workflows\ci.yml:71:        run: python -c "from loop_graph_core.graph import HAS_LANGGRAPH; assert HAS_LANGGRAPH, 'langgraph extra did not install'"
+.github/workflows\ci.yml:72:      - run: pytest -q
+.github/workflows\ci.yml:89:      - run: pip install -e ".[dev]"
+.github/workflows\ci.yml:90:      - run: python -m pytest -q --cov=loop_graph_core --cov-report=term-missing
+src\loop_graph_core\provider_login.py:65:#: 瓒呮椂娓呯悊锛氭瘡涓€姝ワ紙taskkill / 鍥炴敹绠￠亾 / wait锛夌殑瀹介檺鏈燂紙绉掞級銆?
+src\loop_graph_core\provider_login.py:402:def _drain(process: subprocess.Popen[str]) -> None:
+src\loop_graph_core\provider_login.py:410:def _reap_bounded(process: subprocess.Popen[str]) -> None:
+src\loop_graph_core\provider_login.py:426:def _terminate_tree(process: subprocess.Popen[Any]) -> None:
+src\loop_graph_core\provider_login.py:430:    stdout/stderr 绠￠亾鏃讹紝鍚庣画 `communicate()` 浼氭案涔呴樆濉烇紝鎵€浠ュ厛 `taskkill /T`銆?
+src\loop_graph_core\provider_login.py:431:    POSIX 涓婄敤鐙珛浼氳瘽 + `killpg` 杈惧埌鍚屾牱鏁堟灉銆倀askkill 鏈韩甯﹁秴鏃讹細
+src\loop_graph_core\provider_login.py:437:                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+src\loop_graph_core\provider_login.py:446:            os.killpg(process.pid, signal.SIGKILL)
+src\loop_graph_core\provider_login.py:478:            process = subprocess.Popen(
+src\loop_graph_core\toolkit\process.py:32:            shell=True,
+src\loop_graph_core\subscription.py:448:            process = subprocess.Popen(
+src\loop_graph_core\debug\dap.py:116:        process: subprocess.Popen | None = None,
+src\loop_graph_core\debug\dap.py:489:    def _wait_process(process: subprocess.Popen, timeout: float) -> bool:
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "Get-ChildItem docs/audit,scripts,src/loop_graph_core -Name; Get-Content .github/workflows/ci.yml; rg -n \"class |def |timeout|kill|communicate\" src/loop_graph_core/subscription.py | Select-Object -Last 35; rg -n \"skip\\(|skipif|importorskip\" tests | Select-Object -First 25; python -B -c \"import zipfile,glob,pathlib; z=zipfile.ZipFile(glob.glob('dist/*.whl')[0]); print(len(z.namelist()));print([str(p) for p in pathlib.Path('src/loop_graph_core').rglob('*.py') if str(p.relative_to('src').as_posix()) not in z.namelist() or z.read(p.relative_to('src').as_posix()).splitlines()"'!=p.read_bytes().splitlines()]);print([n for n in z.namelist() if n.endswith('"'.json')])\"" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 466ms:
+upstream-audit.md
+build-api-docs.py
+__pycache__
+debug
+graph
+toolkit
+__init__.py
+artifacts.py
+cli.py
+clock.py
+config.py
+context.py
+decision.py
+errors.py
+gate.py
+interaction.py
+llm.py
+monitor.py
+observability.py
+provider_login.py
+redact.py
+runtime.py
+session.py
+store.py
+subscription.py
+testing.py
+tool_loop.py
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  lint:
+    name: lint (ruff, mypy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      # 绫诲瀷妫€鏌ュ彧瑕嗙洊妗嗘灦婧愮爜锛坰rc/锛夛紝examples/tests 璧锋涓嶆煡锛涢厤缃 [tool.mypy]銆?
+      - run: mypy src
+      # API 鍙傝€冨繀椤昏兘鐢熸垚锛堜笉璁惧唴瀹归棬绂侊級锛涚敓鎴愮墿涓嶅叆搴撱€?
+      - run: python scripts/build-api-docs.py
+
+  test:
+    # 闆朵緷璧栧熀绾匡細涓嶈 langgraph锛宲arity 鍙窇 minigraph銆?
+    name: test (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.12", "3.14"]
+        exclude:
+          # macOS arm64 runner 瀹归噺鍙楅檺锛氭帓闃熺害 15 鍒嗛挓浼氳鍙栨秷锛?026-12-22 瀹炴祴锛夈€?
+          # macOS 鍙繚鐣?py3.12锛屽叾浣欑増鏈敱 ubuntu / windows 瑕嗙洊銆?
+          - os: macos-latest
+            python: "3.10"
+          - os: macos-latest
+            python: "3.14"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
+  test-langgraph:
+    # LangGraph 鎵ц鍣細瑁呬笂鍚庝袱寮曟搸閮藉繀椤婚€氳繃 parity銆?
+    name: test-langgraph (ubuntu, py3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev,langgraph]"
+      - name: LangGraph 鍙敤鎬у畧鍗?
+        run: python -c "from loop_graph_core.graph import HAS_LANGGRAPH; assert HAS_LANGGRAPH, 'langgraph extra did not install'"
+      - run: pytest -q
+      - name: 鍙屽紩鎿?demo 鍐掔儫
+        run: |
+          python -m full_demo --home "$RUNNER_TEMP/demo-home" --engine langgraph session run --thread-id ci-lg --seed 42
+          python -m full_demo --home "$RUNNER_TEMP/demo-home" --engine minigraph session run --thread-id ci-mini --seed 42
+
+  coverage:
+    # 瑕嗙洊鐜囬棬绂侊細闃堝€?fail_under = 70锛坧yproject [tool.coverage.report]锛?32锛夛紝浣庝簬闃堝€兼湰浣滀笟鍗冲け璐ャ€?
+    name: coverage (ubuntu, py3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -q --cov=loop_graph_core --cov-report=term-missing
+89:def _validate_component(label: str, value: str, *, allow_slash: bool) -> None:
+107:class ModelRef:
+119:    def __post_init__(self) -> None:
+127:    def parse(cls, text: str) -> ModelRef:
+140:    def to_payload(self) -> dict[str, str]:
+148:def _env_value(env: Mapping[str, str], key: str) -> str | None:
+160:def _positive_timeout(default: float, raw: str | None) -> float:
+173:def _excerpt(text: str) -> str:
+178:def _check_size(raw: bytes) -> bytes:
+187:def _build_prompt(system: str, user: str, *, json_mode: bool) -> str:
+195:def _decode_text(raw: bytes) -> str:
+213:def _status_error_class(status: int) -> type[LLMError]:
+224:def _model_ref_text(model: ModelRef) -> str:
+238:def _not_found_hint(model: ModelRef | None) -> str:
+253:def _http_error(error: urllib.error.HTTPError, *, model: ModelRef | None = None) -> LLMError:
+275:class _NoRedirect(urllib.request.HTTPRedirectHandler):
+279:    def redirect_request(self, req, fp, code, msg, headers, newurl):
+289:def _command_interpreter(command: Sequence[str]) -> str | None:
+301:class OpenCodeServerLLM:
+310:    - `timeout`锛氳姹傝秴鏃讹紙绉掞級銆備繚鎸佺己鐪佸€?`60` 鏃跺厑璁?`LOOP_OPENCODE_TIMEOUT`
+321:    def __init__(
+326:        timeout: float = DEFAULT_TIMEOUT_S,
+340:        env_timeout = _env_value(self._env, ENV_TIMEOUT)
+341:        self.timeout = _positive_timeout(
+342:            timeout, env_timeout if timeout == DEFAULT_TIMEOUT_S else None
+350:    def endpoint(self) -> str | None:
+354:    def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
+364:    def _require_login(self) -> None:
+370:    def _request_headers(self) -> dict[str, str]:
+379:    def _post_http(self, body: bytes) -> bytes:
+407:            with opener.open(request, timeout=self.timeout) as response:
+426:    def _post_cli(self, body: bytes) -> bytes:
+445:        # POSIX锛氱嫭绔嬩細璇濓紝瓒呮椂鍙暣缁?kill锛圵indows 涓婅鍙傛暟鏃犳晥鏋滐級銆?
+461:            stdout, stderr = process.communicate(timeout=self.timeout)
+465:                f"{PROVIDER_NAME}: `opencode api` 瓒呮椂锛坽self.timeout:g}s锛?, provider=PROVIDER_NAME
+tests\test_subscription.py:679:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_subscription.py:966:        pytest.skip(config_missing(f"鏈缃?{ENV_SERVER_URL}锛堢湡瀹?server 闆嗘垚娴嬭瘯锛?))
+tests\test_subscription.py:972:    pytest.skip(config_missing(f"鏈櫥褰?{DEFAULT_LOGIN_PROVIDER}"))
+tests\test_cdp.py:281:    pytest.importorskip("websocket", reason=MISSING_WEBSOCKET)
+tests\test_cdp.py:899:@pytest.mark.skipif(_SMOKE_MISSING is not None, reason=_SMOKE_MISSING or "")
+tests\test_provider_login.py:191:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:252:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:410:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:695:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:706:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:723:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:739:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:750:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:760:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:770:@pytest.mark.skipif(os.name != "nt", reason=WINDOWS_ONLY)
+tests\test_provider_login.py:778:@pytest.mark.skipif(os.name == "nt", reason=POSIX_ONLY)
+tests\test_toolkit_patch.py:25:requires_patch = pytest.mark.skipif(find_patch() is None, reason=MISSING_PATCH)
+tests\test_context.py:45:def _symlink_or_skip(target: Path, link: Path) -> None:
+tests\test_context.py:50:        pytest.skip(PLATFORM_UNSUPPORTED)
+tests\test_context.py:263:    _symlink_or_skip(outside, root / "link.txt")
+tests\test_context.py:272:    _symlink_or_skip(real, tmp_path / "alias.txt")
+tests\test_dag.py:37:requires_langgraph = pytest.mark.skipif(not HAS_LANGGRAPH, reason=MISSING_LANGGRAPH)
+tests\test_engine_parity.py:61:        pytest.skip("langgraph 鏈畨瑁咃細parity 鏈獙璇侊紙鍙窇浜?minigraph 涓€渚э級")
+tests\test_full_demo.py:39:requires_langgraph = pytest.mark.skipif(not HAS_LANGGRAPH, reason=MISSING_LANGGRAPH)
+tests\test_full_demo.py:199:@pytest.mark.skipif(
+62
+['src\\loop_graph_core\\artifacts.py', 'src\\loop_graph_core\\cli.py', 'src\\loop_graph_core\\config.py', 'src\\loop_graph_core\\context.py', 'src\\loop_graph_core\\decision.py', 'src\\loop_graph_core\\errors.py', 'src\\loop_graph_core\\llm.py', 'src\\loop_graph_core\\monitor.py', 'src\\loop_graph_core\\observability.py', 'src\\loop_graph_core\\provider_login.py', 'src\\loop_graph_core\\session.py', 'src\\loop_graph_core\\store.py', 'src\\loop_graph_core\\subscription.py', 'src\\loop_graph_core\\tool_loop.py', 'src\\loop_graph_core\\debug\\cdp.py', 'src\\loop_graph_core\\debug\\dap.py', 'src\\loop_graph_core\\graph\\compiled.py', 'src\\loop_graph_core\\graph\\engine.py', 'src\\loop_graph_core\\graph\\langgraph_engine.py', 'src\\loop_graph_core\\graph\\minigraph_engine.py', 'src\\loop_graph_core\\graph\\spec.py', 'src\\loop_graph_core\\graph\\state.py', 'src\\loop_graph_core\\toolkit\\apply.py']
+['full_demo/dags/fix_path.json', 'full_demo/dags/happy_path.json', 'full_demo/dags/predicate_path.json']
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "rg -n \"def |lock|replace|write|thread_id\" src/loop_graph_core/store.py | Select-Object -First 65; Get-Content src/loop_graph_core/toolkit/process.py; rg -n \"0\\.4|0\\.3\\.5|"'^## " docs/MIGRATION.md README.md CHANGELOG.md | Select-Object -First 32; rg -n "''^## |def run|def invoke|def save|def load" docs/design/03-interfaces.md | Select-Object -First 45; rg -n "time.sleep|elapsed <" tests | Select-Object -First 12; git tag --list | Select-Object -Last 6' in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 448ms:
+1:"""绾跨▼鐩綍銆乻tate 鍘熷瓙鍐欎笌绾跨▼閿侊紙A-04锛夛紝thread_id 鐢熸垚锛圛-02锛夛紝
+4:甯冨眬锛歚<home>/<app_dir>/threads/<thread_id>/`锛宍app_dir` 缂虹渷涓烘鏋惰嚜宸辩殑
+8:- `thread_id` 鍙厑璁稿崟娈靛畨鍏ㄥ悕瀛楋紙闃?`../` 閫冮€革級锛?
+9:- `state.json` 鍏堝啓鍚岀洰褰曚复鏃舵枃浠讹紝鍐?`os.replace` 鍘熷瓙鎻愪氦锛?
+10:- 绾跨▼閿?`.lock`锛歅OSIX `fcntl.flock` / Windows `msvcrt.locking`锛岄潪闃诲杞鐩村埌
+40:from .clock import Clock
+49:#: 缂虹渷鐢熸垚鐨?thread_id 鍓嶇紑锛堜笅娓稿彲浼犺嚜宸辩殑锛屽 GDW 鐨?`design`锛夈€?
+51:#: 鐢熸垚寮?thread_id 鐨勫悎娉曞墠缂€锛氬皬鍐欏瓧姣嶅紑澶达紝鍏朵綑灏忓啓瀛楁瘝 / 鏁板瓧銆?
+53:#: 鏄惧紡鎸囧畾鐨?thread_id锛氬崟娈点€侀瀛楃瀛楁瘝鏁板瓧銆佹€婚暱 鈮?4銆?
+74:LOCK_FILE = ".lock"
+100:    """绾跨▼鐩綍宸插瓨鍦ㄤ笖闈炵┖锛氭嫆缁濆湪鍚屼竴 thread_id 涓婇噸澶?run锛堜笉杩斿洖鏃х粨鏋滐級銆?""
+108:    """thread_id 闈炴硶锛堟牸寮忎笉绗︽垨鍙兘璺緞閫冮€革級銆?""
+126:    def __str__(self) -> str:
+130:def validate_thread_id(thread_id: str) -> str:
+131:    """鏍￠獙 thread_id 鏄畨鍏ㄧ殑鍗曟鐩綍鍚嶏紝杩斿洖鍘熷€硷紱闈炴硶鎶?`ThreadIdError`銆?""
+132:    if not isinstance(thread_id, str) or not EXPLICIT_ID_RE.fullmatch(thread_id):
+134:            f"闈炴硶 thread_id锛歿thread_id!r}锛堥』鍖归厤 {EXPLICIT_ID_RE.pattern}锛岀姝㈣矾寰勫垎闅旂锛?
+136:    return thread_id
+139:def _validate_prefix(prefix: str) -> str:
+140:    """鏍￠獙鐢熸垚寮?thread_id 鍓嶇紑锛堝皬鍐欏瓧姣嶅紑澶达紝浠呭皬鍐欏瓧姣?/ 鏁板瓧锛夈€?""
+142:        raise ThreadIdError(f"闈炴硶 thread_id 鍓嶇紑锛歿prefix!r}锛堥』鍖归厤 {PREFIX_RE.pattern}锛?)
+146:def generated_thread_id_re(prefix: str) -> re.Pattern[str]:
+147:    """鐢熸垚寮?thread_id 鐨勫舰鐘讹細`<prefix>-<UTC 鏃堕棿鎴?-<4 浣嶅悗缂€>`銆?
+155:def new_thread_id(clock: Clock, rng: random.Random, *, prefix: str = DEFAULT_THREAD_PREFIX) -> str:
+156:    """鐢熸垚缂虹渷 thread_id锛歚<prefix>-<UTC 鏃堕棿鎴?-<4 浣嶉殢鏈?`銆?
+158:    `prefix` 缂虹渷 `loop`锛沜lock 涓?rng 閮界敱璋冪敤鏂规敞鍏ワ紝淇濊瘉鍚?seed 鍚?clock 鍙鐜般€?
+161:    timestamp = clock.now().astimezone(timezone.utc).strftime(_TIMESTAMP_FORMAT)
+166:def threads_root(home: Path, app_dir: str = DEFAULT_APP_DIR) -> Path:
+172:LOCKS_DIRNAME = "locks"
+175:def repo_lock_dir(home: Path, repo: Path, *, app_dir: str = DEFAULT_APP_DIR) -> Path:
+176:    """鍚屼竴浠撳簱鍏变韩鐨勯攣鐩綍锛歚<home>/<app_dir>/locks/repo-<sha256[:16]>`銆?
+178:    鐢ㄦ硶锛歚`with thread_lock(repo_lock_dir(home, repo)):``銆傞攣搴忔亽涓?
+186:def thread_dir(home: Path, thread_id: str, app_dir: str = DEFAULT_APP_DIR) -> Path:
+187:    """绾跨▼鐩綍 `<home>/<app_dir>/threads/<thread_id>/`銆?
+190:    鍏堟牎楠?thread_id锛堟嫆缁?`../`銆佺粷瀵硅矾寰勭瓑閫冮€革級锛屽啀閫愮粍浠舵鏌ワ細
+192:    `<app_dir>`銆乣threads` 涓?`thread_id` 鐩綍閮戒笉寰楁槸绗﹀彿閾炬帴锛?
+195:    validate_thread_id(thread_id)
+203:    directory = root / thread_id
+209:        raise ThreadIdError(f"thread_id 閫冮€哥嚎绋嬬洰褰曪細{thread_id!r} -> {resolved}")
+212:        raise ThreadIdError(f"绾跨▼璺緞鍚鍙烽摼鎺ワ細{thread_id!r} -> {resolved}")
+216:def _lock_timeout(timeout_s: float | None) -> float:
+239:def _try_acquire(fd: int) -> bool:
+246:            os.write(fd, b"\0")
+251:            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+259:            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+265:def _release(fd: int) -> None:
+271:        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+275:        fcntl.flock(fd, fcntl.LOCK_UN)
+279:#: 锛坒lock 鎸夋墦寮€鏂囦欢鎻忚堪璁°€乵svcrt 鎸夊彞鏌勮锛夛紝鍥犳姣忎釜閿佽矾寰勫厛杩囦竴鎶婅繘绋嬪唴 mutex銆?
+284:def _process_lock_for(path: Path) -> threading.Lock:
+288:        lock = _PROCESS_LOCKS.get(key)
+289:        if lock is None:
+290:            lock = _PROCESS_LOCKS[key] = threading.Lock()
+291:        return lock
+294:def _same_inode(fd: int, path: Path) -> bool:
+304:def _acquire_lock_fd(lock_path: Path, timeout: float) -> int:
+307:    涓?bugfix-loop `runner._acquire_lock` 鍚屽彛寰勶細绌虹嚎绋嬬洰褰曠殑娓呯悊鍙兘鍙戠敓鍦ㄦ垜浠?
+315:            lock_path.parent.mkdir(parents=True, exist_ok=True)
+316:            fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
+319:                raise LockTimeoutError(f"绛夊緟绾跨▼閿佽秴鏃讹紙{timeout}s锛夛細{lock_path}") from None
+326:                    raise LockTimeoutError(f"绛夊緟绾跨▼閿佽秴鏃讹紙{timeout}s锛夛細{lock_path}")
+328:            if _same_inode(fd, lock_path):
+337:            raise LockTimeoutError(f"绛夊緟绾跨▼閿佽秴鏃讹紙{timeout}s锛夛細{lock_path}")
+340:def _remove_unused_thread_dir(lock_path: Path) -> None:
+346:    directory = lock_path.parent
+"""澶栭儴鍛戒护鎵ц锛氭崟鑾疯緭鍑恒€佽秴鏃朵笌閫€鍑虹爜锛屾案涓嶆姏鏈垎绫诲紓甯搞€?
+
+鎻愬彇鑷?bugfix-loop `tools.run_cmd`锛歚input_text` 鐢ㄤ簬鎶婅ˉ涓佸杺缁?
+``patch`` / ``git apply`` 鐨?stdin锛涜緭鍑烘埅灏鹃伩鍏嶆妸鏁存鏋勫缓鏃ュ織濉炶繘 state銆?
+"""
+
+from __future__ import annotations
+
+import subprocess
+
+#: 缂虹渷鍛戒护瓒呮椂锛堢锛夈€?
+DEFAULT_TIMEOUT = 300
+#: 杩斿洖杈撳嚭淇濈暀鐨勬渶澶у瓧绗︽暟锛堝熬閮ㄦ洿閲嶈锛夈€?
+MAX_OUTPUT = 20_000
+
+
+def run_cmd(
+    cmd: str,
+    cwd: str | None = None,
+    timeout: int = DEFAULT_TIMEOUT,
+    input_text: str | None = None,
+) -> tuple[int, str]:
+    """鎵ц shell 鍛戒护锛岃繑鍥?`(閫€鍑虹爜, stdout+stderr)`銆?
+
+    - 瓒呮椂锛氳繑鍥?`(124, 璇存槑)`锛堜笌 GNU timeout 鐨勯€€鍑虹爜涓€鑷达級锛?
+    - 鏃犳硶鍚姩锛氳繑鍥?`(127, 璇存槑)`锛?
+    - 杈撳嚭鎸夊熬閮ㄦ埅鏂埌 `MAX_OUTPUT` 瀛楃銆?
+    """
+    try:
+        proc = subprocess.run(
+            cmd,
+            shell=True,
+            check=False,
+            cwd=cwd,
+            capture_output=True,
+            input=input_text,
+            text=True,
+            timeout=timeout,
+            encoding="utf-8",
+            errors="replace",
+        )
+        output = (proc.stdout or "") + (proc.stderr or "")
+        return proc.returncode, output[-MAX_OUTPUT:]
+    except subprocess.TimeoutExpired:
+        return 124, f"timeout after {timeout}s: {cmd}"
+    except OSError as exc:
+        return 127, f"failed to run {cmd!r}: {exc}"
+docs/MIGRATION.md:8:> - 銆愪笅涓€ minor銆? 灏氭湭鍙戝竷銆佸凡鍚堝苟鍒?main 鐨勮涓猴紙0.4 绾匡級銆?
+docs/MIGRATION.md:15:## 0.1 鈫?0.2
+docs/MIGRATION.md:73:## 0.2 鈫?0.3
+docs/MIGRATION.md:168:### M9 路 0.3.5 `context`锛歚Match` 澧炲姞 `root` 瀛楁锛堝簭鍒楀寲閿泦鍙樺寲锛?
+docs/MIGRATION.md:193:## 0.3 鈫?0.4銆愪笅涓€ minor锛屾湭鍙戝竷銆?
+docs/MIGRATION.md:378:## 寮冪敤娴佺▼
+docs/MIGRATION.md:392:鐗堟湰绀轰緥锛氱ǔ瀹?API `foo` 鍦?**0.4.0** 棣栨鍏憡锛坵arning + docstring + 涓夊璁板綍锛夛紝鏈€鏃╁湪
+docs/MIGRATION.md:393:**0.5.0** 鍒犻櫎锛堣嚦灏戜繚鐣欎竴涓?minor锛夛紱0.4.x 琛ヤ竵鐗堟湰鍙慨 bug锛屼笉鎻愬墠鍒犻櫎銆?
+docs/MIGRATION.md:411:鏃狅紙0.4 绾匡紝2026-12-22 鏍稿锛歚rg -n "DeprecationWarning" src/` 闆跺尮閰嶏級銆?
+README.md:11:## 鑳藉仛浠€涔?
+README.md:21:## 瀹夎
+README.md:26:pip install "git+https://github.com/yzx4036/loop-graph-core@v0.3.5"  # 鍥哄畾 tag锛涙寜闇€鏇挎崲鐗堟湰
+README.md:27:pip install "loop-graph-core[langgraph] @ git+https://github.com/yzx4036/loop-graph-core@v0.3.5"  # 鍙€夛細LangGraph 鎵ц鍣?
+README.md:47:## 蹇€熷紑濮?
+README.md:59:## 寮€鍙戣嚜妫€
+README.md:66:## 鏂囨。
+README.md:82:## 鐘舵€?
+README.md:84:褰撳墠宸插彂甯?**v0.3.5**锛沗0.4` 鏄湭鍙戝竷鐨勫紑鍙戠嚎锛堝苟琛屽垎鏀€佸紓甯稿眰绾с€佽鐩栫巼涓庣被鍨嬫鏌ラ棬绂佺瓑锛?
+README.md:89:## 璐＄尞
+README.md:93:## 璁稿彲
+CHANGELOG.md:6:## 0.3.5 - 2026-12-21
+CHANGELOG.md:20:## 0.3.4 - 2026-12-21
+CHANGELOG.md:34:## 0.3.3 - 2026-12-21
+CHANGELOG.md:46:## 0.3.2 - 2026-12-21
+CHANGELOG.md:73:## 0.3.1 - 2026-12-20
+CHANGELOG.md:80:## 0.3.0 - 2026-12-20
+CHANGELOG.md:117:## 0.2.1 - 2026-12-19
+CHANGELOG.md:125:## 0.2.0 - 2026-12-19
+CHANGELOG.md:146:## 0.1.1 - 2026-12-19
+CHANGELOG.md:164:## 0.1.0 - 2026-12-18
+7:## 1. Python API锛堟寜妯″潡锛?
+129:## 2. CLI 濂戠害锛堜笅娓?CLI 鐓ф瀹炵幇锛?
+153:## 3. JSON 褰㈢姸
+205:## 4. 鐜鍙橀噺
+220:## 5. 鍏煎绛栫暐
+tests\test_subscription.py:93:            time.sleep(_StubHandler.delay)
+tests\test_subscription.py:709:    script = _write_cli(tmp_path, "import time\ntime.sleep(5)\n")
+tests\test_subscription.py:724:        time.sleep(0.02)
+tests\test_subscription.py:747:            time.sleep(0.05)
+tests\test_subscription.py:762:        time.sleep(0.05)
+tests\test_subscription.py:860:        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+tests\test_subscription.py:864:        "time.sleep(30)\n",
+tests\test_cdp.py:196:            time.sleep(self.hold)
+tests\test_cdp.py:895:        time.sleep(0.1)
+tests\test_provider_login.py:48:        lines += ["import time", f"time.sleep({sleep!r})"]
+tests\test_provider_login.py:227:        time.sleep(0.02)
+tests\test_provider_login.py:249:        time.sleep(0.05)
+v0.3.0
+v0.3.1
+v0.3.2
+v0.3.3
+v0.3.4
+v0.3.5
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "Get-Content docs/design/03-interfaces.md | Select-Object -First 55; rg -n \"def |future|shutdown|cancel\" src/loop_graph_core/graph/compiled.py | Select-Object -Last 36; rg -n \"fsync|replace|unlink|write_text|read_text\" src/loop_graph_core/store.py; rg -n \"run_cmd\\(\" src; rg -n \"auth|read_text|read_bytes\" src/loop_graph_core/provider_login.py | Select-Object -Last 16; git log -4 --oneline --grep=鎴愮啛; python -B -m coverage report --precision=2 | Select-Object -Last 4" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 1193ms:
+# 03 鎺ュ彛锛歅ython API銆丆LI 濂戠害涓?JSON 褰㈢姸
+
+> 鐩爣锛氫笅娓稿彧渚濊禆鏈枃浠舵弿杩扮殑鎺ュ彛銆傜鍚嶄互 `src/loop_graph_core/**` 涓哄噯锛?
+> 鏈枃浠朵笌浠ｇ爜涓嶄竴鑷存椂浠ヤ唬鐮佷负鍑嗗苟瑙嗕负鏂囨。缂洪櫡銆?
+> 鐗堟湰绛栫暐锛?.1.0 闃舵 API 鍙皟鏁达紱鐮村潖鎬у彉鏇村繀椤昏繘 `design-freeze` 涓?CHANGELOG銆?
+
+## 1. Python API锛堟寜妯″潡锛?
+
+### 1.1 `loop_graph_core.graph`
+
+```python
+from loop_graph_core.graph import (
+    END, GraphSpec, GraphSpecError,                # 鍥捐鏍?
+    compile_graph, resolve_engine, ENGINES, ENGINE_ENV, HAS_LANGGRAPH,
+    CompiledGraph,                                 # .engine / .invoke(state, config=None)
+    RecursionLimitError, run_graph,                # minigraph 鐩存帴鍏ュ彛
+    StateValidationError, validate_state, merge_state,
+    extract_reducers, schema_keys,                 # TypedDict 杈呭姪
+    longest_path, recursion_limit,                 # 棰勭畻
+)
+
+compiled = compile_graph(
+    spec,
+    max_steps=recursion_limit(3, 3),
+    engine=None,             # None = 鎸?LOOP_ENGINE / 鏄惁瀹夎鑷姩閫夋嫨
+    limits={"events": 50},
+    enums={"status": ("running", "done")},
+    allowed_keys={"status", "events", "phase"},
+    reducers=extract_reducers(MyState),
+)
+final = compiled.invoke(initial_state, config={"recursion_limit": 44})
+```
+
+`GraphSpec(entry, nodes, edges={}, conditional_edges={}, parallel_edges={})`锛涜妭鐐圭鍚?
+`NodeFn(state) -> Mapping | None`锛岃矾鐢辩鍚?`RouterFn(state) -> str`锛屽苟琛岃竟
+`parallel_edges: Mapping[str, tuple[str, ...]]`锛堢洰鏍囦笉寰楁槸 `END`锛夈€?
+
+### 1.2 `loop_graph_core.store`
+
+```python
+from loop_graph_core.store import (
+    DEFAULT_APP_DIR, thread_dir, threads_root, repo_lock_dir, new_thread_id,
+    thread_lock, save_state, load_state, safe_path, staged_artifacts, save_json_atomic,
+    save_failure, load_failure, save_snapshot, load_history, current_snapshot,
+    list_snapshots, compare_snapshots, restore_snapshot, load_effective_state,
+    finish_pending, diff_states,
+    StoreError, LockTimeoutError, ThreadConflictError, StateTooLargeError,
+    ThreadIdError, UnsafePathError, ArtifactCommitError,
+)
+
+directory = thread_dir(home, "thread-1")                # 缂虹渷 app_dir=".loop-graph-core"
+with thread_lock(directory, timeout_s=None, cleanup_if_unused=False):
+    save_state(directory, state, max_bytes=None)       # 鍘熷瓙鍐?+ 浣撶Н瀹堝崼
+    save_snapshot(directory, state, clock=clock, meta={"status": state["status"]})
+```
+8:from __future__ import annotations
+30:    def invoke(
+9:- `state.json` 鍏堝啓鍚岀洰褰曚复鏃舵枃浠讹紝鍐?`os.replace` 鍘熷瓙鎻愪氦锛?
+308:    mkdir 涓?open 涔嬮棿锛屾垨鍦ㄧ瓑寰呮湡闂存妸閿佹枃浠?unlink 鎺夛紱涓ょ鎯呭喌閮藉湪鍚屼竴鎴鏃堕棿鍐?
+353:            lock_path.unlink()
+407:    """鍘熷瓙鍐?`state.json`锛氬悓鐩綍涓存椂鏂囦欢 鈫?fsync 鈫?`os.replace`銆?
+411:    涓?`os.replace`锛屾棫 `state.json` 淇濇寔涓嶅彉銆傚叾浣欏け璐ュ悓鏍锋竻鐞嗕复鏃舵枃浠躲€佷繚鐣欐棫鏂囦欢銆?
+431:                os.fsync(fh.fileno())
+432:            os.replace(tmp_path, target)
+434:            tmp_path.unlink(missing_ok=True)
+450:        text = path.read_text(encoding="utf-8")
+533:            os.replace(targets[name], staging / name)
+538:            os.replace(backup, targets[name])
+551:      鐩爣鍚嶇粡 `safe_path` 鏍￠獙锛屽浠芥棦鏈夌洰鏍囧悗閫愪釜 `os.replace`锛涗换涓€澶辫触
+597:                os.replace(targets[name], backup_root / name)
+600:            os.replace(staging / name, targets[name])
+620:    """鍘熷瓙鍐欑嚎绋嬬洰褰曚笅鐨?JSON 鏂囦欢锛氬悓鐩綍涓存椂鏂囦欢 鈫?fsync 鈫?`os.replace`銆?
+634:            os.fsync(handle.fileno())
+635:        os.replace(tmp_path, target)
+637:        tmp_path.unlink(missing_ok=True)
+655:        text = path.read_text(encoding="utf-8")
+703:        text = path.read_text(encoding="utf-8")
+732:            entry.unlink(missing_ok=True)
+757:        (root / PENDING_FILE).unlink(missing_ok=True)
+773:    (root / PENDING_FILE).unlink(missing_ok=True)
+950:        os.replace(staging, root / str(n))
+955:            (root / PENDING_FILE).unlink(missing_ok=True)
+961:    (root / PENDING_FILE).unlink(missing_ok=True)
+985:    (root / PENDING_FILE).unlink(missing_ok=True)
+src\loop_graph_core\toolkit\process.py:17:def run_cmd(
+src\loop_graph_core\toolkit\apply.py:163:    code, output = run_cmd(cmd, cwd=str(repo), input_text=patch)
+src\loop_graph_core\toolkit\apply.py:194:        code, output = run_cmd(real_cmd, cwd=str(sandbox), input_text=patch)
+1:"""provider 鐧诲綍楠岃瘉锛氬彧瑙ｆ瀽 `opencode auth list` 鐨勮〃鏍硷紝鍏ㄧ▼涓嶈鍙栧嚟鎹€?
+9:瀹夊叏杈圭晫锛氫笉璇?`auth.json`銆佹暟鎹簱鎴栫幆澧冨彉閲忛噷鐨?key锛屽彧璺?CLI 骞惰В鏋愪笁鍒?
+15:锛坄name="opencode"`锛岃 `opencode auth list`锛夛紱涓嬫父鍙?`register_backend()`
+164:    """鍐呯疆鍚庣锛氳窇 `opencode auth list` 骞惰В鏋愪笁鍒楄〃鏍笺€?""
+170:        command = [*_opencode_command(env), "auth", "list"]
+171:        output = _run_auth_list(command, env)
+172:        return _parse_auth_list(output, backend=self.name)
+266:    """宸茬櫥褰曟椂杩斿洖鐘舵€侊紱鍚﹀垯鎶?`ProviderLoginError`锛堟寚寮曞惈 `opencode auth login`锛夈€?""
+277:    raise ProviderLoginError(f"provider {status.provider!r} 鏈櫥褰晎detail}锛氳鍏堣繍琛?`opencode auth login` 瀹屾垚鐧诲綍銆?)
+462:def _run_auth_list(command: Sequence[str], env: Mapping[str, str]) -> str:
+463:    """璺戜竴娆?auth list锛涘け璐ユ姏 `LoginBackendError`锛堝彈鎺ц鏄庯級锛屾垚鍔熻繑鍥?stdout銆?
+471:    with span("provider_login.auth_list", timeout_s=timeout):
+493:                    f"`opencode auth list` 瓒呮椂锛坽timeout:g}s锛夛細CLI 鏃犲搷搴旓紝鍙皟澶?{TIMEOUT_ENV}銆?
+501:                f"`opencode auth list` 澶辫触锛堥€€鍑虹爜 {process.returncode}锛墈detail}锛?
+502:                "璇疯繍琛?`opencode auth login` 鎴栨鏌ュ畨瑁呫€?
+507:def _parse_auth_list(output: str, *, backend: str) -> list[Integration]:
+src\loop_graph_core\toolkit\process.py             13      4      0      0  69.23%   44-47
+src\loop_graph_core\toolkit\repo.py                80     50     32      1  29.46%   41-46, 57-92, 97-107, 124
+--------------------------------------------------------------------------------------------
+TOTAL                                            5048    980   1832    267  77.92%
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "rg -n \"ThreadPool|future.result|cancel\\(|shutdown\\(\" src; Get-Content docs/design/03-interfaces.md | Select-Object -Skip 55 -First 44; Get-Content src/loop_graph_core/store.py | Select-Object -Skip 734 -First 41; rg -n \"def save_snapshot|def save_state|def thread_lock\" src/loop_graph_core/store.py; rg -n \"redact|excerpt|stderr\" src/loop_graph_core/{provider_login,subscription}.py; git diff --stat v0.3.5 HEAD -- src | Select-Object -Last 1; rg --hidden -n \"鍟嗕笟|鎴愮啛搴" docs/design/05-milestones.md" in E:\_Proj\LangGraphProj\loop-graph-core
+ exited 1 in 238ms:
+ParserError: 
+Line |
+   2 |  锟斤拷  "redact|excerpt|stderr" src/loop_graph_core/{provider_login,subscrip 锟斤拷
+     |                                                                ~
+     | 锟斤拷锟斤拷锟叫憋拷锟斤拷缺锟劫诧拷锟斤拷锟斤拷
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "rg -n \"ThreadPool|future.result|cancel\\(|shutdown\\(\" src; Get-Content docs/design/03-interfaces.md | Select-Object -Skip 55 -First 40; Get-Content src/loop_graph_core/store.py | Select-Object -Skip 734 -First 41; rg -n \"def save_snapshot|def save_state|def thread_lock\" src/loop_graph_core/store.py; rg -n \"redact|excerpt|stderr\" src/loop_graph_core/provider_login.py src/loop_graph_core/subscription.py; git diff --stat v0.3.5 HEAD -- src | Select-Object -Last 1; rg -n \"鍟嗕笟|鎴愮啛搴" docs/design/05-milestones.md" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 451ms:
+
+### 1.3 `loop_graph_core.session`
+
+```python
+from loop_graph_core.session import (
+    run_thread, resume_thread, inspect_thread, project,
+    invoke_thread, persistable_state, failure_record, classify_failure,
+    SessionError, ThreadNotFoundError, ThreadStateError, RecoverRefusedError,
+    RESULT_FIELDS, MAX_RECOVER_COUNT,
+)
+
+final = run_thread(
+    spec, initial_state,
+    home=home, thread_id="t1", clock=clock, max_steps=44,
+    engine=None, limits=None, enums=None, allowed_keys=None, reducers=None,
+    auto_approve=False, auto_approve_cap=4,
+    business_errors=(),                # 涓嬫父鐨勪笟鍔″け璐ョ被鍨嬶細鍙惤 state锛屼笉鍐?failure.json
+    snapshot_meta=lambda state: {"status": state.get("status")},
+)
+final = resume_thread(spec, "t1", home=home, clock=clock,
+                      decision="approve",      # approve | reject | recover
+                      note="", max_steps=44,
+                      recoverable_phases=("work", "gate"), max_recover=2)
+summary = inspect_thread(home, "t1", history=True)
+```
+
+### 1.4 `loop_graph_core.gate` / `runtime` / `interaction` / `cli`
+
+```python
+from loop_graph_core.gate import entry_node, gate_node, gate_payload, write_json, ENTRY_MODES
+from loop_graph_core.runtime import Runtime                # Runtime(home, clock, interaction, app_dir=".loop-graph-core")
+from loop_graph_core.interaction import Interaction, ConsoleInteraction, NonInteractiveInteraction
+from loop_graph_core.cli import Parser, emit_json, runtime_error, thread_id_arg, EXIT_RUNTIME_ERROR
+```
+
+### 1.5 `loop_graph_core.llm`
+
+```python
+from loop_graph_core.llm import (
+    # 缁撴瀯鍖栧崗璁紙鑺傜偣鍙緷璧栧畠锛?
+
+
+def finish_pending(directory: Path) -> None:
+    """瀹屾垚涓婁竴绗斾腑鏂殑蹇収 / 鍥炴粴浜嬪姟锛堟寔閿佸啓鏂硅皟鐢紱骞傜瓑锛夈€?
+
+    浜嬪姟鏃ュ織瀛樺湪鏃讹細蹇収鐩綍宸插彂甯?鈫?琛ュ啓 history/current锛堝洖婊氬垯琛ュ啓 state/current锛夛紱
+    鏈彂甯?鈫?鎾ら攢鏃ュ織銆傛棩蹇椾繚璇佹病鏈夊崐鎴愬搧锛歚<n>/state.json` + `diff.json` 鍦ㄦ殏瀛樼洰褰?
+    閲屽啓鍏ㄥ悗鎵嶆暣浣撴敼鍚嶏紝璇昏€呯湅鍒扮殑 `<n>` 姘歌繙鏄畬鏁寸殑銆?
+    """
+    directory = Path(directory)
+    root = _snapshot_root(directory)
+    pending = _read_pending(root)
+    if pending is None:
+        _cleanup_staging(root)
+        return
+    op = pending.get("op")
+    n = pending.get("n")
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise StoreError(f"蹇収浜嬪姟鏃ュ織闈炴硶锛坣锛夛細{root / PENDING_FILE}")
+    snapshot_dir = root / str(n)
+    if snapshot_dir.is_symlink() or not snapshot_dir.is_dir():
+        # 蹇収鏈彂甯冿細history/current 浠庢湭琚浜嬪姟淇敼锛屾挙閿€鍗冲彲銆?
+        (root / PENDING_FILE).unlink(missing_ok=True)
+        _cleanup_staging(root)
+        return
+    if op == "snapshot":
+        history = pending.get("history")
+        if not isinstance(history, list) or any(not isinstance(item, dict) for item in history):
+            raise StoreError(f"蹇収浜嬪姟鏃ュ織闈炴硶锛坔istory锛夛細{root / PENDING_FILE}")
+        save_json_atomic(root, HISTORY_FILE, history)
+        save_json_atomic(root, CURRENT_FILE, {"n": n})
+    elif op == "rollback":
+        restored = dict(load_snapshot(directory, n))
+        restored["status"] = "awaiting_approval"
+        save_state(directory, restored)
+        save_json_atomic(root, CURRENT_FILE, {"n": n})
+    else:
+        raise StoreError(f"蹇収浜嬪姟鏃ュ織闈炴硶锛坥p锛夛細{op!r}")
+    (root / PENDING_FILE).unlink(missing_ok=True)
+    _cleanup_staging(root)
+
+362:def thread_lock(
+406:def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | None = None) -> None:
+901:def save_snapshot(
+src/loop_graph_core/subscription.py:26:鍝嶅簲鍘熸枃鍏堢粡 `redact_secrets` 鑴辨晱鍐嶉檺闀裤€傜敓鎴愮鐐规槸鏃犵姸鎬佺殑锛氫笉灏佽
+src/loop_graph_core/subscription.py:57:from .redact import redact_secrets
+src/loop_graph_core/subscription.py:173:def _excerpt(text: str) -> str:
+src/loop_graph_core/subscription.py:175:    return redact_secrets(text.strip(), limit=ERROR_EXCERPT_LIMIT)
+src/loop_graph_core/subscription.py:202:        shown = _excerpt(source) if text.strip() else "锛堢┖鍝嶅簲锛?
+src/loop_graph_core/subscription.py:208:            f"{PROVIDER_NAME}: 鍝嶅簲缂哄皯 data.text锛歿_excerpt(source)}", provider=PROVIDER_NAME
+src/loop_graph_core/subscription.py:261:        excerpt = error.read(ERROR_EXCERPT_LIMIT * 4).decode("utf-8", "replace")
+src/loop_graph_core/subscription.py:263:        excerpt = ""
+src/loop_graph_core/subscription.py:266:    message = f"{PROVIDER_NAME}: HTTP {status}: {_excerpt(excerpt)}"
+src/loop_graph_core/subscription.py:399:                    f"{PROVIDER_NAME}: 璇锋眰澶辫触锛歿_excerpt(str(reason))}", provider=PROVIDER_NAME
+src/loop_graph_core/subscription.py:413:                f"{PROVIDER_NAME}: 闈炴硶 URL锛歿_excerpt(str(exc))}", provider=PROVIDER_NAME
+src/loop_graph_core/subscription.py:417:                f"{PROVIDER_NAME}: 璇锋眰閰嶇疆闈炴硶锛歿_excerpt(str(exc))}", provider=PROVIDER_NAME
+src/loop_graph_core/subscription.py:422:                f"{PROVIDER_NAME}: 璇锋眰澶辫触锛歿_excerpt(str(reason))}", provider=PROVIDER_NAME
+src/loop_graph_core/subscription.py:451:                stderr=subprocess.PIPE,
+src/loop_graph_core/subscription.py:457:                f"{PROVIDER_NAME}: 鏃犳硶鍚姩 OpenCode CLI锛歿_excerpt(str(exc))}",
+src/loop_graph_core/subscription.py:461:            stdout, stderr = process.communicate(timeout=self.timeout)
+src/loop_graph_core/subscription.py:468:            stderr_text = (stderr or b"").decode("utf-8", "replace")
+src/loop_graph_core/subscription.py:471:                f"{_excerpt(stderr_text)}",
+src/loop_graph_core/provider_login.py:11:鍙搷浣滆鏄庯紱stderr 涓€寰嬬粡 `redact_secrets` 鑴辨晱骞堕檺闀匡紙鈮?200 瀛楃锛夛紝
+src/loop_graph_core/provider_login.py:49:from .redact import redact_secrets
+src/loop_graph_core/provider_login.py:60:#: 閿欒淇℃伅閲?stderr 鎽樿鐨勬渶澶ч暱搴︼細鍏堣劚鏁忥紝鍐嶆埅鏂紙鐪佺暐鍙疯鍏ワ級銆?src/loop_graph_core/provider_login.py:394:def _stderr_excerpt(stderr: str) -> str:
+src/loop_graph_core/provider_login.py:395:    """stderr 鎽樿锛氬厛鑴辨晱锛屽啀鎴柇鍒?`STDERR_LIMIT` 浠ュ唴锛堢渷鐣ュ彿璁″叆锛夈€?""
+src/loop_graph_core/provider_login.py:396:    text = redact_secrets(stderr.strip())
+src/loop_graph_core/provider_login.py:430:    stdout/stderr 绠￠亾鏃讹紝鍚庣画 `communicate()` 浼氭案涔呴樆濉烇紝鎵€浠ュ厛 `taskkill /T`銆?src/loop_graph_core/provider_login.py:465:    stdout/stderr 鎹曡幏鍒颁复鏃舵枃浠惰€屼笉鏄閬擄細瀛欒繘绋嬩細缁ф壙绠￠亾鍐欑锛岀洿鎺ュ瓙杩涚▼
+src/loop_graph_core/provider_login.py:481:                stderr=err_file,
+src/loop_graph_core/provider_login.py:496:            stderr = _read_capture(err_file)
+src/loop_graph_core/provider_login.py:498:            excerpt = _stderr_excerpt(stderr)
+src/loop_graph_core/provider_login.py:499:            detail = f"锛歿excerpt}" if excerpt else ""
+ 23 files changed, 1583 insertions(+), 312 deletions(-)
+222:> 鏉ユ簮锛氭鏋舵垚鐔熷害璇勪及锛堝伐绋嬫垚鐔熷害楂?/ 妗嗘灦鎴愮啛搴︿腑 / 鍟嗕笟搴曞骇浣庯級銆侾0 鍟嗕笟闃绘柇 鈫?P1 宸ョ▼琛ュ己 鈫?P2 鐢熸€併€?
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "Get-Content docs/design/05-milestones.md | Select-Object -Skip 219 -First 24; rg -n \"save_state\\(|save_snapshot\\(|failure_record|str\\(exc|finish_pending|def inspect_thread\" src/loop_graph_core/session.py; rg -n \"parallel|branch\" src/loop_graph_core/graph/minigraph_engine.py | Select-Object -Last 17; Get-Content src/loop_graph_core/store.py | Select-Object -Skip 361 -First 43; rg -n \"def |return\" src/loop_graph_core/subscription.py | Select-String \"timeout|default\"; rg -n \"0\\.3|pytest|dev\" CONTRIBUTING.md SECURITY.md" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 376ms:
+## 0.4 绾匡細妗嗘灦搴曞骇琛ュ己锛?026-12-22 璇勪及鍚庡缓锛?
+
+> 鏉ユ簮锛氭鏋舵垚鐔熷害璇勪及锛堝伐绋嬫垚鐔熷害楂?/ 妗嗘灦鎴愮啛搴︿腑 / 鍟嗕笟搴曞骇浣庯級銆侾0 鍟嗕笟闃绘柇 鈫?P1 宸ョ▼琛ュ己 鈫?P2 鐢熸€併€?
+
+| 杩唬 | 閲岀▼纰?| 绁?|
+|---|---|---|
+| 杩唬 18 路 鍙戝竷涓庤川閲忛棬绂?| #17 | #31 PyPI 鍙戝竷锛堟帹缈?won't-do 鍙ｅ緞锛壜?#32 瑕嗙洊鐜囬槇鍊?路 #33 娴嬭瘯绋冲畾鎬ф不鐞?|
+| 杩唬 19 路 绫诲瀷涓庡彲瑙傛祴 | #18 | #34 绫诲瀷妫€鏌ワ紙mypy/pyright锛壜?#35 鍙娴嬫€ч挬瀛?路 #36 璺ㄦā鍧楀紓甯稿眰绾?|
+| 杩唬 20 路 骞跺彂涓庡苟琛岃兘鍔?| #19 | #7锛堝崌绾т负瀹炴柦锛壜?#37 interrupt / checkpointer / 骞惰 路 #38 骞惰鍒嗘敮 GraphSpec 濂戠害 |
+| 杩唬 21 路 鏂囨。涓庣敓鎬?| #20 | #39 API 鍙傝€冭嚜鍔ㄧ敓鎴?路 #40 杩佺Щ鎸囧崡涓庡純鐢ㄦ祦绋?路 #41 CONTRIBUTING/SECURITY/CODE_OF_CONDUCT |
+| 杩唬 22 路 鍐崇瓥鍘熻锛圝EV 鍏煎锛?| #21 | #42 鍐崇瓥鍘熻锛坈hoice / noul / score 鈫?姒傜巼 + 缃俊搴︼紝纭畾鎬у惎鍙戝紡 + LLM 鍚庣锛?|
+| backlog | #6 | #43 鏈嶅姟鍖?路 #44 澶氱鎴?路 #45 benchmark |
+
+**鎵瑰簭锛?026-12-22 閲嶆帓锛?*锛?
+- 杩唬 18锛欱1 #33 鈫?B2 #32 鈫?B3 #31锛圥yPI publisher 澶栭儴閰嶇疆鍙苟琛屽惎鍔紱鏈€闀垮閮ㄥ懆鏈熸帓澶达級
+- 杩唬 19锛欱1 #34 鈫?B2 #36 鈫?B3 #35锛堝闈㈤噸鏋勫厛浜庝緷璧栧畠鐨勯挬瀛愶級
+- 杩唬 20锛欱1 #7 鈫?B2 #38 鈫?B3 #37锛堝彛寰勭エ鎵撳ご 鈫?濂戠害瀹介潰 鈫?瀹炴柦锛?
+- 杩唬 21锛欱1 #39 鈫?B2 #40 鈫?B3 #41
+- 杩唬 22锛?42锛堝崟绁ㄦ垚妗ｏ紱鎺掑湪 #35/#36 涔嬪悗锛屾柊妯″潡鐩存帴甯﹁娴嬮挬瀛愪笌缁熶竴寮傚父锛?
+
+渚濊禆澹版槑澶嶆牳锛氭棤鑷寚锛涙棤鎸囧悜鍓嶇疆閾句箣澶栫殑骞冲彴锛涙棤鍚屼箟鍙嶅锛?32 寤哄湪 #33 涔嬩笂銆?37 渚濊禆 #7 涓?#38銆?
+
+**杩唬 18 鎵ц鐘舵€?*锛氣渽 #33/#32 浜や粯 `7b32f4e`锛?31 浠撳簱渚у氨缁紙PyPI trusted publisher 涓洪棬澶栭」锛屼繚鎸?open锛夈€侰odex 涓€杞?3 must_fix 鍏ㄩ儴闂悎锛?13 passed / 9 skipped锛堣繛缁袱娆★級锛況uff 鍙岀増鏈豢銆?
+**杩唬 19 鎵ц鐘舵€?*锛氣渽锛?026-12-21锛夛細#34/#36/#35 浜や粯 `c61408f`锛涢敾 B 闄嶇骇锛圕odex 棰濆害涓婇檺 鈫?general 瀛愪唬鐞嗭級锛? must_fix 闂悎锛?11 passed / 9 skipped锛況uff 涓?mypy锛?6 鏂囦欢锛夊叏缁裤€?
+13:鎻愬彇鑷?game-design-workbench `cli.py` 鐨?`_invoke` / `_failure_record` / `_resume_locked`锛?
+46:    finish_pending,
+138:def failure_record(
+226:        save_state(directory, saved)
+231:            save_state(directory, failed)
+235:            save_snapshot(directory, failed, clock=clock, meta=_meta(snapshot_meta, failed))
+240:            save_state(directory, persistable_state(failed_state(state, exc, phase)))
+244:            directory, failure_record(directory, exc, phase, clock, rules=failure_rules)
+248:    save_snapshot(directory, saved, clock=clock, meta=_meta(snapshot_meta, saved))
+395:        finish_pending(directory)
+413:                raise ThreadStateError(str(exc)) from exc
+441:def inspect_thread(
+13:骞跺崌绾т负 BSP 瓒呮妯″瀷锛堝苟琛屽垎鏀绾﹁ docs/design/15-native-parallel-adr.md 搂2锛夈€?
+110:    if name in spec.parallel_edges:
+111:        return tuple(spec.parallel_edges[name])
+def thread_lock(
+    directory: Path,
+    timeout_s: float | None = None,
+    *,
+    cleanup_if_unused: bool = False,
+) -> Iterator[None]:
+    """瀵圭嚎绋嬬洰褰曞姞鎺掍粬閿侊紙`<thread_dir>/.lock`锛夛紝瓒呮椂鎶?`LockTimeoutError`銆?
+
+    鍏堝彇杩涚▼鍐?mutex锛堟帓闄ゅ悓杩涚▼绾跨▼锛夛紝鍐嶈疆璇?OS 閿侊紙鎺掗櫎鍏跺畠杩涚▼锛夛紱
+    闈為樆濉炶疆璇紙闂撮殧 50ms锛夋崲鍙栬法骞冲彴缁熶竴鐨勫彲鎺ц秴鏃讹紱閫€鍑轰笂涓嬫枃鍗抽噴鏀俱€?
+    `cleanup_if_unused=True` 鏃讹紝鍧楃粨鏉熻嫢绾跨▼鐩綍浠嶆棤 state锛屽垯娓呯悊绌虹洰褰曘€?
+    """
+    timeout = _lock_timeout(timeout_s)
+    directory = Path(directory)
+    lock_path = directory / LOCK_FILE
+
+    mutex = _process_lock_for(lock_path)
+    started = time.perf_counter()
+    if not mutex.acquire(timeout=min(timeout, _MAX_MUTEX_WAIT_S)):
+        safe_count("store.thread_lock", outcome="timeout")
+        raise LockTimeoutError(f"绛夊緟绾跨▼閿佽秴鏃讹紙{timeout}s锛夛細{lock_path}")
+    try:
+        deadline = time.monotonic() + max(timeout, 0.0)
+        try:
+            fd = _acquire_lock_fd(lock_path, timeout=max(0.0, deadline - time.monotonic()))
+        except LockTimeoutError:
+            safe_count("store.thread_lock", outcome="timeout")
+            raise
+        try:
+            # 鍙绛夊緟鏃堕暱涓庣粨鏋滐紝涓嶈閿佹枃浠惰矾寰勶紙璺緞鍐呭涓嶈繘瑙傛祴瀛楁锛夈€?
+            safe_observe("store.thread_lock.wait_ms", (time.perf_counter() - started) * 1000.0)
+            safe_count("store.thread_lock", outcome="acquired")
+            yield
+        finally:
+            # 娓呯悊蹇呴』鍦ㄤ粛鎸佹湁 OS 閿佹椂杩涜锛氬惁鍒欏埆鐨勮繘绋嬪彲鑳藉凡鎷垮埌閿侊紝
+            # 鎴戜滑浼氭妸瀹冪殑閿佹枃浠跺垹鎺夛紝瀵艰嚧鍚屼竴绾跨▼鍑虹幇涓ゆ妸浜掍笉鐩稿共鐨勯攣銆?
+            if cleanup_if_unused:
+                _remove_unused_thread_dir(lock_path)
+            _release(fd)
+            os.close(fd)
+    finally:
+        mutex.release()
+
+
+160:def _positive_timeout(default: float, raw: str | None) -> float:
+169:        return DEFAULT_TIMEOUT_S
+SECURITY.md:19:| 0.3.x锛堝綋鍓嶅彂甯冪嚎锛?| 鎺ュ彈瀹夊叏淇 |
+SECURITY.md:20:| < 0.3 | 涓嶅啀鍗曠嫭淇锛岃鍗囩骇 |
+CONTRIBUTING.md:13:pip install -e ".[dev]"            # 寮€鍙戝熀绾?CONTRIBUTING.md:15:pip install -e ".[dev,langgraph]"  # 鐪熸鐨?LangGraph 鎵ц鍣紙Python >= 3.11锛?CONTRIBUTING.md:16:pip install -e ".[dev,cdp]"        # CDP 璋冭瘯瀹㈡埛绔殑 WebSocket 浼犺緭
+CONTRIBUTING.md:27:| 娴嬭瘯 | `pytest -q` | `test`锛圲buntu/Windows 脳 py3.10/3.12/3.14锛沵acOS 浠?3.12锛屽叡 7 涓粍鍚堬級 |
+CONTRIBUTING.md:31:| 瑕嗙洊鐜?| `python -m pytest -q --cov=loop_graph_core --cov-report=term-missing`锛堥槇鍊?70锛岃 `[tool.coverage.report]`锛?| `coverage` |
+CONTRIBUTING.md:39:pip install -e ".[dev,langgraph]"
+CONTRIBUTING.md:41:pytest -q
+
+
+codex
+鏈湴 wheel 鍜屽伐浣滃尯閮芥爣涓?0.3.5锛屼絾鏈?23 涓簮鐮佹枃浠跺唴瀹逛笉鍚屻€傛垜浼氬啀瀵圭収鍙戝竷鏍囩锛屽尯鍒嗘棫浜х墿涓庢墦鍖呴仐婕忥紝骞舵牳鏌ラ攣瓒呮椂鍜屽揩鐓ф仮澶嶇殑杈圭晫銆?exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "python -B -c \"import subprocess as s,zipfile,glob;z=zipfile.ZipFile(glob.glob('dist/*.whl')[0]); a=[n for n in z.namelist() if n.startswith('loop_graph_core/') and n.endswith('.py')];print(len(a),sum(z.read(n).splitlines()"'!=s.check_output(['"'git','show','v0.3.5:src/'+n]).splitlines() for n in a))\"; Get-Content src/loop_graph_core/session.py | Select-Object -Skip 137 -First 31; Get-Content src/loop_graph_core/subscription.py | Select-Object -Skip 159 -First 12; rg -n \"def |for .* in .*active|dict\\(\" src/loop_graph_core/graph/minigraph_engine.py; rg -n \"decision|observability|checkpointer|interrupt|errors|toolkit\" docs/design/03-interfaces.md docs/MIGRATION.md; rg -n \"class |def \" src/loop_graph_core/graph/compiled.py; rg -n \"def |cmd =\" src/loop_graph_core/toolkit/apply.py | Select-Object -Last 15; git --no-optional-locks status --short" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 2461ms:
+34 0
+def failure_record(
+    directory: Path,
+    exc: BaseException,
+    phase: str,
+    clock: Clock,
+    *,
+    rules: Collection[tuple[type[BaseException], str, bool]] | None = None,
+) -> dict[str, Any]:
+    """鏋勯€?failure.json锛歚{phase, error, recoverable, recover_count, traceback,
+    dirty_artifacts[], timestamp}`銆?""
+    info = classify_failure(exc, rules=rules)
+    return {
+        "phase": phase,
+        "error": info.code,
+        "recoverable": info.recoverable,
+        "recover_count": _previous_recover_count(directory, phase, info.code),
+        "traceback": redact_traceback(traceback.format_exc()),
+        "dirty_artifacts": _dirty_of(exc),
+        "timestamp": clock.now().isoformat(),
+    }
+
+
+def save_failure_best_effort(directory: Path, failure: Mapping[str, Any]) -> None:
+    """failure.json 鍙槸璇婃柇锛氬啓澶辫触涓嶆帺鐩栧師濮嬮敊璇紙state 鎵嶆槸鎭㈠渚濇嵁锛夈€?""
+    try:
+        save_failure(directory, failure)
+    except (StoreError, OSError):
+        pass
+
+
+def failed_state(
+def _positive_timeout(default: float, raw: str | None) -> float:
+    """瑙ｆ瀽瓒呮椂锛歚raw` 鍚堟硶涓斾负姝ｆ椂浼樺厛锛屽惁鍒欑敤 `default`锛涢兘涓嶅悎娉曞洖缂虹渷鍊笺€?""
+    value: float = default
+    if raw is not None:
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            value = default
+    if not math.isfinite(value) or value <= 0:
+        return DEFAULT_TIMEOUT_S
+    return value
+
+44:def apply_superstep(
+80:    merged: dict[str, Any] = dict(state)
+104:def successors(spec: GraphSpec, name: str, state: Mapping[str, Any]) -> tuple[str, ...]:
+122:def next_frontier(
+138:def run_graph(
+186:                view = dict(snapshot)
+215:        snapshot_state = dict(merged)
+docs/design/03-interfaces.md:72:    business_errors=(),                # 涓嬫父鐨勪笟鍔″け璐ョ被鍨嬶細鍙惤 state锛屼笉鍐?failure.json
+docs/design/03-interfaces.md:76:                      decision="approve",      # approve | reject | recover
+docs/design/03-interfaces.md:111:### 1.6 `loop_graph_core.artifacts` / `testing` / `toolkit`
+docs/design/03-interfaces.md:121:from loop_graph_core.toolkit import (
+docs/design/03-interfaces.md:179:  "decision": "none | approved | rejected",
+docs/MIGRATION.md:32:# 瀹為獙灞傦紙llm transport / toolkit / artifacts / testing锛変笉瑕佹暎钀藉湪涓氬姟閲岋細
+docs/MIGRATION.md:333:from loop_graph_core.errors import LoopGraphError, StorageFailure
+18:class CompiledGraph:
+30:    def invoke(
+100:def _assert_no_symlink(repo: Path, rel: str) -> None:
+109:def _entry_category(entry: Any) -> str | None:
+122:def _validate_patch_for_apply(patch: str, declared: Sequence[str] | None) -> dict[str, tuple[str, str | None]]:
+162:def _run_patch_cmd(cmd: str, repo: Path, patch: str) -> tuple[int, str]:
+167:def _patch_commands(repo: Path) -> tuple[str, str, bool]:
+176:def _tree_snapshot(root: Path) -> dict[str, tuple]:
+188:def _backend_targets(repo: Path, patch: str, parsed: Mapping[str, Any], real_cmd: str) -> set[str]:
+212:def _manifest_item(repo: Path, rel: str) -> dict:
+245:def _verify_backup(backup: Path, item: Mapping[str, Any]) -> None:
+262:def _precheck_backups(backup_dir: Path, items: Sequence[Mapping[str, Any]]) -> list[str]:
+275:def _restore_file(backup: Path, target: Path, item: Mapping[str, Any]) -> None:
+299:def _rollback(repo: Path, backup_dir: Path, items: Sequence[Mapping[str, Any]]) -> list[str]:
+328:def apply_patch(
+436:def _find_manifest(backup_root: Path, apply_id: str | None) -> Path:
+448:def revert_patch(
+?? docs/.threeforge/tasks/20261222-v035-audit-gap/
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command 'Get-Content src/loop_graph_core/graph/minigraph_engine.py | Select-Object -Skip 170 -First 39; Get-Content src/loop_graph_core/session.py | Select-Object -Skip 167 -First 24; Get-Content src/loop_graph_core/graph/compiled.py | Select-Object -First 52; rg -n "娴厊鍘熷湴|涓嶅彲鍙榺鍓綔鐢? docs/design/15* 2>$null; rg -n "def |class " src/loop_graph_core/decision.py | Select-Object -First 9; Get-Content src/loop_graph_core/toolkit/apply.py | Select-Object -Skip 166 -First 9; rg -n "timeout|monotonic" tests/test_subscription.py | Select-Object -Last 11' in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 429ms:
+    # 鏈秴姝ュ皻鏈惤瀹氭椂鐨?frontier锛氬け璐ョ幇鍦烘嵁姝よ褰曞緟閲嶆斁鐨勮秴姝ャ€?
+    pending: tuple[str, ...] | None = None
+
+    try:
+        validate_state(merged, limits=limits, enums=enums, allowed_keys=allowed_keys)
+        while frontier:
+            if steps >= max_steps:
+                raise RecursionLimitError("recursion_limit")
+            steps += 1
+            pending = frontier
+
+            # 1) 鍏ㄩ噺鎵ц褰撳墠 frontier锛氭墍鏈夎妭鐐硅鍚屼竴蹇収锛坧hase=鑷韩鍚嶏級锛屼簰涓嶅彲瑙併€?
+            snapshot = merged
+            writes: list[tuple[str, Mapping[str, Any] | None]] = []
+            for name in sorted(frontier):
+                view = dict(snapshot)
+                view["phase"] = name
+                failing = name
+                partial = spec.nodes[name](copy.deepcopy(view))
+                if partial:
+                    reserved = sorted(set(ENGINE_OWNED_KEYS) & set(partial))
+                    if reserved:
+                        raise StateValidationError(f"{reserved} 鐢卞紩鎿庣淮鎶わ紝鑺傜偣涓嶅緱杩斿洖")
+                    # 鍙牎楠岃妭鐐瑰啓鍑虹殑閿細鍚堝苟鏄暣閿浛鎹紝鏈Е纰扮殑閿湪鍐欏叆鏃跺凡鏍￠獙銆?
+                    validate_state(partial, limits=limits, enums=enums, allowed_keys=allowed_keys)
+                writes.append((name, partial))
+            failing = None
+
+            # 2) 缁熶竴鍚堝苟 + 璁拌处 + 鏍￠獙锛堜笌 LangGraph 閫傞厤鍣ㄥ叡鐢ㄥ悓涓€鍚堝苟鐪熸簮锛夈€?
+            merged = apply_superstep(
+                merged,
+                writes,
+                reducers=reducers,
+                limits=limits,
+                enums=enums,
+                allowed_keys=allowed_keys,
+                events_tail=events_tail,
+            )
+            pending = None  # 鏈秴姝ュ凡钀藉畾锛氬悗缁け璐ワ紙璺敱绛夛級涓嶅啀閲嶆斁瀹?
+def failed_state(
+    state: Mapping[str, Any],
+    exc: BaseException,
+    phase: str,
+) -> dict[str, Any]:
+    """澶辫触妫€鏌ョ偣锛氫紭鍏堢敤寮曟搸闄勫湪寮傚父涓婄殑鏈€鍚庡悎骞?state锛堜笉涓㈠凡瀹屾垚鑺傜偣鐨勮繘搴︼級銆?""
+    latest = getattr(exc, "state", None)
+    failed: dict[str, Any] = dict(latest) if isinstance(latest, Mapping) else dict(state)
+    failed["status"] = "failed"
+    failed["phase"] = phase
+    return failed
+
+
+def _phase_of(exc: BaseException, state: Mapping[str, Any]) -> str:
+    latest = getattr(exc, "state", None)
+    if isinstance(latest, Mapping) and latest.get("phase"):
+        return str(latest["phase"])
+    return str(state.get("phase") or "")
+
+
+def persistable_state(state: Mapping[str, Any]) -> dict[str, Any]:
+    """钀界洏瑙嗗浘锛氬幓鎺?`_` 寮€澶寸殑绉佹湁閿紙`_llm` 绛夎繍琛屾椂渚濊禆涓嶆寔涔呭寲锛夈€?
+
+    鍊煎繀椤诲彲 JSON 搴忓垪鍖栵細涓嶅彲搴忓垪鍖栫殑瀛楁绔嬪嵆鎶?`SessionError`锛堟寚鏄庨敭鍚嶏級锛?
+"""缁熶竴缂栬瘧浜х墿锛氫袱涓紩鎿庡澶栭兘鏄?`CompiledGraph.invoke(state, config)`銆?
+
+`engine` 瀛楁鏍囨槑鏈瀹為檯浣跨敤鐨勫紩鎿庯紙`langgraph` / `minigraph`锛夛紝
+渚?CLI 鐨?`engine` 瀛愬懡浠や笌缁撴灉 JSON 鍥炴樉锛沗node_count` 鏄彲閫夌殑鑺傜偣鏁帮紝
+鍙綔涓鸿娴?span 鐨勫睘鎬э紱璋冪敤鏂逛笉搴斾緷璧栧叿浣撳疄鐜扮被鍨嬨€?
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..observability import span
+
+
+@dataclass(frozen=True)
+class CompiledGraph:
+    """涓€寮犲凡缂栬瘧鐨勫浘锛歚invoke(state, config)` 杩斿洖鍚堝苟鍚庣殑鏈€缁?state銆?
+
+    `config` 涓?LangGraph 鐨?config 鍚屽舰锛堟湰妗嗘灦鍙 `recursion_limit`锛夈€?
+    `_invoke` 鏄紩鎿庨€傞厤鍑芥暟锛屼笉瀵瑰銆?
+    """
+
+    engine: str
+    _invoke: Callable[[Mapping[str, Any], Mapping[str, Any] | None], dict[str, Any]] = field(repr=False)
+    #: 鑺傜偣鏁帮細鍙敤浜庤娴嬶紙span 灞炴€э級锛屼笉鍙備笌鎵ц璇箟銆?
+    node_count: int | None = None
+
+    def invoke(
+        self,
+        state: Mapping[str, Any],
+        config: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """鎵ц鏁村紶鍥撅紱璇箟涓?`run_graph` 涓€鑷达紙涓嶄慨鏀瑰叆鍙?state锛夈€?""
+        attributes: dict[str, Any] = {"engine": self.engine}
+        if self.node_count is not None:
+            attributes["node_count"] = self.node_count
+        with span("graph.invoke", **attributes):
+            return self._invoke(state, config)
+59:class DecisionError(ValueError, ConfigFailure):
+67:def _summary(text: str) -> str:
+72:def _clamp01(value: float) -> float:
+78:class Question:
+96:    def __post_init__(self) -> None:
+132:def _question_options(question: Question) -> tuple[str, ...]:
+137:def _checked_scale(key: str, scale: Any) -> tuple[float, float]:
+154:def _finite_float(value: float) -> float | None:
+166:def _finite_bound(value: Any) -> float | None:
+def _patch_commands(repo: Path) -> tuple[str, str, bool]:
+    """(妫€鏌ュ懡浠? 鐪熷疄鍛戒护, 鏄惁 git 宸ヤ綔鏍?銆?""
+    if (repo / ".git").exists():
+        return "git apply --check", "git apply", True
+    # -N锛?-forward锛夛細宸插簲鐢ㄧ殑琛ヤ竵鍙樻垚纭敊璇€屼笉鏄潤榛樺弽鍚戯紱reject/澶囦唤涓嶅嚭浠撳簱銆?
+    flags = "-N --batch --no-backup-if-mismatch --reject-file=-"
+    return f"patch --dry-run -p1 {flags}", f"patch -p1 {flags}", False
+
+
+817:def _install_ready_timeout(
+825:    杩斿洖璁板綍鐩掞細``timeout`` 鏄娴嬩唬鐮佷紶缁?``communicate`` 鐨勫師濮嬪弬鏁般€?
+837:        def communicate(timeout=None):
+839:                box["timeout"] = timeout
+844:                raise subprocess.TimeoutExpired(cmd=command, timeout=timeout)
+845:            return real_communicate(timeout=timeout)
+854:def test_cli_timeout_terminates_spawned_tree(tmp_path, monkeypatch):
+867:        timeout=1.0, env=_cli_env(script), backends=[_logged_in_backend()]
+871:    box = _install_ready_timeout(monkeypatch, pid_file, ready=ready, timed_out=timed_out)
+876:        assert box["timeout"] == pytest.approx(1.0)  # 瓒呮椂鍙栬嚜 llm.timeout
+986:            id="query-timeout",
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "@'
+import sys,ast,re,importlib,pathlib,inspect
+sys.path.insert(0,'src')
+d=pathlib.Path('docs/design/03-interfaces.md').read_text(encoding='utf8')
+for b in re.findall(r'"'```python'"\\n(.*?)"'```'"',d,re.S):
+ for x in ast.walk(ast.parse(b)):
+  if isinstance(x,ast.ImportFrom):
+   m=importlib.import_module(x.module)
+   print(x.module,len(x.names),[i.name for i in x.names if not hasattr(m,i.name)])
+from loop_graph_core.toolkit.process import run_cmd
+try:run_cmd('a\\0b')
+except Exception as e:print(type(e),e)
+from loop_graph_core.graph import run_graph,GraphSpec
+print(inspect.signature(run_graph))
+'@ | python -B -
+Get-Content src/loop_graph_core/graph/minigraph_engine.py | Select-Object -Skip 211 -First 23; rg -n \"recover_count|load_failure\" src/loop_graph_core/session.py; rg -n \"def |__all__\" src/loop_graph_core/observability.py | Select-Object -First 5" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 464ms:
+loop_graph_core.graph 18 []
+loop_graph_core.store 29 []
+loop_graph_core.session 14 []
+loop_graph_core.gate 5 []
+loop_graph_core.runtime 1 []
+loop_graph_core.interaction 3 []
+loop_graph_core.cli 5 []
+loop_graph_core.llm 26 []
+loop_graph_core.artifacts 6 []
+loop_graph_core.testing 3 []
+loop_graph_core.toolkit 17 []
+<class 'ValueError'> embedded null character
+(spec: 'GraphSpec', state: 'Mapping[str, Any]', *, max_steps: 'int', limits: 'Mapping[str, int] | None' = None, enums: 'Mapping[str, tuple[str, ...]] | None' = None, allowed_keys: 'Mapping[str, Any] | frozenset[str] | set[str] | tuple[str, ...] | None' = None, reducers: 'Mapping[str, ReducerFn] | None' = None) -> 'dict[str, Any]'
+            frontier = next_frontier(spec, frontier, merged)
+    except BaseException as exc:
+        # 澶辫触妫€鏌ョ偣涓嶈兘涓㈣繘搴︼細鎶婃渶鍚庣殑 state 鎸傚埌寮傚父涓婏紙鍐荤粨寮傚父绛変笉鍙啓鍒欐斁寮冿級銆?
+        snapshot_state = dict(merged)
+        if failing is not None:
+            snapshot_state["phase"] = failing
+        if pending is not None:
+            # 鍗婅秴姝ュけ璐ワ細璁板綍寰呴噸鏀剧殑瓒呮锛宺ecover 鏃舵暣鎵归噸鍏ワ紙鍏勫紵鍒嗘敮鍐欏叆浣滃簾锛夈€?
+            snapshot_state["frontier"] = list(pending)
+        with contextlib.suppress(Exception):
+            exc.state = snapshot_state  # type: ignore[attr-defined]
+        raise
+
+    return merged
+
+
+__all__ = [
+    "ENGINE_OWNED_KEYS",
+    "EVENTS_TAIL",
+    "RecursionLimitError",
+    "apply_superstep",
+    "next_frontier",
+    "run_graph",
+8:  recoverable / recover_count / 鑴辨晱 traceback / dirty_artifacts锛夛紱涓氬姟澶辫触鍙惤 state锛?
+48:    load_failure,
+126:def _previous_recover_count(directory: Path, phase: str, code: str) -> int:
+129:        failure = load_failure(directory)
+134:    value = failure.get("recover_count", 0)
+146:    """鏋勯€?failure.json锛歚{phase, error, recoverable, recover_count, traceback,
+153:        "recover_count": _previous_recover_count(directory, phase, info.code),
+370:    - recover锛氳姹?`status=failed`銆乫ailure 鍙仮澶嶃€乣recover_count < max_recover`锛?
+411:                failure = load_failure(directory)
+416:            count = failure.get("recover_count", 0)
+34:    def set_attribute(self, key: str, value: Any) -> None: ...
+36:    def record_error(self, exc: BaseException) -> None: ...
+42:    def log(self, level: str, message: str, **fields: Any) -> None: ...
+44:    def count(self, name: str, value: int = 1, **tags: Any) -> None: ...
+46:    def observe(self, name: str, value: float, **tags: Any) -> None: ...
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "Get-Content src/loop_graph_core/session.py | Select-Object -Skip 402 -First 33; Get-Content src/loop_graph_core/session.py | Select-Object -Skip 125 -First 12; rg -n \"def load_failure|FAILURE_FILE|unlink\" src/loop_graph_core/store.py src/loop_graph_core/session.py; rg -n \"replay|骞傜瓑|閲嶆斁\" docs/MIGRATION.md; python -B -c \"import sys;sys.path.insert(0,'src');from loop_graph_core.graph import *; seen=[]; a=lambda s:seen.append('a'); b=lambda s:1/0;g=GraphSpec(entry='start',nodes={'start':lambda s:None,'a':a,'b':b},parallel_edges={'start':('a','b')},edges={'a':END,'b':END});exec('try: run_graph(g,{},max_steps=5)\\nexcept Exception as e: print(seen,e,getattr(e,\\'state\\',None))')\"" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 402ms:
+            if decision == "reject":
+                state["gate_note"] = note
+        else:
+            if state.get("status") != "failed":
+                raise ThreadStateError(
+                    f"绾跨▼ {thread_id!r} 涓嶆槸 failed锛坰tatus={state.get('status')!r}锛夛細鏃犲彲鎭㈠鐨勫け璐?
+                )
+            try:
+                failure = load_failure(directory)
+            except StoreError as exc:
+                raise ThreadStateError(str(exc)) from exc
+            if not failure or not failure.get("recoverable"):
+                raise RecoverRefusedError("涓嶅彲鎭㈠鐨勫け璐ワ細failure.json 缂哄け鎴?recoverable=false")
+            count = failure.get("recover_count", 0)
+            if isinstance(count, int) and not isinstance(count, bool) and count >= max_recover:
+                raise RecoverRefusedError(f"recover 娆℃暟宸茶揪涓婇檺锛坽max_recover}锛夛細鍚屼竴澶辫触涓嶈鏃犻檺澶嶆椿")
+            target = state.get("phase") or failure.get("phase")
+            if recoverable_phases and target not in recoverable_phases:
+                raise RecoverRefusedError(
+                    f"recover 鐩爣 phase 闈炴硶锛歿target!r}锛堢櫧鍚嶅崟 {sorted(recoverable_phases)}锛?
+                )
+            # 骞惰瓒呮澶辫触锛歠rontier 鏄暣鎵圭殑鑺傜偣鍚嶅崟銆傝嫢瀹冩伆鏄煇涓?fan-out 鐨勫叏閮ㄧ洰鏍囷紝
+            # 灏辨妸閲嶅叆鐐规斁鍥炶 fan-out 婧愶紝閲嶆斁鏁翠釜澶辫触瓒呮锛堝厔寮熷垎鏀殑鍐欏叆宸叉暣鎵逛綔搴燂級銆?
+            replay = _replay_target(spec, state.get("frontier"))
+            state["entry_mode"] = "recover"
+            state["recover_phase"] = replay or target
+
+        return invoke_thread(
+            compiled,
+            state,
+            directory,
+            clock=clock,
+            business_errors=business_errors,
+def _previous_recover_count(directory: Path, phase: str, code: str) -> int:
+    """鍚屼竴澶辫触璋辩郴鎵挎帴宸茬敤鐨?recover 娆℃暟锛涜氨绯讳笉鍚岋紙phase/error 鍙樺寲锛変粠 0 璁°€?""
+    try:
+        failure = load_failure(directory)
+    except StoreError:
+        return 0
+    if not failure or failure.get("phase") != phase or failure.get("error") != code:
+        return 0
+    value = failure.get("recover_count", 0)
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+src/loop_graph_core/store.py:72:FAILURE_FILE = "failure.json"
+src/loop_graph_core/store.py:308:    mkdir 涓?open 涔嬮棿锛屾垨鍦ㄧ瓑寰呮湡闂存妸閿佹枃浠?unlink 鎺夛紱涓ょ鎯呭喌閮藉湪鍚屼竴鎴鏃堕棿鍐?
+src/loop_graph_core/store.py:353:            lock_path.unlink()
+src/loop_graph_core/store.py:434:            tmp_path.unlink(missing_ok=True)
+src/loop_graph_core/store.py:637:        tmp_path.unlink(missing_ok=True)
+src/loop_graph_core/store.py:648:    return save_json_atomic(directory, FAILURE_FILE, failure)
+src/loop_graph_core/store.py:651:def load_failure(directory: Path) -> dict[str, Any] | None:
+src/loop_graph_core/store.py:653:    path = Path(directory) / FAILURE_FILE
+src/loop_graph_core/store.py:732:            entry.unlink(missing_ok=True)
+src/loop_graph_core/store.py:757:        (root / PENDING_FILE).unlink(missing_ok=True)
+src/loop_graph_core/store.py:773:    (root / PENDING_FILE).unlink(missing_ok=True)
+src/loop_graph_core/store.py:955:            (root / PENDING_FILE).unlink(missing_ok=True)
+src/loop_graph_core/store.py:961:    (root / PENDING_FILE).unlink(missing_ok=True)
+src/loop_graph_core/store.py:985:    (root / PENDING_FILE).unlink(missing_ok=True)
+291:**涓轰粈涔?*锛歳ecover 闇€瑕佺煡閬撳け璐ヨ秴姝ワ紝鎵嶈兘鏁存壒閲嶆斁銆?301:fan-out 鐨勫叏閮ㄧ洰鏍囷紙闆嗗悎鐩哥瓑锛夛紝`recover_phase` 鎵嶆敼涓鸿 fan-out 婧愩€佹暣涓け璐ヨ秴姝ラ噸鏀?303:鐧藉悕鍗?`recoverable_phases` 浠嶆寜澶辫触鑺傜偣锛坄phase`锛夊垽瀹氾紝鍦ㄦ浛鎹箣鍓嶃€傞噸鏀句細鍐嶆鎵ц婧愯妭鐐癸紝
+304:鎵€浠?**fan-out 婧愬繀椤诲彲閲嶅叆 / 骞傜瓑**锛堣鏁般€佷簨浠惰璐︺€佸閮ㄥ啓閮借鑰冭檻锛夛紝鍚﹀垯瀹佸彲鍙ˉ澶辫触鑺傜偣銆?['a'] division by zero {'events': ['start'], 'phase': 'b', 'frontier': ['a', 'b']}
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "rg -n 'recover_count|save_failure\\(' src | Select-Object -Last 22; rg -n \"recover_count|max_recover\" tests/test_session.py; Get-Content src/loop_graph_core/store.py | Select-Object -Skip 650 -First 17; rg -n \"def _replay_target|frontier\" src/loop_graph_core/session.py" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 376ms:
+src\loop_graph_core\gate.py:10:  | recover | 鐩爣 phase 鈭?璋冪敤鏂圭櫧鍚嶅崟 | 绱姞 `failure.json.recover_count`锛屽洖鍒拌 phase |
+src\loop_graph_core\gate.py:82:def _bump_recover_count(directory: Path, runtime: Runtime) -> int:
+src\loop_graph_core\gate.py:83:    """`failure.json.recover_count += 1` 骞惰繑鍥炴柊鍊硷紙蹇収涓嶅瓨鍦ㄦ椂鎸?0 璧风畻锛夈€?""
+src\loop_graph_core\gate.py:89:    count = record.get("recover_count", 0)
+src\loop_graph_core\gate.py:93:            "recover_count": count,
+src\loop_graph_core\gate.py:102:    save_failure(directory, record)
+src\loop_graph_core\gate.py:158:            _bump_recover_count(directory, runtime)
+src\loop_graph_core\store.py:642:def save_failure(directory: Path, failure: Mapping[str, Any]) -> Path:
+src\loop_graph_core\session.py:8:  recoverable / recover_count / 鑴辨晱 traceback / dirty_artifacts锛夛紱涓氬姟澶辫触鍙惤 state锛?
+src\loop_graph_core\session.py:126:def _previous_recover_count(directory: Path, phase: str, code: str) -> int:
+src\loop_graph_core\session.py:134:    value = failure.get("recover_count", 0)
+src\loop_graph_core\session.py:146:    """鏋勯€?failure.json锛歚{phase, error, recoverable, recover_count, traceback,
+src\loop_graph_core\session.py:153:        "recover_count": _previous_recover_count(directory, phase, info.code),
+src\loop_graph_core\session.py:163:        save_failure(directory, failure)
+src\loop_graph_core\session.py:370:    - recover锛氳姹?`status=failed`銆乫ailure 鍙仮澶嶃€乣recover_count < max_recover`锛?
+src\loop_graph_core\session.py:416:            count = failure.get("recover_count", 0)
+123:    assert failure["recover_count"] == 0
+369:        "recover_count",
+377:    assert failure["recover_count"] == 0
+def load_failure(directory: Path) -> dict[str, Any] | None:
+    """璇诲洖 `failure.json`锛氫笉瀛樺湪杩斿洖 None锛涙崯鍧忔姏 `StoreError`銆?""
+    path = Path(directory) / FAILURE_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise StoreError(f"failure.json 涓嶆槸鍚堟硶 JSON锛歿path}") from exc
+    if not isinstance(data, dict):
+        raise StoreError(f"failure.json 椤跺眰蹇呴』鏄璞★細{path}")
+    return data
+
+
+# --- 杩唬蹇収涓庡洖婊氾紙R-06 / D-04锛?2-graph 搂6锛?--------------------------------
+265:def _replay_target(spec: GraphSpec, frontier: Any) -> str | None:
+266:    """澶辫触瓒呮鐨?frontier 鎭版槸鏌愪釜 fan-out 鐨勫叏閮ㄧ洰鏍囨椂锛岃繑鍥炶 fan-out 婧愩€?
+271:    if not isinstance(frontier, (list, tuple)) or not frontier:
+273:    wanted = set(frontier)
+373:      鐜板満璁板綍浜嗗苟琛岃秴姝ョ殑 `frontier` 涓斿畠鑳界敱鍗曚釜 fan-out 閲嶆斁锛宍recover_phase` 鍙栬
+424:            # 骞惰瓒呮澶辫触锛歠rontier 鏄暣鎵圭殑鑺傜偣鍚嶅崟銆傝嫢瀹冩伆鏄煇涓?fan-out 鐨勫叏閮ㄧ洰鏍囷紝
+426:            replay = _replay_target(spec, state.get("frontier"))
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command 'Get-Content src/loop_graph_core/session.py | Select-Object -Skip 264 -First 19; Get-Content src/loop_graph_core/gate.py | Select-Object -Skip 143 -First 19; rg -n "parallel|閲嶅" src/loop_graph_core/graph/spec.py; rg -n "def load_state|path = .*STATE_FILE" src/loop_graph_core/store.py; git --no-optional-locks status --short' in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 445ms:
+def _replay_target(spec: GraphSpec, frontier: Any) -> str | None:
+    """澶辫触瓒呮鐨?frontier 鎭版槸鏌愪釜 fan-out 鐨勫叏閮ㄧ洰鏍囨椂锛岃繑鍥炶 fan-out 婧愩€?
+
+    杩斿洖 None 琛ㄧず鏃犳硶鏁存閲嶆斁锛氳皟鐢ㄦ柟閫€鍥炪€屽彧琛ュけ璐ヨ妭鐐广€嶃€傛簮鑺傜偣浼氳鍐嶆鎵ц锛?
+    鍥犳瀹冨繀椤诲彲閲嶅叆 / 骞傜瓑锛堝苟琛岄噸鏀剧殑宸茬煡浠ｄ环锛岃 02-graph 搂5.2锛夈€?
+    """
+    if not isinstance(frontier, (list, tuple)) or not frontier:
+        return None
+    wanted = set(frontier)
+    for source in sorted(spec.parallel_edges):
+        targets = spec.parallel_edges[source]
+        if targets and set(targets) == wanted:
+            return source
+    return None
+
+
+def run_thread(
+    spec: GraphSpec,
+    initial: Mapping[str, Any],
+            new_status = status
+            update["gate_decision"] = "rejected"
+            update["revision_source"] = "gate"
+    elif mode == "recover":
+        # 寮曟搸鍦ㄨ皟鐢?entry 鍓嶄細鎶?state.phase 瑕嗙洊涓?"entry"锛氱湡瀹炵洰鏍囦紭鍏堢敤鏄惧紡鍙傛暟锛?
+        # 鍏舵鐢ㄤ細璇濆眰娉ㄥ叆鐨?state["recover_phase"]锛屾渶鍚庢墠閫€鍥?state.phase銆?
+        phase = recover_phase if recover_phase is not None else state.get("recover_phase") or state.get("phase")
+        if status != "failed":
+            reason = "recover 闇€瑕?status=failed"
+            new_status = "failed"
+        elif phase not in recoverable_phases:
+            reason = f"recover 鐩爣 phase 涓嶅湪鐧藉悕鍗曪細{phase!r}"
+            new_status = "failed"
+        else:
+            _bump_recover_count(directory, runtime)
+            new_status = "running"
+    else:
+        reason = f"闈炴硶 entry_mode锛歿mode!r}锛堝悎娉曞€?run/approve/reject/recover锛?
+        new_status = "failed"
+1:"""鍥捐鏍硷細绾暟鎹弿杩?entry / nodes / edges / conditional_edges / parallel_edges銆?
+37:    - `parallel_edges`锛歚婧愯妭鐐?-> 鐩爣鑺傜偣鍏冪粍`锛屽悓涓€瓒呮 fan-out 鍒板涓垎鏀?
+41:      鍚屼竴婧愪笅鐩爣涓嶅緱閲嶅锛?
+50:    parallel_edges: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+71:        for source, targets in self.parallel_edges.items():
+81:                raise GraphSpecError(f"骞惰杈圭洰鏍囬噸澶嶏細{source!r} -> {duplicates}")
+91:        fan_out = sorted(set(self.edges) & set(self.parallel_edges))
+94:        routed_fan_out = sorted(set(self.conditional_edges) & set(self.parallel_edges))
+100:        if self.parallel_edges:
+101:            reachable = _parallel_reachable(self) | set(self.parallel_edges)
+111:def _parallel_reachable(spec: GraphSpec) -> set[str]:
+118:    stack = [target for targets in spec.parallel_edges.values() for target in targets]
+127:        stack.extend(spec.parallel_edges.get(name, ()))
+446:def load_state(directory: Path) -> dict[str, Any]:
+448:    path = Path(directory) / STATE_FILE
+837:    state_path = snapshot_dir / STATE_FILE
+?? docs/.threeforge/tasks/20261222-v035-audit-gap/
+
+exec
+"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command "@'
+import sys
+sys.path.insert(0,'src')
+from loop_graph_core.graph import *
+from loop_graph_core.session import _replay_target
+seen=[]
+def b(s):raise RuntimeError()
+g=GraphSpec(entry='z',nodes={'z':lambda s:seen.append('z'),'a':lambda s:seen.append('a'),'x':lambda s:seen.append('x'),'b':b},parallel_edges={'z':('x','b'),'a':('x','b')},edges={'x':END,'b':END})
+try:run_graph(g,{},max_steps=5)
+except RuntimeError as e:print(seen,e.state,_replay_target(g,e.state['frontier']))
+'@ | python -B -" in E:\_Proj\LangGraphProj\loop-graph-core
+ succeeded in 432ms:
+['z'] {'events': ['z'], 'phase': 'b', 'frontier': ['b', 'x']} a
+
+codex
+# loop-graph-core v0.3.5 鍏ㄩ潰缂哄彛瀹¤
+
+**瀹¤鏃ユ湡** 2026-12-22  
+**宸ヤ綔鍖?* `E:\_Proj\LangGraphProj\loop-graph-core`  
+**瀹¤鍩虹嚎** `f3f7fea`锛?.4 寮€鍙戠嚎锛屾渶杩戝彂甯冩爣绛?`v0.3.5`  
+**瀹¤鏂瑰紡** 闈欐€佷唬鐮佸鏌ャ€丟it 鍩虹嚎姣旇緝銆佺幇鏈夋瀯寤轰骇鐗╂鏌ャ€佸彧璇?Python 琛屼负楠岃瘉銆?
+鏈鏈慨鏀逛粨搴撴枃浠讹紝鏈敓鎴愭姤鍛婃枃浠躲€傚璁″墠鍚?`git status` 鍧囦粎鏄剧ず鍘熸湁鐨勬湭璺熻釜瀹¤浠诲姟鐩綍銆?
+---
+
+## 涓€銆佹墽琛屾憳瑕?
+**缁撹锛氬伐绋嬫垚鐔熷害杈冮珮锛屾鏋舵垚鐔熷害涓瓑鍋忎笂锛屽晢涓氬簳搴т粛涓嶅缓璁洿鎺ュ噯鍏ャ€?*
+
+杩唬 18锝?2 宸茬粡琛ラ綈鐩稿綋澶氱殑宸ョ▼鍩虹璁炬柦銆傜幇鍦ㄦ渶鍊煎緱浼樺厛澶勭悊鐨勬槸骞惰鎭㈠鐨勬纭€с€佸彂甯冧骇鐗╃殑涓€鑷存€э紝浠ュ強寮傚父鎯呭喌涓嬬殑璧勬簮涓庣姸鎬佺鐞嗐€?
+鏈疆鍙戠幇涓€椤瑰凡缁忛€氳繃鍐呭瓨瀹為獙澶嶇幇鐨勬仮澶嶉敊璇紝鑳藉瀵艰嚧鍚堟硶鍥惧湪澶辫触鎭㈠鏃堕€夋嫨閿欒鐨勬墽琛岃妭鐐广€?
+| 绛夌骇 | 鏁伴噺 | 鍚箟 |
+|---|---:|---|
+| 馃敶 闃绘柇 | 1 | 寤鸿闃绘柇鐩稿叧鑳藉姏杩涘叆鍟嗕笟鐢熶骇鐜 |
+| 馃煚 閲嶈 | 11 | 鏈夋槑纭唬鐮佹垨浜х墿璇佹嵁锛屽缓璁湪 0.4 姝ｅ紡鍙戝竷鍓嶅鐞?|
+| 馃煛 寤鸿 | 12 | 宸ョ▼琛ュ己銆佺敓鎬佸畬鍠勫強寰呭鐜伴闄?|
+| **鍚堣** | **24** | 鍚笅鏂囨槑纭爣娉ㄧ殑寰呭鐜伴」 |
+
+### 宸插彇寰楃殑瀹㈣璇绘暟
+
+| 妫€鏌ラ」 | 鏈璇绘暟 |
+|---|---|
+| HEAD | `f3f7fea` |
+| 鏈€杩戝彂甯冩爣绛?| `v0.3.5` |
+| 宸ヤ綔鍖哄寘鐗堟湰 | `0.3.5` |
+| 鐩稿 v0.3.5 鐨勬簮鐮佸彉鍖?| 23 涓枃浠讹紝澧炲姞 1,583 琛岋紝鍒犻櫎 312 琛?|
+| 03-interfaces 绀轰緥瀵煎叆 | 11 涓ā鍧椼€?27 涓悕绉帮紝缂哄け 0 |
+| 鐜版湁瑕嗙洊鐜囨暟鎹?| 77.92%锛屽紑鍚垎鏀鐩?|
+| 瑕嗙洊鐜囬棬绂?| 70% |
+| CI 鍩虹娴嬭瘯鐭╅樀 | 7 涓粍鍚?|
+| LangGraph 涓撻」鐭╅樀 | 1 涓粍鍚?|
+| CDP extra 涓撻」鐭╅樀 | 0 涓?|
+| 鏈湴 wheel | 62 涓綊妗ｆ潯鐩?|
+| wheel 妗嗘灦 Python 鏂囦欢 | 34 涓紝涓?v0.3.5 鏍囩閫愭枃浠舵瘮杈冿紝宸紓 0 |
+| wheel 涓庡綋鍓嶅伐浣滃尯 | 23 涓鏋舵簮鐮佹枃浠朵笉鍚?|
+| wheel 绀轰緥 DAG | 3 涓?JSON |
+
+**璇绘暟闄愬埗**锛氳鐩栫巼鏉ヨ嚜浠撳簱宸叉湁 `.coverage`锛屾湰杞病鏈夐噸鏂拌繍琛?pytest锛屼篃娌℃湁閲嶆柊鏋勫缓 wheel銆傚巻鍙茶鐩栫巼涓嶈兘鐩存帴浣滀负褰撳墠 HEAD 鐨勯獙鏀剁粨鏋溿€?
+---
+
+# 浜屻€佷唬鐮佷笌濂戠害
+
+## 馃敶 C01銆€骞惰鎭㈠鍙兘閫夋嫨閿欒鐨?fan-out 婧愯妭鐐?
+**鐘舵€侊細宸插鐜般€傚伐浣滈噺锛氫腑銆?*
+
+### 鐜拌薄
+
+涓や釜涓嶅悓鐨勫苟琛屾簮鑺傜偣鍙鎷ユ湁鐩稿悓鐨勭洰鏍囬泦鍚堬紝鎭㈠閫昏緫灏卞彲鑳藉皢澶辫触浠诲姟閫佸埌閿欒鐨勬簮鑺傜偣銆?
+### 璇佹嵁
+
+- `src/loop_graph_core/session.py:265-278`
+- `src/loop_graph_core/session.py:424-428`
+- `src/loop_graph_core/graph/minigraph_engine.py:212-223`
+- `src/loop_graph_core/graph/spec.py:71-100`
+
+褰撳墠鎭㈠绠楁硶鏍规嵁鐩爣闆嗗悎鍙嶆煡婧愯妭鐐癸紝骞舵寜婧愯妭鐐瑰悕绉版帓搴忥紝杩斿洖绗竴涓尮閰嶉」銆?
+鍙澶嶇幇鍛戒护锛屽湪 PowerShell 浠撳簱鏍圭洰褰曟墽琛岋細
+
+```powershell
+@'
+import sys
+sys.path.insert(0, "src")
+from loop_graph_core.graph import *
+from loop_graph_core.session import _replay_target
+
+seen = []
+
+def b(s):
+    raise RuntimeError()
+
+g = GraphSpec(
+    entry="z",
+    nodes={
+        "z": lambda s: seen.append("z"),
+        "a": lambda s: seen.append("a"),
+        "x": lambda s: seen.append("x"),
+        "b": b,
+    },
+    parallel_edges={
+        "z": ("x", "b"),
+        "a": ("x", "b"),
+    },
+    edges={"x": END, "b": END},
+)
+
+try:
+    run_graph(g, {}, max_steps=5)
+except RuntimeError as e:
+    print(seen, e.state, _replay_target(g, e.state["frontier"]))
+'@ | python -B -
+```
+
+瀹為檯璇绘暟锛?
+```text
+['z'] {'events': ['z'], 'phase': 'b', 'frontier': ['b', 'x']} a
+```
+
+| 瀛楁 | 缁撴灉 |
+|---|---|
+| 瀹為檯鎵ц婧?| `z` |
+| 澶辫触鑺傜偣 | `b` |
+| 淇濆瓨鐨?frontier | `b, x` |
+| 鎭㈠绠楁硶閫夋嫨鐨勬簮 | `a` |
+| 姝ｇ‘鎭㈠婧?| `z` |
+
+### 褰卞搷
+
+鍚堟硶鍥惧彲浠ョ紪璇戝苟杩愯锛屼絾鎭㈠鏃舵墽琛屽彟涓€鏉′笟鍔¤矾寰勩€傝嫢婧愯妭鐐瑰寘鍚鎵广€佹墸璐广€佸閮ㄦ彁浜ゆ垨鐘舵€佸垵濮嬪寲锛屽彲鑳介€犳垚涓氬姟璇箟閿欒銆?
+鏈宸查獙璇佹簮鑺傜偣閫夋嫨閿欒锛屾湭鎵ц鐪熷疄澶栭儴鍓綔鐢ㄣ€?
+### 寤鸿淇硶
+
+1. 鍦ㄥけ璐ユ鏌ョ偣鎸佷箙鍖栫湡瀹炵殑骞惰婧愭垨瀹屾暣鎵ц浣嶇疆銆?2. 鎭㈠鏃剁洿鎺ヤ娇鐢ㄤ繚瀛樼殑鎵ц浣嶇疆銆?3. 瀵规棫妫€鏌ョ偣浠呭湪鍙嶆煡缁撴灉鍞竴鏃跺厑璁歌嚜鍔ㄦ仮澶嶃€?4. 姝т箟鎯呭喌涓嬫姏鍑?`RecoverRefusedError`銆?5. 澧炲姞鍙屽紩鎿庡悓鐩爣闆嗗悎銆佸祵濂楀苟琛屻€佹棫妫€鏌ョ偣鍏煎娴嬭瘯銆?
+**寤鸿浼樺厛绾?P0锛屽崟鐙缓绁ㄣ€?*
+
+---
+
+## 馃煚 C02銆€绾跨▼閿佸疄闄呯瓑寰呮椂闂村彲鑳借秴杩囧０鏄庣殑 timeout
+
+**宸ヤ綔閲忥細灏忋€?*
+
+- **璇佹嵁**锛歚src/loop_graph_core/store.py:362-386`銆?- **鐜拌薄**锛氬厛璋冪敤杩涚▼鍐?`mutex.acquire(timeout=timeout)`锛岃幏寰?mutex 鍚庨噸鏂板缓绔嬪畬鏁?timeout 鐨?OS 閿佹埅姝㈡椂闂淬€?- **褰卞搷**锛氫袱闃舵绔炰簤鏃讹紝鎬荤瓑寰呴绠楀彲鎺ヨ繎涓ゅ€嶉厤缃€硷紝鍙︽湁杞鍙婅皟搴﹀紑閿€銆備笂灞傝姹傜殑瓒呮椂棰勭畻鍙兘澶辨晥銆?- **寤鸿**锛氳繘鍏?`thread_lock` 鏃跺缓绔嬪敮涓€ monotonic deadline锛屼袱闃舵鍒嗗埆浣跨敤鍓╀綑鏃堕棿銆傚鍔犺繘绋嬪唴涓庤法杩涚▼杩炵画绔炰簤娴嬭瘯銆?
+杩欓噷宸茬粡纭棰勭畻琚噸澶嶅垎閰嶏紝鍏蜂綋澧欓挓鑰楁椂灏氭湭瀹炴祴銆?
+## 馃煚 C03銆€澶辫触璇婃柇鏂囦欢鍚屾椂鎵挎媴鎭㈠鎺堟潈鑱岃矗
+
+**宸ヤ綔閲忥細涓€?*
+
+- **璇佹嵁**锛歚session.py:159-165`銆乣session.py:238-245`銆乣session.py:405-418`銆?- **鐜拌薄**锛歚save_failure_best_effort()` 灏?`failure.json` 瀹氫箟涓哄敖鍔涗繚瀛樼殑璇婃柇淇℃伅锛屽啓澶辫触浼氳鍚炴帀銆備絾 recover 鍙堝己鍒惰姹傝鏂囦欢瀛樺湪涓?`recoverable=true`銆?- **褰卞搷**锛氬嵆浣垮け璐?state 宸叉垚鍔熶繚瀛橈紝璇婃柇鏂囦欢鍐欏叆澶辫触浠嶄細浣挎仮澶嶅叆鍙ｆ嫆缁濇墽琛屻€傝嫢鐩綍淇濈暀鏃уけ璐ヨ褰曪紝杩橀渶瑕佸垽鏂褰曟槸鍚﹀搴旀湰娆″け璐ャ€?- **寤鸿**锛氭妸鎭㈠鎵€闇€鐨勬渶灏忓厓鏁版嵁涓庡け璐?state 涓€璧峰師瀛愭彁浜わ紝鍔犲叆 failure ID銆倀raceback 绛夎瘖鏂俊鎭彲浠ョ户缁敖鍔涗繚瀛樸€?
+## 馃煚 C04銆€骞惰鎭㈠鐨勭櫧鍚嶅崟鏍￠獙瀵硅薄涓嶇粺涓€
+
+**宸ヤ綔閲忥細涓€?*
+
+- **璇佹嵁**锛歚session.py:419-428`銆乣gate.py:147-159`銆乣docs/MIGRATION.md:301-304`銆?- **鐜拌薄**锛歴ession 鍏堟牎楠屽け璐ヨ妭鐐癸紝鍐嶆妸鎭㈠鐩爣鏇挎崲涓哄苟琛屾簮銆傛爣鍑?entry gate 浼氬啀娆℃牎楠屾浛鎹㈠悗鐨勭洰鏍囥€?- **褰卞搷**锛氫粎灏嗗け璐ュ垎鏀姞鍏ョ櫧鍚嶅崟鐨勮皟鐢ㄦ柟锛屽彲鑳介€氳繃 session 鏍￠獙锛屽嵈鍦?entry 闃舵琚嫆缁濄€傝縼绉绘寚鍗楁弿杩扮殑鏍￠獙閫昏緫涓嶈冻浠ヨ鏄庡畬鏁磋涓恒€?- **寤鸿**锛氬垎鍒畾涔夊け璐ヨ妭鐐规巿鏉冨拰閲嶆斁婧愭巿鏉冿紝鏄庣‘涓よ€呭叧绯伙紝鍦?session 鍏ュ彛瀹屾垚涓€鑷存€ф牎楠岋紝骞跺鍔犳爣鍑?gate 鐨勭鍒扮鎭㈠娴嬭瘯銆?
+## 馃煚 C05銆€`run_cmd` 涓嶆弧瓒宠嚜韬敊璇ā鍨嬫壙璇?
+**鐘舵€侊細宸插鐜般€傚伐浣滈噺锛氬皬銆?*
+
+**璇佹嵁**锛歚src/loop_graph_core/toolkit/process.py:1-4,17-47`銆?
+妯″潡鎵胯姘镐笉鎶涙湭鍒嗙被寮傚父锛屽疄闄呭彧鎹曡幏 `TimeoutExpired`銆乣OSError`銆?
+```powershell
+python -B -c "import sys;sys.path.insert(0,'src');from loop_graph_core.toolkit.process import run_cmd;run_cmd('a\x00b')"
+```
+
+瀹為檯寮傚父锛?
+```text
+ValueError: embedded null character
+```
+
+- **褰卞搷**锛氫緷璧?`(閫€鍑虹爜, 杈撳嚭)` 濂戠害鐨勮皟鐢ㄦ柟鍙兘鐩存帴寮傚父閫€鍑恒€?- **寤鸿**锛氭樉寮忔牎楠屽懡浠ゅ拰 cwd锛岀‘瀹氶潪娉曡緭鍏ラ噰鐢ㄨ繑鍥炵爜杩樻槸棰嗗煙寮傚父锛屽苟缁熶竴 docstring銆佹祴璇曞強涓婂眰澶勭悊鏂瑰紡銆?
+## 馃煛 C06銆€杩涚▼鍐呴攣娉ㄥ唽琛ㄧ己灏戠敓鍛藉懆鏈熺鐞?
+**宸ヤ綔閲忥細灏忋€?*
+
+- **璇佹嵁**锛歚store.py:279-291`銆?- **鐜拌薄**锛氫笉鍚岄攣璺緞瀵瑰簲鐨?`threading.Lock` 鎸佺画鍐欏叆杩涚▼绾ф敞鍐岃〃銆?- **褰卞搷**锛氬父椹绘湇鍔″鐞嗗ぇ閲忎笉鍚?thread ID 鏃讹紝閿佸璞″強璺緞瀛楃涓插彲鑳芥寔缁Н绱€傚疄闄呭唴瀛樺闀块噺寰呭鐜般€?- **寤鸿**锛氫娇鐢ㄥ彈淇濇姢鐨勫急寮曠敤娉ㄥ唽琛ㄦ垨寮曠敤璁℃暟娓呯悊鏈哄埗锛屽鍔犲崄涓囩骇涓嶅悓绾跨▼ ID 鐨勫唴瀛樺熀鍑嗐€?
+## 馃煛 C07銆€鍘熷瓙鏇挎崲涓庢柇鐢垫寔涔呮€т繚璇侀渶瑕佸垎寮€澹版槑
+
+**宸ヤ綔閲忥細涓€?*
+
+- **璇佹嵁**锛歚store.py:406-434,620-637,937-961`銆?- **鐜拌薄**锛氬啓鍏ユ祦绋嬪寘鍚枃浠?`fsync` 鍜?`os.replace`锛屽鏌ュ埌鐨勬彁浜よ矾寰勬病鏈夊搴旂殑鐩綍鎸佷箙鍖栨楠ゃ€?- **褰卞搷**锛氳繘绋嬪穿婧冩仮澶嶅拰绐佺劧鏂數鍚庣殑鏂囦欢绯荤粺鎸佷箙鎬у叿鏈変笉鍚屼繚璇併€傚叿浣撲涪澶辫涓轰緷璧栧钩鍙板拰鏂囦欢绯荤粺锛屽緟澶嶇幇銆?- **寤鸿**锛氬畾涔?durability 绛夌骇锛屽湪鏀寔鐨勫钩鍙板鍔犵洰褰曞悓姝ワ紝骞剁紪鍐欐晠闅滄敞鍏ユ祴璇曞拰骞冲彴鑳藉姏璇存槑銆?
+---
+
+# 涓夈€佹祴璇曚笌璐ㄩ噺
+
+## 馃煚 T01銆€瑕嗙洊鐜囨€婚棬绂佹棤娉曢樆姝㈠叧閿ā鍧椾綆瑕嗙洊
+
+**宸ヤ綔閲忥細涓€?*
+
+**璇佹嵁**
+
+- `pyproject.toml:39-49`
+- `.github/workflows/ci.yml:77-90`
+
+澶嶈窇鐜版湁瑕嗙洊鐜囨姤鍛婏細
+
+```powershell
+python -B -m coverage report --precision=2
+```
+
+鏈璇诲彇缁撴灉锛?
+| 鑼冨洿 | 瑕嗙洊鐜?|
+|---|---:|
+| 鎬讳綋 | 77.92% |
+| `toolkit/process.py` | 69.23% |
+| `toolkit/repo.py` | 29.46% |
+| CI 闃堝€?| 70% |
+
+鎬讳綋缁熻锛?
+```text
+5048 statements
+980 missed
+1832 branches
+267 partial branches
+77.92%
+```
+
+- **鐜拌薄**锛氭€昏鐩栫巼瓒呰繃闂ㄦ鏃讹紝鍗曚釜璐熻矗澶栭儴鍛戒护鎴栦粨搴撴搷浣滅殑妯″潡浠嶅彲浣庤鐩栭€氳繃銆?- **褰卞搷**锛氬鏄撳舰鎴愭€讳綋杈炬爣銆佸叧閿け璐ヨ矾寰勬湭楠岃瘉鐨勫亣缁裤€?- **寤鸿**锛氫繚鐣欐€讳綋闂ㄦ锛屽鍔犲叧閿ā鍧楄鐩栫巼鍙婃柊澧炰唬鐮佽鐩栫巼瑕佹眰銆備紭鍏堟不鐞?`store/session/toolkit/subscription`銆?
+涓婅堪鏁板€兼槸鐜版湁鏁版嵁鏂囦欢鐨勮鏁帮紝鍏?HEAD 瀵瑰簲鍏崇郴鏈獙璇併€?
+## 馃煚 T02銆€CDP 鍙€変緷璧栨病鏈夌嫭绔嬪畨瑁呬笌鎵ц闂ㄧ
+
+**宸ヤ綔閲忥細灏忋€?*
+
+- **璇佹嵁**锛歚pyproject.toml:15-20`銆乣.github/workflows/ci.yml:25,55,69-72,89`銆乣tests/test_cdp.py:281,899`銆?- **鐜拌薄**锛欳I 瀹夎 `dev` 鎴?`dev,langgraph`锛屾病鏈夋樉寮忓畨瑁?`dev,cdp`銆傛祴璇曞厑璁哥己灏?websocket 鏃惰烦杩囥€?- **褰卞搷**锛欳DP extra 鐨勪緷璧栧０鏄庛€佺湡瀹炰紶杈撳鍏ュ拰閮ㄥ垎杩愯琛屼负鍙戠敓閫€鍖栨椂锛屽熀纭€ CI 浠嶅彲鑳介€氳繃銆?- **寤鸿**锛氬鍔犵嫭绔?CDP job锛屽畨瑁?extra 鍚庡己鍒跺鍏?`websocket`锛屾墽琛屾湰鍦版ā鎷熸湇鍔″櫒娴嬭瘯銆傛祻瑙堝櫒鐪熷疄闆嗘垚鍙互鍗曠嫭鎸夋潯浠舵墽琛屻€?
+## 馃煚 T03銆€鍙戝竷宸ヤ綔娴佹病鏈夌户鎵?CI 娴嬭瘯鎴愬姛鏉′欢
+
+**宸ヤ綔閲忥細涓€?*
+
+- **璇佹嵁**锛歚.github/workflows/ci.yml:3-6`銆乣.github/workflows/release.yml:14-18,28-58`銆?- **鐜拌薄**锛欳I 鐢?main 鍒嗘敮 push 鍜?PR 瑙﹀彂銆俽elease 鐢辩増鏈爣绛炬垨鎵嬪姩瑙﹀彂锛屽叾鍙戝竷渚濊禆鏋勫缓浣滀笟锛屾湭瑙佸鍚屼竴鎻愪氦瀹屾暣娴嬭瘯缁撴灉鐨勫己鍒朵緷璧栥€?- **褰卞搷**锛氬彂甯冩祦绋嬫湰韬棤娉曚繚璇佺洰鏍囨彁浜ら€氳繃 lint銆佹祴璇曘€佽鐩栫巼鍜屽弻寮曟搸楠岃瘉銆?- **寤鸿**锛氭娊鍙栧彲澶嶇敤楠岃瘉 workflow锛岀敱 release 璋冪敤骞剁瓑寰呮垚鍔燂紝鏈€缁堝彂甯冪粡杩囬獙璇佺殑鍚屼竴浠芥瀯寤轰骇鐗┿€?
+浠撳簱澶栭儴鐨勫垎鏀繚鎶ゅ強鐜瀹℃壒閰嶇疆鏈牳瀹炪€?
+## 馃煛 T04銆€LangGraph 鍙湪鍗曞钩鍙般€佸崟 Python 鐗堟湰楠岃瘉
+
+**宸ヤ綔閲忥細涓€?*
+
+- **璇佹嵁**锛歚.github/workflows/ci.yml:38-48,58-76`銆?- **鐜拌薄**锛氬熀纭€鐭╅樀瑕嗙洊 Ubuntu銆乄indows銆乵acOS锛汱angGraph 涓撻」浠?Ubuntu 3.12銆?- **褰卞搷**锛歅ython 3.11 鏈€浣?extra 鏀寔鐗堟湰锛屼互鍙?Windows 涓嬪疄闄?LangGraph 琛屼负缂轰箯鎸佺画楠岃瘉銆?- **寤鸿**锛氫繚鐣?PR 蹇€熺煩闃碉紝澶滈棿澧炲姞 Ubuntu 3.11/3.14銆乄indows 3.12 鐨?LangGraph parity銆?
+## 馃煛 T05銆€skip 鍘熷洜宸叉湁鍒嗙被锛屼絾缂哄皯璺宠繃鏁伴噺鍜屽繀瑕佺敤渚嬬害鏉?
+**宸ヤ綔閲忥細灏忋€?*
+
+| 璇佹嵁 | 璺宠繃鏉′欢 |
+|---|---|
+| `tests/test_engine_parity.py:61` | LangGraph 鏈畨瑁?|
+| `tests/test_toolkit_patch.py:25` | patch 涓嶅彲鐢?|
+| `tests/test_cdp.py:281,899` | websocket 鎴栫湡瀹炴祻瑙堝櫒鐜缂哄け |
+| `tests/test_subscription.py:966,972` | 鏈嶅姟鏈厤缃垨鏈櫥褰?|
+| `tests/test_context.py:45-50` | 骞冲彴涓嶆敮鎸佺鍙烽摼鎺?|
+| `tests/test_provider_login.py:695-778` | Windows/POSIX 鏉′欢鍒嗘敮 |
+
+- **鐜拌薄**锛氭祴璇曟湁鏄庣‘ skip 鍘熷洜锛孋I 涓诲懡浠や粛浠?`pytest -q` 涓轰富銆?- **褰卞搷**锛氱幆澧冩敼鍙樺鑷撮澶栨祴璇曡璺宠繃鏃讹紝鏋勫缓缁撴灉鍙兘鎸佺画涓虹豢鑹层€?- **寤鸿**锛氱敓鎴?JUnit XML锛屾寜 job 缁熻 skip 绫诲埆锛屽 parity銆乸atch銆丆DP 鍩虹浼犺緭璁剧疆鏄庣‘鐨勫繀璺戠敤渚嬨€?
+## 馃煛 T06銆€鏃堕棿鏁忔劅娴嬭瘯浠嶉渶瑕侀珮璐熻浇楠岃瘉
+
+**鐘舵€侊細寰呭鐜般€傚伐浣滈噺锛氫腑銆?*
+
+- **璇佹嵁**锛歚tests/test_subscription.py:709-762,817-876`銆乣tests/test_provider_login.py:227-249`銆乣tests/test_cdp.py:196,895`銆?- **鐜拌薄**锛氫粛瀛樺湪鐪熷疄鐫＄湢銆佽繘绋嬪惎鍔ㄣ€佺鍙ｆ湇鍔″強杞绛夊緟銆傚悓鏃跺凡鏈?`_install_ready_timeout` 绛夊悓姝ユ満鍒躲€?- **褰卞搷**锛氶珮璐熻浇 Windows runner 鍜屾參鍚姩鐜涓嬪瓨鍦ㄦ姈鍔ㄥ彲鑳斤紝鏈娌℃湁鍙栧緱瀹為檯澶辫触鐜囥€?- **寤鸿**锛氶噸澶嶈繍琛岄噸鐐规祴璇曪紝璁板綍 P95/P99 鏃堕暱鍜屽け璐ュ師鍥犮€備紭鍏堢敤浜嬩欢銆乺eady 鏂囦欢銆佹樉寮忔彙鎵嬫浛浠ｅ浐瀹氱瓑寰呫€?
+---
+
+# 鍥涖€佹枃妗ｄ笌鐢熸€?
+## 馃煚 D01銆€鍏叡 API 瀵煎叆姝ｇ‘锛屼絾鎺ュ彛鏂囨。鏈畬鏁磋鐩?0.4 鍏叡鑳藉姏
+
+**宸ヤ綔閲忥細涓€?*
+
+**璇佹嵁**
+
+- `docs/design/03-interfaces.md:7-128`
+- `src/loop_graph_core/decision.py:59,78`
+- `src/loop_graph_core/observability.py:34-46`
+- `docs/MIGRATION.md:333`
+- `.github/workflows/ci.yml:29-30`
+
+鏈疆閫氳繃 AST 鎻愬彇 `03-interfaces` 鐨?Python 绀轰緥瀵煎叆锛屽苟鍦ㄥ綋鍓嶆簮鐮佷笂瀹為檯妫€鏌ャ€?
+| 妯″潡 | 鍚嶇О鏁?| 缂哄け |
+|---|---:|---:|
+| graph | 18 | 0 |
+| store | 29 | 0 |
+| session | 14 | 0 |
+| gate | 5 | 0 |
+| runtime | 1 | 0 |
+| interaction | 3 | 0 |
+| cli | 5 | 0 |
+| llm | 26 | 0 |
+| artifacts | 6 | 0 |
+| testing | 3 | 0 |
+| toolkit | 17 | 0 |
+| **鍚堣** | **127** | **0** |
+
+**鐜拌薄**锛氬凡鏈夌ず渚嬪鍏ュ叏閮ㄦ垚绔嬶紝浣嗘帴鍙ｅ绾︽病鏈夊搴旂殑 `decision`銆乣observability`銆佺粺涓€ `errors` 妯″潡瀹屾暣绔犺妭銆侫PI 鍙傝€冪敓鎴愪綔涓氬彧瑕佹眰鐢熸垚鎴愬姛銆?
+**褰卞搷**锛氫笅娓搁毦浠ュ垽鏂柊澧炴帴鍙ｇ殑绋冲畾鎬с€佸紓甯稿鐞嗚竟鐣屽拰鍏煎鎵胯銆?
+**寤鸿**锛氳ˉ榻愬叕鍏卞叆鍙ｅ拰绋冲畾鎬х瓑绾э紝灏嗙ず渚嬪鍏ャ€佺鍚嶇粦瀹氬強鏈€灏忚皟鐢ㄦ敼涓鸿嚜鍔ㄥ绾︽祴璇曘€?
+鏈 127 椤规鏌ュ彧璇佹槑鍚嶇О瀛樺湪锛屾湭璇佹槑鎵€鏈夊弬鏁般€佽繑鍥炲€煎拰寮傚父璇箟涓€鑷淬€?
+## 馃煛 D02銆€鐗堟湰鍙欒堪瀛樺湪寮€鍙戠嚎涓庡彂甯冪嚎浜ゅ弶
+
+**宸ヤ綔閲忥細灏忋€?*
+
+- **璇佹嵁**锛歚README.md:26-27,82-86`銆乣pyproject.toml:6`銆乣docs/design/03-interfaces.md:3-5`銆乣docs/MIGRATION.md:193`銆乣CHANGELOG.md:6`銆?- **鐜拌薄**锛歊EADME 宸叉槑纭?0.4 鏈彂甯冿紝杩佺Щ鎸囧崡涔熸湁瀵瑰簲绔犺妭锛屼絾鎺ュ彛鏂囦欢浠嶄繚鐣?0.1 闃舵鐗堟湰绛栫暐锛屽綋鍓嶉」鐩厓鏁版嵁浠嶄负 0.3.5銆?- **褰卞搷**锛氳鑰呭彲鑳藉皢 HEAD 鎺ュ彛璇涓哄浐瀹氭爣绛惧凡缁忔彁渚涚殑鍔熻兘銆?- **寤鸿**锛氱粰璁捐鏂囨。澧炲姞閫傜敤鐗堟湰锛岃缃紑鍙戠増鏈彿锛屽缓绔嬬粺涓€鐨勭増鏈姸鎬佽〃銆?
+## 馃煛 D03銆€杩佺Щ鎸囧崡闇€瑕佽ˉ鍏呭苟琛屾仮澶嶇殑鍏ㄩ儴鍓綔鐢ㄦ潯浠?
+**宸ヤ綔閲忥細灏忋€?*
+
+- **璇佹嵁**锛歚docs/MIGRATION.md:291-304`銆乣minigraph_engine.py:182-197,215-223`銆?- **鐜拌薄**锛氳縼绉绘枃妗ｅ凡鎻愰啋骞惰婧愬箓绛夛紝浣嗘暣涓け璐ヨ秴姝ヤ腑鐨勫凡鎵ц鍏勫紵鑺傜偣鍚屾牱鍙兘閲嶆柊鎵ц銆?
+鏈疆鍙鍐呭瓨瀹為獙缁撴灉锛?
+```text
+宸叉墽琛岃妭鐐?['a']
+澶辫触鑺傜偣 b
+澶辫触妫€鏌ョ偣 frontier ['a', 'b']
+```
+
+- **褰卞搷**锛歚a` 宸蹭骇鐢熺殑澶栭儴鍓綔鐢ㄦ棤娉曢殢 state 鍐欏叆涓€璧峰洖婊氥€?- **寤鸿**锛氭槑纭姹傛墍鏈夊彲鑳介噸鏀剧殑鑺傜偣浣跨敤骞傜瓑閿紝骞剁粰鍑哄閮ㄨ姹傘€佹枃浠剁敓鎴愬拰鏁版嵁搴撴彁浜ょ殑绀轰緥銆?
+## 馃煛 D04銆€璐＄尞涓庡畨鍏ㄦ枃浠跺凡鍏峰锛屼粛缂哄皯鍙戝竷缁存姢闂幆
+
+**宸ヤ綔閲忥細灏忋€?*
+
+- **璇佹嵁**锛歚CONTRIBUTING.md:13-16,27-41`銆乣SECURITY.md:19-20`銆乣.github/workflows/release.yml:44-58`銆?- **鐜拌薄**锛氬紑鍙戝畨瑁呫€佹祴璇曠煩闃靛拰 0.3.x 瀹夊叏鏀寔鍙ｅ緞宸茬粡瀛樺湪銆傚彂甯冭繕渚濊禆澶栭儴 PyPI 閰嶇疆鍙婁汉宸ョ淮鎶ょ増鏈€?- **褰卞搷**锛氬垏鎹㈠埌 0.4 姝ｅ紡绾挎椂锛岀淮鎶よ€呴渶瑕佸悓姝ュ鐞嗗畨鍏ㄦ敮鎸佽寖鍥淬€佸彂甯冪姸鎬佸拰鍘嗗彶鐗堟湰绛栫暐銆?- **寤鸿**锛氬鍔犵増鏈彂甯冩鏌ヨ〃锛屾兜鐩?SECURITY銆丆HANGELOG銆佽縼绉绘寚鍗椼€佸寘鐗堟湰銆佹爣绛俱€佷骇鐗╀笌鍙戝竷鍚庡畨瑁呴獙璇併€?
+---
+
+# 浜斻€佹墦鍖呬笌鍙戝竷
+
+## 馃煚 P01銆€鍚屼竴鐗堟湰鍙峰搴斾袱濂椾笉鍚屾簮鐮?
+**鐘舵€侊細宸查獙璇併€傚伐浣滈噺锛氬皬銆?*
+
+**璇佹嵁**
+
+- `pyproject.toml:6`
+- `README.md:84`
+- `dist/loop_graph_core-0.3.5-py3-none-any.whl`
+
+鎵ц锛?
+```powershell
+git diff --stat v0.3.5 HEAD -- src
+```
+
+璇绘暟锛?
+```text
+23 files changed, 1583 insertions(+), 312 deletions(-)
+```
+
+鍙﹀ wheel 涓叏閮ㄦ鏋?Python 鏂囦欢鍋氭崲琛屽綊涓€鍖栨瘮杈冿細
+
+| 姣旇緝 | 缁撴灉 |
+|---|---:|
+| wheel 瀵?v0.3.5 | 34 涓枃浠讹紝0 涓笉鍚?|
+| wheel 瀵?HEAD | 23 涓笉鍚?|
+| 绀轰緥 DAG 鏁版嵁 | 3 涓?|
+
+**鐜拌薄**锛氱幇鏈?wheel 鏄笌鍙戝竷鏍囩鍖归厤鐨勫巻鍙蹭骇鐗╋紝褰撳墠宸ヤ綔鍖轰粛澹版槑鐩稿悓鐗堟湰鍙枫€?
+**褰卞搷**锛氶噸鏂版瀯寤?HEAD 鏃朵細缁х画鐢熸垚 0.3.5 鏍囪瘑锛屼娇缂撳瓨銆佷緷璧栭攣瀹氥€佹晠闅滆拷韪強鍙戝竷楠岃瘉澶卞幓鏄庣‘鍖哄垎銆?
+**寤鸿**锛氬皢寮€鍙戠嚎鐗堟湰璁句负 `0.4.0.dev0` 鎴栭噰鐢?Git 娲剧敓寮€鍙戠増鏈€傛寮忓彂甯冨墠寮哄埗妫€鏌?tag 涓庢瀯寤哄厓鏁版嵁涓€鑷淬€?
+鏈」娌℃湁鍙戠幇鐜版湁 wheel 閿欒娣峰叆 0.4 浠ｇ爜銆?
+## 馃煚 P02銆€CI 娴嬭瘯 editable 瀹夎锛屾湭楠岃瘉鏈€缁?wheel 鐨勫畨瑁呰涓?
+**宸ヤ綔閲忥細涓€?*
+
+- **璇佹嵁**锛歚.github/workflows/ci.yml:25,55,69,89`銆乣.github/workflows/release.yml:28-58`銆乣pyproject.toml:22-31`銆?- **鐜拌薄**锛欳I 涓昏浣跨敤 `pip install -e`銆傞」鐩悓鏃跺叿鏈?`src` 甯冨眬鍜?`examples/full_demo` 鐗规畩鍖呮槧灏勩€?- **褰卞搷**锛氭簮鐮佺幆澧冨彲杩愯鏃讹紝鏈€缁?wheel 浠嶅彲鑳介仐婕忔枃浠躲€佷骇鐢熼敊璇祫婧愯矾寰勬垨缂哄皯渚濊禆澹版槑銆?- **寤鸿**锛氭瀯寤哄悗鍦ㄥ叏鏂扮幆澧冧腑瀹夎 wheel锛屽垏鎹㈠埌浠撳簱澶栫洰褰曟墽琛屽鍏ャ€乨emo銆丏AG 鏁版嵁鍔犺浇銆乣pip check`锛屽啀娴嬭瘯 extras銆?
+## 馃煚 P03銆€鍙戝竷娴佺▼鍏佽鐗堟湰涓嶅尮閰嶅拰宸叉湁鏂囦欢琚烦杩?
+**宸ヤ綔閲忥細灏忋€?*
+
+- **璇佹嵁**锛歚.github/workflows/release.yml:16-18,44-58`銆?- **鐜拌薄**锛氳Е鍙戞爣绛句娇鐢?`v*`锛屾敮鎸佹墜鍔ㄨ繍琛岋紝鍙戝竷閰嶇疆鍚敤 `skip-existing: true`銆傛湭瑙佹爣绛句笌鏋勫缓鐗堟湰鐨勫己鍒舵瘮瀵广€?- **褰卞搷**锛氶敊璇爣绛俱€侀噸澶嶇増鏈垨浜哄伐璇Е鍙戞椂锛屾祦绋嬪瓨鍦ㄦ垚鍔熺粨鏉熶絾鏈彂甯冮鏈熸柊鐗堟湰鐨勫彲鑳姐€?- **寤鸿**锛氬彂甯冨墠楠岃瘉 SemVer 鏍囩銆佸寘鍏冩暟鎹€佺洰鏍囨枃浠跺悕鍜岄鏈熸枃浠舵暟閲忋€傛寮忓彂甯冮亣鍒板悓鐗堟湰鏃堕粯璁ゅけ璐ワ紝鏄惧紡閲嶈瘯娴佺▼鍙﹁澶勭悊銆?
+## 馃煛 P04銆€extras 澹版槑娓呮锛屽疄闄呭彲瀹夎鎬у皻鏈缓绔嬪畬鏁磋瘉鎹?
+**鐘舵€侊細寰呭鐜般€傚伐浣滈噺锛氫腑銆?*
+
+**璇佹嵁**锛歚pyproject.toml:10-20`銆?
+| extra | 褰撳墠澹版槑 | 鏈疆楠岃瘉鎯呭喌 |
+|---|---|---|
+| 鍩虹鍖?| 鏃犺繍琛屾椂渚濊禆 | 宸叉鏌ュ０鏄?|
+| langgraph | `>=1.3,<2`锛孭ython 鈮?.11 | 鏈噸鏂拌В鏋愬畨瑁?|
+| cdp | `websocket-client>=1.6` | 鏈噸鏂板畨瑁?|
+| dev | pytest 绯诲垪鍙婂浐瀹氱増鏈伐鍏?| 鏈噸鏂板畨瑁?|
+
+- **鐜拌薄**锛歅ython 3.10 涓?langgraph extra 涓虹┖锛屽睘浜庢槑纭璁＄殑鍏煎闄嶇骇銆?- **褰卞搷**锛氫緷璧栬В鏋愩€佸伐鍏风増鏈彲鐢ㄦ€у拰涓嶅悓 Python 涓嬬殑瀹夎缁撴灉灏氭湭閫氳繃鏈疆骞插噣鐜楠岃瘉銆?- **寤鸿**锛氬缓绔嬪熀纭€鍖呫€佸悇 extra銆佺粍鍚?extra 鐨勫共鍑€瀹夎鐭╅樀锛屽苟瀵?Python 3.10 鐨勯檷绾ц涓烘樉寮忔柇瑷€銆?
+### PyPI 灏辩华搴﹀垽鏂?
+`docs/design/05-milestones.md:242` 宸叉槑纭褰?#31 浠嶆湁澶栭儴閰嶇疆寰呭畬鎴愩€俙release.yml:44-46` 涔熶繚鐣欏紑鍏炽€?
+鍥犳锛?*浠撳簱鍖呭惈 Trusted Publishing 宸ヤ綔娴侊紝浣嗘湰娆℃棤娉曠‘璁?PyPI 瀹為檯鍙戝竷鏉冮檺鍜?publisher 宸茬敓鏁堛€?*
+
+---
+
+# 鍏€佸畨鍏ㄥ璁?
+鏈妭闄愬畾涓虹幇鏈夋簮鐮佺殑闃插尽鎬ф帶鍒跺闃呫€傛湭杩涜鏀诲嚮鎬ч獙璇併€佸閮ㄦ湇鍔℃帰娴嬫垨鐪熷疄鍑嵁璇诲彇銆?
+## 馃煚 S01銆€閫氱敤鍛戒护鎵ц鍣ㄧ己灏戝畬鏁寸殑璧勬簮杈圭晫
+
+**宸ヤ綔閲忥細涓€?*
+
+- **璇佹嵁**锛歚toolkit/process.py:29-47`銆乣provider_login.py:402-450`銆乣subscription.py:445-471`銆?- **鐜拌薄**锛氶€氱敤 `run_cmd` 浣跨敤 `subprocess.run(..., shell=True, capture_output=True)`锛岀瓑寰呮墽琛岀粨鏉熷悗杩涜 20,000 瀛楃鎴熬銆傜櫥褰曟ā鍧楀凡缁忓叿鏈?Windows `taskkill` 鍜?POSIX `killpg` 鐨勪笓闂ㄥ鐞嗐€?- **褰卞搷**锛氳緭鍑烘埅灏炬棤娉曢檺鍒堕噰闆嗘湡闂寸殑鍐呭瓨浣跨敤銆傞€氱敤鎵ц璺緞娌℃湁涓?provider 鐩稿悓鐨勬樉寮忚繘绋嬫爲绠＄悊淇濊瘉銆?- **寤鸿**锛氱粺涓€鍙楁帶瀛愯繘绋嬫墽琛岀粍浠讹紝鏀寔鎬绘埅姝㈡椂闂淬€佹湁鐣岃緭鍑烘敹闆嗐€佽繘绋嬫爲娓呯悊鍙婃竻鐞嗗け璐ヨ娴嬨€傚皢 shell 瀛楃涓插叆鍙ｆ槑纭檺鍒跺湪鍙俊鍛戒护鍦烘櫙銆?
+鏈」纭鐨勬槸璧勬簮绠＄悊鑳藉姏宸紓锛屾湭澹扮О宸插鐜版畫鐣欒繘绋嬨€?
+## 馃煛 S02銆€鍑嵁涓庢棩蹇楁帶鍒跺簲寤虹珛缁熶竴鐨勬暟鎹垎绫昏鑼?
+**宸ヤ綔閲忥細涓€?*
+
+**宸叉湁姝ｅ悜璇佹嵁**
+
+| 鎺у埗 | 浣嶇疆 |
+|---|---|
+| 鐧诲綍鐘舵€侀€氳繃 CLI 鍒楄〃瑙ｆ瀽 | `provider_login.py:1-15,164-172` |
+| stderr 鑴辨晱 | `provider_login.py:394-396` |
+| HTTP 閿欒鎽樿鑴辨晱 | `subscription.py:173-175,253-266` |
+| failure traceback 鑴辨晱 | `session.py:145-156` |
+| 绉佹湁 state 閿繃婊?| `session.py:187-191` |
+
+**寰呰ˉ寮鸿瘉鎹?*锛歚toolkit/process.py:41-47` 鐨勮繑鍥炲唴瀹瑰寘鍚師濮嬪懡浠ゆ垨杈撳嚭锛屽鐞嗗彛寰勪笌 provider 涓嶅悓銆?
+- **褰卞搷**锛氫笅娓歌皟鐢ㄦ柟鑻ョ洿鎺ヨ褰曡繑鍥炴枃鏈紝鍙兘灏嗘晱鎰熶笟鍔℃暟鎹甫鍏ユ棩蹇椼€傚疄闄呮硠婕忓緟澶嶇幇銆?- **寤鸿**锛氱粺涓€瀹氫箟鍏佽璁板綍鐨勫瓧娈点€佹晱鎰熷弬鏁板鐞嗙瓥鐣ュ拰鏃ュ織娴嬭瘯鏍蜂緥锛岃鐩栧紓甯搞€佸懡浠よ緭鍑恒€乼raceback銆佽娴嬪睘鎬у強鎸佷箙鍖栨暟鎹€?
+## 馃煛 S03銆€璺緞瀹夊叏闇€瑕佹墿灞曞埌鎸佷箙鍖栧璞＄殑鏁翠綋鐢熷懡鍛ㄦ湡
+
+**鐘舵€侊細寰呭鐜般€傚伐浣滈噺锛氫腑銆?*
+
+- **璇佹嵁**锛歚store.py:130-136,186-213,446-450,651-655,736-757`銆乣toolkit/apply.py:100-109`銆?- **鐜拌薄**锛氱嚎绋?ID銆佺嚎绋嬬洰褰曞拰琛ヤ竵璺緞宸叉湁鏄惧紡妫€鏌ャ€備笉鍚屾寔涔呭寲鏂囦欢浠嶉€氳繃鍚勮嚜鐨勮鍐欐祦绋嬬鐞嗐€?- **褰卞搷**锛氬湪鍏变韩鐩綍銆佸苟鍙戜慨鏀广€乄indows 鐗规畩鏂囦欢绯荤粺璇箟绛夋潯浠朵笅锛屾暣浣撲繚鎶よ寖鍥村皻鏈€氳繃鏈楠岃瘉銆?- **寤鸿**锛氬畾涔夊彈淇′换瀛樺偍鏍瑰拰鏂囦欢璁块棶绛栫暐锛屽皢 state銆乫ailure銆乻napshot銆乤rtifact 绾冲叆缁熶竴鐨勮法骞冲彴璺緞瀹夊叏鍥炲綊娴嬭瘯銆?
+鏈」涓嶆瀯鎴愬凡纭鐨勮矾寰勯€冮€哥粨璁恒€?
+---
+
+# 涓冦€佸晢涓氬簳搴ф垚鐔熷害
+
+## 涓?2026-12-22 鎴愮啛搴﹁瘎浼板榻?
+鏈鍦ㄤ粨搴撲腑瀹氫綅鍒扮殑璇勪及渚濇嵁涓?`docs/design/05-milestones.md:220-246`銆?
+鍏朵腑鍘熸湁缁撹涓哄伐绋嬫垚鐔熷害楂樸€佹鏋舵垚鐔熷害涓€佸晢涓氬簳搴т綆銆傚悗缁鍒掕鐩?#31锝?45锛屽寘鎷彂甯冦€佽鐩栫巼銆佺被鍨嬫鏌ャ€佸彲瑙傛祴鎬с€佸苟琛屻€佹枃妗ｃ€佹湇鍔″寲銆佸绉熸埛鍜?benchmark銆?
+鏈壘鍒扮嫭绔嬪畬鏁寸殑鎴愮啛搴﹁瘎浼板師鏂囷紝鍥犳浠ヤ笅瀵圭収浠ヤ粨搴撲繚鐣欑殑璇勪及鎽樿鍜岄噷绋嬬涓哄噯銆?
+| 鑳藉姏 | 褰撳墠鍒ゆ柇 | 瀹¤渚濇嵁 |
+|---|---|---|
+| 宸ョ▼闂ㄧ | 杈冮珮 | CI銆乺uff銆乵ypy銆乧overage 宸插缓绔?|
+| 鍏叡 API | 涓珮 | 127 涓ず渚嬪鍏ユ垚绔嬶紝0.4 濂戠害瑕嗙洊浠嶆湁缂哄彛 |
+| 骞惰鎵ц | 涓?| 宸叉湁 BSP 瓒呮鍜岀姸鎬侀殧绂?|
+| 骞惰鎭㈠ | 浣?| C01 宸插鐜伴敊璇噸鍏?|
+| 鏈湴鎸佷箙鍖?| 涓珮 | 鏈夊師瀛愬啓銆侀攣銆乸ending 鎭㈠ |
+| 鏁呴殰涓€鑷存€?| 涓綆 | failure 鍏冩暟鎹笌鎭㈠渚濊禆瀛樺湪鑰﹀悎 |
+| 鍙畨瑁呮€?| 涓?| 鏈?wheel 鍜?extras锛岀己瀹屾暣浜х墿娴嬭瘯 |
+| 鍙戝竷娌荤悊 | 涓綆 | 鐗堟湰韬唤鍜屽彂甯冮棬绂佸緟瀹屽杽 |
+| 瀹夊叏娌荤悊 | 涓?| 鏈夊澶勯槻寰℃帶鍒讹紝缂烘暣浣撻獙璇?|
+| 甯搁┗鏈嶅姟鑳藉姏 | 浣?| 鏈嶅姟鍖栥€佸绉熸埛浠嶅睘 backlog |
+
+### 鍘熻瘎浼颁箣澶栧€煎緱琛ョ珛鐨勪簨椤?
+## 馃煛 M01銆€缂哄皯鎸佷箙鍖栨暟鎹牸寮忕殑闀挎湡婕旇繘涓庡崌绾ч獙鏀?
+**宸ヤ綔閲忥細澶с€?*
+
+- **璇佹嵁**锛歚docs/MIGRATION.md:193-377`銆乣store.py:736-773,901-961`銆乣session.py:265-278`銆?- **鐜拌薄**锛氬凡鏈夎皟鐢ㄦ柟杩佺Щ鎸囧崡鍜屼腑鏂簨鍔℃仮澶嶆満鍒讹紝浣嗙幇鏈夎瘎浼拌矾绾挎病鏈夊崟鐙垪鍑洪暱鏈?state銆乫ailure銆乻napshot 鐨勮法鐗堟湰鍏煎楠屾敹銆?- **褰卞搷**锛氬崌绾у悗鎭㈠鏃т换鍔°€佸洖閫€鏃х増鏈強璇勪及鍘嗗彶浠诲姟鍙仮澶嶆€ф椂锛岀己灏戞槑纭殑楠岃瘉鏍囧噯銆?- **寤鸿**锛氬缓绔嬫寔涔呭寲 schema 鐗堟湰銆佹棫鐗堟湰 fixture銆佸崌绾?闄嶇骇鍏煎鐭╅樀銆佷笉鍙仮澶嶆暟鎹鐞嗘祦绋嬨€?
+## 馃煛 M02銆€缂哄皯澶栭儴鍓綔鐢ㄤ氦浠樿涔夊拰鏁呴殰婕旂粌
+
+**宸ヤ綔閲忥細澶с€?*
+
+- **璇佹嵁**锛歚minigraph_engine.py:182-197,212-223`銆乣docs/MIGRATION.md:291-304`銆乣docs/design/05-milestones.md:226-231`銆?- **鐜拌薄**锛氬凡鏈夌姸鎬佸洖婊氫笌澶辫触閲嶆斁锛岃瘎浼拌矾绾挎湭灏嗗閮ㄥ壇浣滅敤鐨勪竴鑷存€у崟鐙垪涓洪獙鏀惰兘鍔涖€?- **褰卞搷**锛氬嵆浣夸慨澶?C01锛岄噸鏀句粛鍙兘閲嶅澶栭儴鎿嶄綔銆傜湡瀹炲奖鍝嶅彇鍐充簬涓嬫父鑺傜偣瀹炵幇銆?- **寤鸿**锛氭槑纭嚦灏戜竴娆℃墽琛岃涔夈€佹彁渚涘箓绛夐敭鎺ュ彛鎴栧弬鑰冨疄鐜帮紝寤虹珛鑺傜偣鎵ц鍚庡穿婧冦€佹彁浜や腑鏂€侀噸澶嶆仮澶嶇瓑鏁呴殰婕旂粌銆?
+### 杩樺簲绾冲叆鍟嗕笟楠屾敹鐨勬不鐞嗙淮搴?
+浠ヤ笅涓哄凡鏈夊彂鐜扮殑娌荤悊褰掔撼锛屼笉閲嶅璁″叆缂哄彛鏁伴噺銆?
+| 娌荤悊鑳藉姏 | 瀵瑰簲鍙戠幇 | 寤鸿楠屾敹鎸囨爣 |
+|---|---|---|
+| 鍙戝竷鍙拷婧€?| P01銆丳03 | 鐗堟湰銆佹彁浜ゃ€佹瀯寤轰骇鐗╀竴涓€瀵瑰簲 |
+| 鎭㈠姝ｇ‘鎬?| C01銆丆03銆丆04 | 鏁呴殰鎭㈠璺緞涓庡師鎵ц璺緞涓€鑷?|
+| 璧勬簮棰勭畻 | C02銆丆06銆丼01 | 閿併€佽繘绋嬨€佸唴瀛樺拰杈撳嚭鍧囧叿鏈夎竟鐣?|
+| 瀹夊叏鏁版嵁娌荤悊 | S02銆丼03 | 鏄庣‘鏁忔劅鏁版嵁瀛樺偍銆佽鍙栥€佽劚鏁忚寖鍥?|
+| 渚濊禆鍏煎鎬?| T02銆乀04銆丳04 | extras 鍙畨瑁呬笖鍔熻兘瀹為檯鎵ц |
+| 鍙戝竷璐ㄩ噺 | T03銆丳02 | 鍙戝竷浜х墿閫氳繃鐙珛瀹夎楠屾敹 |
+| 鏁版嵁鍗囩骇 | M01 | 鏃х増鏈换鍔℃仮澶嶉€氳繃鍏煎鐭╅樀 |
+| 澶栭儴涓€鑷存€?| M02 | 閲嶈瘯涓嶄細鏃犳帶鍒跺湴閲嶅鎻愪氦涓氬姟鎿嶄綔 |
+
+---
+
+# 鍏€佸缓璁暣鏀归『搴?
+## 绗竴鎵癸細0.4 鍙戝竷鍓嶅繀椤讳紭鍏堝鐞?
+| 椤哄簭 | 椤圭洰 | 宸ヤ綔閲?|
+|---:|---|---|
+| 1 | C01 骞惰鎭㈠婧愰敊璇?| 涓?|
+| 2 | C03 澶辫触鐘舵€佷笌鎭㈠鍏冩暟鎹竴鑷存€?| 涓?|
+| 3 | C04 鎭㈠鐧藉悕鍗曡涔?| 涓?|
+| 4 | P01 寮€鍙戠増鏈韩浠?| 灏?|
+| 5 | P03 鏍囩涓庣増鏈牎楠?| 灏?|
+| 6 | T03 鍙戝竷楠岃瘉闂ㄧ | 涓?|
+| 7 | P02 wheel 骞插噣鐜楠屾敹 | 涓?|
+
+## 绗簩鎵癸細鍙潬鎬т笌璐ㄩ噺琛ュ己
+
+| 椤哄簭 | 椤圭洰 | 宸ヤ綔閲?|
+|---:|---|---|
+| 8 | C02 閿佽秴鏃舵€婚绠?| 灏?|
+| 9 | C05 鍛戒护鎵ц閿欒妯″瀷 | 灏?|
+| 10 | S01 瀛愯繘绋嬭祫婧愯竟鐣?| 涓?|
+| 11 | T01 鍏抽敭妯″潡瑕嗙洊鐜?| 涓?|
+| 12 | T02 CDP 涓撻」 CI | 灏?|
+| 13 | D01 鍏叡濂戠害琛ラ綈 | 涓?|
+
+鍏朵綑寤鸿椤瑰彲浠ヤ笌鐜版湁 #43锝?45 鐨勫晢涓氬寲鍑嗗宸ヤ綔缁撳悎寮€灞曘€侻01銆丮02 寤鸿鐙珛寤虹エ锛岄伩鍏嶅畬鍏ㄥ苟鍏ユ湇鍔″寲闇€姹傘€?
+---
+
+# 涔濄€佸凡瑕嗙洊缁村害
+
+| 瀹¤缁村害 | 宸插畬鎴愬唴瀹?|
+|---|---|
+| 鍏叡 API | 鎻愬彇骞堕獙璇?127 涓鍏ュ悕绉帮紝鎶芥煡璋冪敤濂戠害 |
+| 閿欒妯″瀷 | session銆乻tore銆乬ate銆乼oolkit銆乸rovider |
+| 骞跺彂涓庢仮澶?| 閿侀绠椼€佸苟琛岃秴姝ャ€佸け璐ラ噸鏀俱€佹仮澶嶇櫧鍚嶅崟 |
+| 骞冲彴宸紓 | Windows/POSIX 閿佸強杩涚▼娓呯悊鍒嗘敮闈欐€佹鏌?|
+| 娴嬭瘯涓庤川閲?| CI 鐭╅樀銆乻kip 鏉′欢銆佽秴鏃剁敤渚嬨€佸凡鏈夎鐩栫巼 |
+| 鏂囨。 | README銆?3-interfaces銆丮IGRATION銆丆HANGELOG銆佽础鐚枃浠?|
+| 鎵撳寘 | pyproject銆乪xtras 澹版槑銆佺幇鏈?wheel 鍐呭銆佹爣绛鹃€愭枃浠舵瘮杈?|
+| 鍙戝竷 | release 瑙﹀彂鏉′欢銆佸彂甯冧緷璧栥€佺増鏈牎楠屻€丳yPI 寮€鍏?|
+| 瀹夊叏 | 鍑嵁璇诲彇闈€佽劚鏁忋€佽矾寰勬帶鍒躲€佸瓙杩涚▼杈圭晫鐨勯槻寰℃€у闃?|
+| 鎴愮啛搴?| 瀵归綈 2026-12-22 閲岀▼纰戯紝琛ュ厖鍟嗕笟楠屾敹缂哄彛 |
+
+# 鍗併€佹湭瑕嗙洊缁村害
+
+涓ユ牸閬靛畧鍙绾︽潫锛屾湰娆℃病鏈夊畬鎴愪笅鍒楀姩鎬侀獙璇侊細
+
+1. 褰撳墠 HEAD 鐨?pytest 鍏ㄩ噺閲嶈窇鍙婂叏鏂拌鐩栫巼閲囬泦銆?2. ruff銆乵ypy銆乸doc 鐨勯噸鏂版墽琛屻€?3. Ubuntu銆乵acOS 涓?Windows 澶氱増鏈湡瀹炶繍琛屻€?4. 骞插噣鐜鏋勫缓 wheel/sdist 鍜屽悇 extras 鐨勫疄闄呭畨瑁呫€?5. GitHub Actions 鍘嗗彶杩愯缁撴灉銆佸垎鏀繚鎶や笌鍙戝竷鐜閰嶇疆銆?6. PyPI Trusted Publisher 鐨勭湡瀹炴巿鏉冨拰鍙戝竷鍚庝笅杞介獙璇併€?7. 鐪熷疄 OpenCode 鐧诲綍銆佸閮?HTTP 鏈嶅姟銆佺湡瀹炴祻瑙堝櫒鍙婅皟璇曞櫒闆嗘垚銆?8. 鏂數銆佺鐩樻弧銆佸己鍒剁粓姝€佽法杩涚▼绔炰簤鍙婇暱鏃堕棿鍐呭瓨鍘嬪姏娴嬭瘯銆?9. 瀹屾暣瀹夊叏娓楅€忋€佷緵搴旈摼渚濊禆瀹¤鍙婄湡瀹炴晱鎰熸暟鎹硠婕忛獙璇併€?10. 浠撳簱澶栭儴鐨勫畬鏁存垚鐔熷害璇勪及鍘熸枃銆?
+鍥犳锛屾湰鎶ュ憡涓嶈兘浣滀负鍏ㄩ噺娴嬭瘯閫氳繃璇佹槑銆佸畨鍏ㄨ璇佹垨 PyPI 涓婄嚎楠屾敹璇佹槑銆?
+# 鍗佷竴銆佹渶澶х殑鏈煡椋庨櫓
+
+**鏈€澶х殑鏈煡椋庨櫓鏄け璐ュ彂鐢熷湪涓氬姟鍓綔鐢ㄥ凡缁忔墽琛屻€佹鏋剁姸鎬佸皻鏈彁浜ょ殑鏃堕棿绐楀彛銆?*
+
+鐜版湁瀹炵幇宸茬粡鍏峰鍘熷瓙鏂囦欢鏇挎崲銆佸揩鐓ф棩蹇椼€佸け璐ユ鏌ョ偣鍜屽苟琛岄噸鏀炬満鍒躲€備絾杩欎簺鏈哄埗鑳藉鎭㈠妗嗘灦鐘舵€侊紝骞朵笉鑳界嫭绔嬩繚璇佸閮ㄤ笟鍔℃搷浣滅殑涓€鑷存€с€?
+C01 鐨勫疄娴嬬粨鏋滆繘涓€姝ヨ鏄庯紝鎭㈠鏃剁敋鑷冲彲鑳介€夋嫨涓嶅悓鐨勬墽琛屾簮銆傚嵆浣夸慨澶嶈繖涓€閿欒锛岃繕闇€瑕侀獙璇侀噸鏀俱€佸箓绛夈€佹晠闅滄敞鍏ュ強璺ㄧ増鏈鏌ョ偣鍏煎鎬с€?
+**鏈€缁堝缓璁細淇濈暀褰撳墠宸ョ▼鎴愮啛搴﹁緝楂樼殑鍒ゆ柇锛屾殏缂撳皢 0.4 骞惰鎭㈠鑳藉姏璁ゅ畾涓哄晢涓氱敓浜у氨缁€備互鎭㈠姝ｇ‘鎬с€佸彂甯冧骇鐗╀竴鑷存€у拰鏁呴殰婕旂粌浣滀负涓嬩竴闃舵鐨勪笁涓富瑕侀獙鏀舵潯浠躲€?*
+tokens used
+35,853
