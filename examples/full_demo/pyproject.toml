@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+# 完整示例 CLI 独立发行（G17，审计 #50）：
+# 核心包 loop-graph-core 不再把 full_demo 作为顶层包发给所有用户。
+# 本发行**只在仓库内安装**（不发布到 PyPI）：`pip install -e examples/full_demo`
+# 或在仓库内构建本地 wheel 后安装。
+[project]
+name = "loop-graph-full-demo"
+version = "0.4.0.dev0"
+description = "loop-graph-core 的完整示例 CLI（独立发行，仅仓库内安装）：session / review / DAG / agent 等分组子命令与总剧本。"
+requires-python = ">=3.10"
+# 运行时依赖只有框架本身（示例演示框架能力，不引入第三方运行时依赖）。
+dependencies = ["loop-graph-core"]
+# 与 02-graph 同口径：LangGraph 在 Python 3.10 上不可用，示例自动走 minigraph。
+[project.optional-dependencies]
+langgraph = ["langgraph>=1.3,<2; python_version >= '3.11'"]
+cdp = ["websocket-client>=1.6"]
+
+[project.scripts]
+# 安装后可直接 `full-demo --help`（与 `python -m full_demo` 等价）。
+full-demo = "full_demo.cli:main"
+
+[tool.setuptools]
+# 包根就是本目录：full_demo 对应 "."，子包 commands 自动归入 full_demo.commands。
+packages = ["full_demo", "full_demo.commands"]
+
+[tool.setuptools.package-dir]
+full_demo = "."
+
+[tool.setuptools.package-data]
+# DAG 示例规格是运行期数据（dag validate/run 与总剧本都要读）：显式打进 wheel/sdist。
+full_demo = ["dags/*.json"]

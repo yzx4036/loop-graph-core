@@ -18,6 +18,8 @@
 | D9 | 门禁 | `gate → END` 静态边；审批在下一个进程；recover 目标由 `state["recover_phase"]` 注入 | GDW 的跨进程机制，不依赖 checkpointer |
 | D10 | 引擎缺省 | 装了 LangGraph 就默认用它 | BFL 的「LangGraph project first」；GDW 的 No-Go 被 D1 取代 |
 | D11 | 包形态 | `src` layout；`minimal_demo` 作为独立示例包随 editable 安装 | 现状 |
+| D13 | 版本口径 | 开发线 `X.Y.Z.devN`（当前 `0.4.0.dev0`），tag 只打正式号；release 强制 tag / pyproject / `__version__` / 构建文件名一致 | #50 P01/P03：dev 与已发布 tag 同号会误导版本判断 |
+| D14 | 示例发行 | `full_demo` 独立发行 `loop-graph-full-demo`（`examples/full_demo/`），不进核心 wheel | #50 G17：示例包不塞给所有用户；CI 仍安装它做端到端测试 |
 | D12 | 并行分支执行 | **Go（ADR 15 取代 0.2 的 No-Go）**：BSP 超步执行（每超步计 1 步预算，frontier 全量跑完再合并）；同键并行写按节点名升序应用 reducer，无 reducer 的歧义写拒绝；`GraphSpec.parallel_edges` 表达 fan-out | 商业底座需要多路生成/验证；契约 `15-native-parallel-adr.md` §2，实现 #38/#37 |
 
 ## 2. 已知差异（不是缺陷，但必须记录）

@@ -1,0 +1,22 @@
+# G16（#50）：依赖与供应链更新进计划。
+# - pip：核心包与示例发行（dev 依赖已钉死版本，由这里提升级 PR）
+# - github-actions：工作流里的 action 版本
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "pip"
+    directory: "/examples/full_demo"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

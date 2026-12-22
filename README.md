@@ -33,9 +33,14 @@ pip install "loop-graph-core[langgraph] @ git+https://github.com/yzx4036/loop-gr
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate          # Windows：.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"            # 零依赖基线
-pip install -e ".[dev,langgraph]"  # 可选：真正的 LangGraph 执行器
+pip install -e ".[dev]" -e examples/full_demo  # 零依赖基线 + 示例 CLI（独立发行）
+pip install -e ".[dev,langgraph]" -e examples/full_demo  # 可选：真正的 LangGraph 执行器
 ```
+
+`full_demo` 是**独立发行**（`loop-graph-full-demo`，源码在 `examples/full_demo/`），
+不在核心 `loop-graph-core` wheel 里，**只在仓库内安装、不发布到 PyPI**：只想用框架就不装它；
+要跑示例时单独安装（`pip install -e examples/full_demo`，安装后可用 `python -m full_demo`
+或 `full-demo`）。
 
 **PyPI 启用后**（前置：PyPI 侧配好 trusted publisher，且仓库变量 `PYPI_TRUSTED_PUBLISHING=true`）：
 
@@ -59,7 +64,7 @@ pip install "loop-graph-core[langgraph]" # 可选：真正的 LangGraph 执行�
 ## 开发自检
 
 ```bash
-.venv/bin/pytest -q      # 115 passed
+.venv/bin/pytest -q      # 全量回归（未装 langgraph 时 parity 用例显式 skip，见 O2 口径）
 .venv/bin/ruff check .   # All checks passed
 ```
 

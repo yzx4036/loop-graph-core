@@ -5,23 +5,14 @@
 
 ## 1. 安装
 
+**核心包 `loop-graph-core`**（框架本体，运行时零依赖）：
+
 **现在（PyPI 尚未启用）**：从 git tag 或 GitHub Release 附件安装：
 
 ```bash
 pip install "git+https://github.com/yzx4036/loop-graph-core@v0.3.5"  # 固定 tag；按需替换版本
 pip install "loop-graph-core[langgraph] @ git+https://github.com/yzx4036/loop-graph-core@v0.3.5"  # 可选：LangGraph 执行器
 # 或：下载 Release 的 wheel / sdist 后 pip install <文件>
-```
-
-仓库内开发：
-
-```bash
-cd /path/to/loop-graph-core
-python3 -m venv .venv
-source .venv/bin/activate          # Windows：.venv\Scripts\Activate.ps1
-
-pip install -e ".[dev]"            # 零依赖基线
-pip install -e ".[dev,langgraph]"  # 可选：真正的 LangGraph 执行器
 ```
 
 **PyPI 启用后**：
@@ -32,6 +23,25 @@ pip install "loop-graph-core[langgraph]" # 可选：真正的 LangGraph 执行�
 ```
 
 启用条件（由项目所有者一次性操作）：PyPI 侧为项目 `loop-graph-core` 配置 trusted publisher（Owner `yzx4036`、Repository `loop-graph-core`、Workflow `release.yml`、Environment `pypi`），并把本仓 Actions 变量 `PYPI_TRUSTED_PUBLISHING` 置 `true`；之后推 `v*` tag 即由 `release.yml` 经 OIDC 发布，不保存 API token。
+
+**示例 CLI `full_demo`**（可选：想跑下文 demo 命令才需要）：它是独立发行
+`loop-graph-full-demo`，**只在仓库内安装，不发布到 PyPI**：
+
+```bash
+pip install -e path/to/loop-graph-core/examples/full_demo   # 核心包需已安装（或同一命令一起装）
+# 安装后：python -m full_demo --help   或   full-demo --help
+```
+
+仓库内开发（一步装好核心 + 示例）：
+
+```bash
+cd /path/to/loop-graph-core
+python3 -m venv .venv
+source .venv/bin/activate          # Windows：.venv\Scripts\Activate.ps1
+
+pip install -e ".[dev]" -e examples/full_demo            # 零依赖基线 + 示例
+pip install -e ".[dev,langgraph]" -e examples/full_demo  # 可选：真正的 LangGraph 执行器
+```
 
 > 下文命令统一写 `.venv/bin/python`；Windows 上换成 `.venv\Scripts\python`（或先激活虚拟环境后用 `python`）。
 

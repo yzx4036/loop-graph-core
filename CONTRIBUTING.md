@@ -10,13 +10,15 @@
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate          # Windows：.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"            # 开发基线
+pip install -e ".[dev]" -e examples/full_demo            # 开发基线 + 示例 CLI
 # 可选：
-pip install -e ".[dev,langgraph]"  # 真正的 LangGraph 执行器（Python >= 3.11）
-pip install -e ".[dev,cdp]"        # CDP 调试客户端的 WebSocket 传输
+pip install -e ".[dev,langgraph]" -e examples/full_demo  # 真正的 LangGraph 执行器（Python >= 3.11）
+pip install -e ".[dev,cdp]" -e examples/full_demo        # CDP 调试客户端的 WebSocket 传输
 ```
 
-运行时零依赖：不装任何第三方依赖也能跑（minigraph 引擎）。
+运行时零依赖：不装任何第三方依赖也能跑（minigraph 引擎）。`full_demo` 是独立发行
+（`loop-graph-full-demo`，仅仓库内安装、不发布到 PyPI），不随核心 wheel 分发；
+不跑示例时可以不装（G17）。
 
 ## 2. 门禁（与 CI 一致）
 
@@ -36,7 +38,7 @@ pip install -e ".[dev,cdp]"        # CDP 调试客户端的 WebSocket 传输
 LangGraph 门禁（与 `test-langgraph` 作业等价，需 Python >= 3.11）：
 
 ```bash
-pip install -e ".[dev,langgraph]"
+pip install -e ".[dev,langgraph]" -e examples/full_demo
 python -c "from loop_graph_core.graph import HAS_LANGGRAPH; assert HAS_LANGGRAPH, 'langgraph extra did not install'"
 pytest -q
 python -m full_demo --home /tmp/lgc-demo --engine langgraph session run --thread-id ci-lg --seed 42

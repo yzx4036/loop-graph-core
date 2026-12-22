@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "loop-graph-core"
-version = "0.3.5"
+# 开发线版本（0.4 线）：不再与已发布 tag v0.3.5 同号。发布时先把 .devN 后缀去掉再打 tag。
+version = "0.4.0.dev0"
 description = "LangGraph 优先、零依赖可降级的 Python 迭代图框架：可恢复、可人审、可版本化。"
 readme = "README.md"
 license = { text = "MIT" }
@@ -14,22 +15,27 @@ dependencies = []
 
 [project.optional-dependencies]
 # 真正的 LangGraph 执行器（未安装时自动降级 minigraph）。
-# langgraph>=1.3 要求 Python>=3.11：3.10 上 extra 为空，自动走 minigraph。
+# langgraph>=1.3 要求 Python>=3.11：3.10 上 extra 为空，自动走 minigraph（设计降级，CI 有显式断言）。
 langgraph = ["langgraph>=1.3,<2; python_version >= '3.11'"]
 # CDP 调试客户端的 WebSocket 传输（debug/cdp.py 懒加载；不装也能用注入传输）。
 cdp = ["websocket-client>=1.6"]
-dev = ["pytest", "pytest-cov", "pytest-timeout", "jsonschema", "ruff==0.17.8", "mypy==2.5.0", "pdoc==16.0.0"]
+# 开发依赖钉死版本（G16 供应链治理）：升级由 dependabot 提 PR，本地与 CI 读数可复现。
+dev = [
+    "pytest==9.1.1",
+    "pytest-cov==7.1.0",
+    "pytest-timeout==2.4.0",
+    "jsonschema==4.26.0",
+    "ruff==0.17.8",
+    "mypy==2.5.0",
+    "pdoc==16.0.0",
+]
 
 [tool.setuptools]
-# src layout；examples/full_demo 作为独立包安装，供 `python -m full_demo` 运行。
-package-dir = { "" = "src", "full_demo" = "examples/full_demo" }
-
-[tool.setuptools.package-data]
-# DAG 示例规格是运行期数据（dag validate/run 与总剧本都要读）：显式打进 wheel/sdist。
-full_demo = ["dags/*.json"]
+# 核心包只来自 src/；示例 CLI 是独立发行（examples/full_demo/pyproject.toml），不进核心 wheel（G17）。
+package-dir = { "" = "src" }
 
 [tool.setuptools.packages.find]
-where = ["src", "examples"]
+where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

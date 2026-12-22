@@ -497,6 +497,34 @@ resume 必失败。
 
 **受影响 API 层**：稳定（`store` 的异常类型与锁/deadline 语义）。
 
+### M24 · 打包与发布治理（#50：P01 P02 P03 P04 T03 G16 G17）
+
+**改了什么**：
+
+- 开发线版本改为 `0.4.0.dev0`（不再与已发布 tag `v0.3.5` 同号）；release 在 tag 上强制
+  `v<tag> == pyproject version == __version__ == 构建文件名`，不一致即失败。
+- `full_demo` 改为**独立发行** `loop-graph-full-demo`（源码在 `examples/full_demo/`，
+  仅仓库内安装、不发布到 PyPI），核心 wheel 不再包含它（G17）。
+- 发布不再 `skip-existing`：同版本重复发布直接失败（P03）。
+- release 增加 `verify` 作业（同一 tag 上跑 `pytest -q` + `ruff check .`），build/publish 依赖它（T03）。
+- CI 增加 wheel 干净环境冒烟（P02）与 extras 安装矩阵（P04）；dev 依赖钉死版本；
+  加 dependabot / CodeQL；release 产物生成 SBOM 与 provenance attestation（G16）。
+
+**为什么**：开发线与已发布 tag 同号会误导版本判断；editable-only 的 CI 抓不住 wheel 缺文件；
+发布流程不能继承未验证的提交；示例包不该塞给所有用户。
+
+**怎么改**：
+
+- 依赖示例的脚本 / 文档把 `full_demo` 的安装单独列出；用 wheel 安装的下游不会再拿到它。
+- 发布流程：先去掉 `.devN` 后缀（改 pyproject 与 `__version__`），打 tag，等 verify 绿。
+
+```diff
+- pip install -e ".[dev]"
++ pip install -e ".[dev]" -e examples/full_demo
+```
+
+**受影响 API 层**：开发侧与发布流程（运行期 API 不变）。
+
 ## 弃用流程
 
 > 策略来源：design-freeze §3-C「弃用策略」与 §5「变更纪律」：0.x 内不静默删除；
