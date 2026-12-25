@@ -31,7 +31,7 @@ for p in (SRC, EXAMPLES):
         sys.path.insert(0, s)
 
 from loop_graph_core.graph import GraphSpec, compile_graph  # noqa: E402
-from loop_graph_core.graph.dag import DagNode, DagSpec, PredicateRegistry, build_graph  # noqa: E402
+from loop_graph_core.graph.dag import DagSpec, build_graph  # noqa: E402
 from loop_graph_core.graph.dag import NodeRegistry  # noqa: E402
 from loop_graph_core.graph.state import merge_state  # noqa: E402
 from loop_graph_core.store import load_state, save_state, thread_dir  # noqa: E402

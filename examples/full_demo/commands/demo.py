@@ -7,7 +7,7 @@
 - `debug dap` / `debug cdp`（fake adapter / transport 会话及错误路径）；
 - `context search` / `snippet` / `docs` / `escape`（检索与路径安全）；
 - `monitor run` / `diff` / `judge`（注入时钟的采样监控）；
-- `llm mock` / `stream` / `error`、`patch run`、`artifacts demo`；
+- `llm mock` / `stream` / `error` / `none`、`patch run`、`artifacts demo`、`tenant demo`；
 - `store snapshot` / `history` / `diff` / `rollback` / `lock` / `size`；
 - `session run` → `resume --approve` → `inspect`；
 - `session gate` / `project`；独立的 `resume --reject` 与 `auto-approve`；
@@ -741,6 +741,24 @@ def _step_llm(context: _Context, command: str) -> dict[str, Any]:
         if payload["text"] != "".join(payload["chunks"]) or len(payload["chunks"]) < 2:
             raise RuntimeError(f"LLM fake SSE 分块异常：{payload}")
         return {"status": "ok", "chunks": payload["chunks"], "text": payload["text"]}
+    if command == "none":
+        if (
+            payload["provider"] != "none"
+            or payload["is_mock"] is not False
+            or payload["all_calls_failed"] is not True
+            or payload["explicit_disabled"] is not True
+            or payload["alias_provider"] != "none"
+        ):
+            raise RuntimeError(f"LLM provider=none 演示读数异常：{payload}")
+        return {
+            "status": "ok",
+            "provider": payload["provider"],
+            "is_mock": payload["is_mock"],
+            "chat_transport": payload["chat_transport"],
+            "llm_adapter": payload["llm_adapter"],
+            "structured_error_type": payload["errors"]["structured_complete"]["type"],
+            "alias_provider": payload["alias_provider"],
+        }
     if payload["error_type"] != "LLMPermanentError" or not payload["redacted"]:
         raise RuntimeError(f"LLM 错误分类 / 脱敏异常：{payload}")
     return {
@@ -783,6 +801,28 @@ def _step_artifacts(context: _Context) -> dict[str, Any]:
         "manifest": payload["manifest"],
         "export_dir": payload["export_dir"],
         "export_contains_manifest": payload["export_contains_manifest"],
+    }
+
+
+def _step_tenant_demo(context: _Context) -> dict[str, Any]:
+    """验证两个租户的同名线程路径隔离，以及非法租户名被拒绝。"""
+    payload = _ok(_invoke(context.argv("tenant", "demo")))
+    owners = {tenant: state.get("owner") for tenant, state in payload["states"].items()}
+    if (
+        payload["paths_differ"] is not True
+        or payload["nested"] is not False
+        or payload["isolated_before_write"] is not True
+        or owners != {"tenant-a": "tenant-a", "tenant-b": "tenant-b"}
+    ):
+        raise RuntimeError(f"tenant 隔离演示读数异常：{payload}")
+    return {
+        "status": "ok",
+        "tenants": payload["tenants"],
+        "paths_differ": payload["paths_differ"],
+        "nested": payload["nested"],
+        "isolated_before_write": payload["isolated_before_write"],
+        "owners": owners,
+        "rejected_error_type": (payload["rejected"] or {}).get("error_type"),
     }
 
 
@@ -917,8 +957,10 @@ def steps() -> list[Step]:
         Step("llm mock", ("llm", "mock"), lambda context: _step_llm(context, "mock")),
         Step("llm stream", ("llm", "stream"), lambda context: _step_llm(context, "stream")),
         Step("llm error", ("llm", "error"), lambda context: _step_llm(context, "error")),
+        Step("llm none", ("llm", "none"), lambda context: _step_llm(context, "none")),
         Step("patch run", ("patch", "run"), _step_patch),
         Step("artifacts demo", ("artifacts", "demo"), _step_artifacts),
+        Step("tenant demo", ("tenant", "demo"), _step_tenant_demo),
     ]
     for name in SPECS:
         entries.append(Step(f"dag validate {name}", ("dag", "validate"), _step_dag_validate(name)))

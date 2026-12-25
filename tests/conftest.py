@@ -16,8 +16,29 @@ from __future__ import annotations
 import importlib.util
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _bootstrap_repo_paths() -> None:
+    """把仓库 `src/` 与 `examples/` 加入 `sys.path`（幂等）。
+
+    未执行 `pip install -e .` / `pip install -e examples/full_demo` 时，从仓库根
+    直接跑 pytest 也能找到 `loop_graph_core` 与 `full_demo`；已安装环境保持兼容。
+    """
+    for relative in ("src", "examples"):
+        candidate = _REPO_ROOT / relative
+        if not candidate.is_dir():
+            continue
+        entry = str(candidate)
+        if entry not in sys.path:
+            sys.path.insert(0, entry)
+
+
+_bootstrap_repo_paths()
 
 
 #: 能力名 → 当前环境是否可用。

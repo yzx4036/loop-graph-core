@@ -70,9 +70,15 @@ pip install "loop-graph-core[langgraph]" # 可选：真正的 LangGraph 执行�
 ## 开发自检
 
 ```bash
-.venv/bin/pytest -q      # 全量回归（未装 langgraph 时 parity 用例显式 skip，见 O2 口径）
 .venv/bin/ruff check .   # All checks passed
+
+# 本地全量测试（二选一）
+pip install -e ".[dev]" -e ./examples/full_demo && python -m pytest -q   # 与 CI/release 同口径
+python -m pytest -q                                                      # 未装示例包也可：tests/conftest.py 自动加入 src/ 与 examples/
 ```
+
+未装 langgraph 时 parity 用例显式 skip（见 O2 口径）；16 条 full_demo 导入失败已由
+`tests/conftest.py` 的仓库路径引导消除（示例见 [examples/full_demo/README.md](examples/full_demo/README.md)）。
 
 ## 文档
 

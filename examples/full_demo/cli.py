@@ -33,6 +33,7 @@ from .commands import (
     session,
     store,
     subscription,
+    tenant,
 )
 from .common import add_global_options
 
@@ -52,6 +53,7 @@ COMMANDS = (
     llm,
     patch,
     artifacts,
+    tenant,
     demo,
 )
 

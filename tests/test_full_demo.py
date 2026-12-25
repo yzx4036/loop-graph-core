@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import importlib.util
 import json
 import os
 import subprocess
@@ -29,6 +30,15 @@ from loop_graph_core.store import (
     load_state,
     thread_dir,
 )
+
+# 防御：仓库内由 conftest 把 src/ 与 examples/ 加入 sys.path，正常情况下可发现；
+# 仅在显式隔离环境缺 full_demo 时整体 skip，避免误导性的 16 条导入失败。
+if importlib.util.find_spec("full_demo") is None:
+    pytest.skip(
+        "full_demo 未安装/不可发现：请 pip install -e examples/full_demo，"
+        "或在仓库根运行 pytest（tests/conftest.py 会自动加入 src/ 与 examples/）",
+        allow_module_level=True,
+    )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 APP_DIR = ".full-demo"
@@ -216,8 +226,10 @@ def test_help_lists_subcommand_groups():
     """`--help` 列出已注册组与设计 12 全部计划入口，并标注未实现状态。"""
     proc = run_cli("--help")
     assert proc.returncode == 0, proc.stderr
-    for name in ("graph", "session", "dag", "review", "provider", "subscription", "demo"):
+    for name in ("graph", "session", "dag", "review", "provider", "subscription", "tenant", "demo"):
         assert name in proc.stdout
+    llm_help = run_cli("llm", "--help").stdout
+    assert all(name in llm_help for name in ("mock", "stream", "error", "none"))
     for name in ("store", "agent", "debug", "context", "monitor", "llm", "patch", "artifacts"):
         assert name in proc.stdout
     assert "graph" in proc.stdout
@@ -1056,6 +1068,60 @@ def test_llm_mock_returns_structured_output():
     }
 
 
+def test_llm_none_mode_is_explicitly_disabled_not_mock():
+    """LOOP_LLM_PROVIDER=none 被识别：chat/structured 立即失败且不伪装 mock。"""
+    proc = run_cli("llm", "none", env_overrides={"LOOP_LLM_PROVIDER": "none"})
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["provider"] == "none"
+    assert payload["env"] == "LOOP_LLM_PROVIDER=none"
+    assert payload["is_mock"] is False
+    assert payload["chat_transport"] == "DisabledChatLLM"
+    assert payload["llm_adapter"] == "DisabledLLM"
+    assert payload["all_calls_failed"] is True
+    assert payload["explicit_disabled"] is True
+    assert payload["api_key_configured"] is False
+    assert payload["alias_provider"] == "none"
+    for name in ("chat_complete", "chat_stream", "structured_complete"):
+        assert payload["errors"][name]["type"] == "ProviderNotImplementedError"
+        assert "provider 'none'" in payload["errors"][name]["message"]
+        assert "显式禁用" in payload["errors"][name]["message"]
+        assert "mock" not in payload["errors"][name]["message"].lower()
+
+
+def test_tenant_demo_shows_two_tenant_isolation(tmp_path):
+    """tenant demo：同名线程在两租户路径不同且互不可见，非法租户名被拒绝。"""
+    proc = run_demo(tmp_path / "home", "tenant", "demo")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["tenants"] == ["tenant-a", "tenant-b"]
+    assert payload["paths_differ"] is True
+    assert payload["nested"] is False
+    assert payload["isolated_before_write"] is True
+    assert payload["same_thread_id"] == "tenant-demo-1"
+    assert payload["app_dirs"] == {
+        "tenant-a": ".full-demo/tenants/tenant-a",
+        "tenant-b": ".full-demo/tenants/tenant-b",
+    }
+    assert payload["states"]["tenant-a"]["owner"] == "tenant-a"
+    assert payload["states"]["tenant-b"]["owner"] == "tenant-b"
+    assert Path(payload["thread_dirs"]["tenant-a"]).is_dir()
+    assert Path(payload["thread_dirs"]["tenant-b"]).is_dir()
+    assert payload["rejected"]["tenant_id"] == "../escape"
+    assert payload["rejected"]["error_type"] == "TenantIdError"
+
+
+def test_llm_none_from_env_is_recognized_in_process(monkeypatch):
+    """真实环境变量 LOOP_LLM_PROVIDER=none 也走 DisabledChatLLM（不是 mock）。"""
+    from full_demo.commands.llm import _cmd_none
+
+    from loop_graph_core.llm import DisabledChatLLM, chat_from_env
+
+    monkeypatch.setenv("LOOP_LLM_PROVIDER", "none")
+    assert isinstance(chat_from_env(), DisabledChatLLM)
+    assert _cmd_none(argparse.Namespace()) == 0
+
+
 def test_llm_stream_uses_fake_sse_chunks_without_network():
     """fake SSE 逐块解码，输出文本与 chunks 拼接一致。"""
     proc = run_cli("llm", "stream")
@@ -1611,8 +1677,10 @@ DEMO_STEPS = [
     "llm mock",
     "llm stream",
     "llm error",
+    "llm none",
     "patch run",
     "artifacts demo",
+    "tenant demo",
     "dag validate happy_path.json",
     "dag validate fix_path.json",
     "dag validate predicate_path.json",
@@ -1644,7 +1712,7 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert payload["ok"] is True
     assert "failed_step" not in payload
     assert [step["step"] for step in payload["steps"]] == DEMO_STEPS
-    assert len(payload["steps"]) == len(DEMO_STEPS) == 66
+    assert len(payload["steps"]) == len(DEMO_STEPS) == 68
 
     readings = {step["step"]: step for step in payload["steps"]}
     assert readings["graph engine"]["engine"] in ("minigraph", "langgraph")
@@ -1711,10 +1779,22 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert readings["llm error"]["error_type"] == "LLMPermanentError"
     assert readings["llm error"]["redacted"] is True
     assert readings["llm error"]["secret_exposed"] is False
+    assert readings["llm none"]["provider"] == "none"
+    assert readings["llm none"]["is_mock"] is False
+    assert readings["llm none"]["chat_transport"] == "DisabledChatLLM"
+    assert readings["llm none"]["llm_adapter"] == "DisabledLLM"
+    assert readings["llm none"]["structured_error_type"] == "ProviderNotImplementedError"
+    assert readings["llm none"]["alias_provider"] == "none"
     assert readings["patch run"]["files"] == ["notes.txt"]
     assert readings["patch run"]["restored"] is True
     assert readings["artifacts demo"]["export_contains_manifest"] is True
     assert set(readings["artifacts demo"]["manifest"]) == {"data/metrics.json", "report.md"}
+    assert readings["tenant demo"]["tenants"] == ["tenant-a", "tenant-b"]
+    assert readings["tenant demo"]["paths_differ"] is True
+    assert readings["tenant demo"]["nested"] is False
+    assert readings["tenant demo"]["isolated_before_write"] is True
+    assert readings["tenant demo"]["owners"] == {"tenant-a": "tenant-a", "tenant-b": "tenant-b"}
+    assert readings["tenant demo"]["rejected_error_type"] == "TenantIdError"
     assert readings["store seed"]["state"] == "awaiting_approval"
     assert readings["store snapshot"]["snapshot"] == 2
     assert readings["store mutate"]["work_runs"] == 2
@@ -1875,9 +1955,10 @@ GROUP_COVERAGE = {
     "review": "test_review_run_gate_approve",
     "provider": "test_provider_list_aggregates_fake_backends",
     "demo": "test_demo_script_covers_all_subcommands",
-    "llm": "test_llm_mock_returns_structured_output",
+    "llm": "test_llm_none_mode_is_explicitly_disabled_not_mock",
     "patch": "test_patch_cli_parses_previews_applies_and_reverts",
     "artifacts": "test_artifacts_cli_collects_writes_manifest_and_exports",
+    "tenant": "test_tenant_demo_shows_two_tenant_isolation",
 }
 
 
@@ -1938,8 +2019,10 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
         ("llm", "mock"): ("test_llm_mock_returns_structured_output",),
         ("llm", "stream"): ("test_llm_stream_uses_fake_sse_chunks_without_network",),
         ("llm", "error"): ("test_llm_error_classifies_and_redacts_fake_credential",),
+        ("llm", "none"): ("test_llm_none_mode_is_explicitly_disabled_not_mock",),
         ("patch", "run"): ("test_patch_cli_parses_previews_applies_and_reverts",),
         ("artifacts", "demo"): ("test_artifacts_cli_collects_writes_manifest_and_exports",),
+        ("tenant", "demo"): ("test_tenant_demo_shows_two_tenant_isolation",),
         ("store", "snapshot"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "history"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "diff"): ("test_store_snapshot_diff_rollback_history",),
