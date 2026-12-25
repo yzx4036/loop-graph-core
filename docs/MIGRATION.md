@@ -647,6 +647,30 @@ JSON 会逃出决策错误模型；诊断与观测可能把完整 prompt 落盘�
 
 **受影响 API 层**：无（仅示例与文档）。
 
+### M29 · 0.6 多租户隔离原语（#44，无破坏性变更）
+
+**改了什么**：新增 `store.validate_tenant_id` / `store.tenant_app_dir`（并在包根
+`loop_graph_core` 导出）与 `TenantIdError`（`ValueError` + `StorageFailure`），配套
+`docs/design/18-multi-tenant-adr.md`。`tenant_app_dir(app_dir, tenant_id=None)` 在
+`tenant_id=None` 时原样返回 `app_dir`；给定租户时返回 `<app_dir>/tenants/<tenant_id>`，
+作为 `app_dir` 传给现有 `threads_root` / `thread_dir` / `repo_lock_dir` / `session` 入口
+即得到租户隔离的线程目录、锁与产物。现有存储 API 签名、默认布局与行为不变。
+
+**为什么**：服务化 / 托管网关（#43 / #69）需要按租户隔离存储命名空间，避免同 `thread_id`
+串线；框架只提供隔离原语与格式校验，不做认证。
+
+**怎么改**：下游无需改代码；多租户服务在**服务端鉴权后的可信上下文**里取 `tenant_id`，
+经 `tenant_app_dir` 生成 scoped `app_dir` 并统一传给所有存储 / 会话入口。不要从客户端
+请求参数直接取 `tenant_id`（越权）；非法 `tenant_id` 会抛 `TenantIdError`。
+
+```diff
+- directory = thread_dir(home, thread_id, app_dir)
++ scoped = tenant_app_dir(app_dir, tenant_id=tenant_id)   # tenant_id 来自鉴权上下文
++ directory = thread_dir(home, thread_id, scoped)
+```
+
+**受影响 API 层**：稳定（`store` 新增两个入口与一个异常；现有符号无变化）。
+
 ## 弃用流程
 
 > 策略来源：design-freeze §3-C「弃用策略」与 §5「变更纪律」：0.x 内不静默删除；

@@ -6,6 +6,8 @@
 （如 game-design-workbench 的 `.game-design-workbench`）。
 
 - `thread_id` 只允许单段安全名字（防 `../` 逃逸；拒绝 Windows 保留名与结尾点，全平台统一）；
+- 租户隔离（ADR 18）：`validate_tenant_id` 校验租户名，`tenant_app_dir` 把租户映射成
+  作用域 app_dir（`<app_dir>/tenants/<tenant_id>`），线程与锁目录随命名空间自然隔离；
 - `state.json` 先写同目录临时文件，再 `os.replace` 原子提交（Windows 上对读句柄占用做有界重试）；
 - durability 分两级：文件 fsync + rename = 进程崩溃安全；目录 fsync（POSIX）= 断电持久；
 - 线程锁 `.lock`：POSIX `fcntl.flock` / Windows `msvcrt.locking`，非阻塞轮询直到
@@ -46,6 +48,8 @@ from .observability import safe_count, safe_observe
 DEFAULT_APP_DIR = ".loop-graph-core"
 #: 应用目录下的线程子目录名。
 THREADS_DIRNAME = "threads"
+#: 应用目录下的租户子目录名（`<app_dir>/tenants/<tenant_id>`，见 `tenant_app_dir`）。
+TENANTS_DIRNAME = "tenants"
 
 #: 缺省生成的 thread_id 前缀（下游可传自己的，如 GDW 的 `design`）。
 DEFAULT_THREAD_PREFIX = "loop"
@@ -142,6 +146,10 @@ class ThreadIdError(ValueError, StorageFailure):
     """thread_id 非法（格式不符或可能路径逃逸）。"""
 
 
+class TenantIdError(ValueError, StorageFailure):
+    """tenant_id 非法（格式不符、保留设备名或可能路径逃逸）。"""
+
+
 class UnsafePathError(ValueError, StorageFailure):
     """路径不合法或逃出允许根目录（绝对路径 / `..` / 符号链接）。"""
 
@@ -172,6 +180,34 @@ def validate_thread_id(thread_id: str) -> str:
         )
     check_portable_name(thread_id, label="thread_id", error=ThreadIdError)
     return thread_id
+
+
+def validate_tenant_id(tenant_id: str) -> str:
+    """校验 tenant_id 是安全的单段名字，返回原值；非法抛 `TenantIdError`。
+
+    与 thread_id 同口径：`[A-Za-z0-9][A-Za-z0-9._-]{0,63}`，拒绝 `.` / `..`、
+    路径分隔符、Windows 保留设备名与结尾点/空格（全平台统一，保证可移植）。
+    """
+    if not isinstance(tenant_id, str) or not EXPLICIT_ID_RE.fullmatch(tenant_id):
+        raise TenantIdError(
+            f"非法 tenant_id：{tenant_id!r}（须匹配 {EXPLICIT_ID_RE.pattern}，禁止路径分隔符）"
+        )
+    check_portable_name(tenant_id, label="tenant_id", error=TenantIdError)
+    return tenant_id
+
+
+def tenant_app_dir(app_dir: str = DEFAULT_APP_DIR, tenant_id: str | None = None) -> str:
+    """租户作用域的 app_dir：`tenant_id=None` 原样返回 `app_dir`（无租户，完全兼容）。
+
+    给定 tenant_id 时先校验（非法抛 `TenantIdError`），返回
+    `f"{app_dir}/tenants/{tenant_id}"`；作为 `app_dir` 传给 `threads_root` /
+    `thread_dir` / `repo_lock_dir` 即得到租户隔离的线程与锁目录。
+    租户身份须来自服务端鉴权后的可信上下文；本函数只做格式校验与命名空间隔离。
+    """
+    if tenant_id is None:
+        return app_dir
+    validate_tenant_id(tenant_id)
+    return f"{app_dir}/{TENANTS_DIRNAME}/{tenant_id}"
 
 
 def _validate_prefix(prefix: str) -> str:

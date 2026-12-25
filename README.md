@@ -13,6 +13,8 @@ LangGraph 优先、零依赖可降级的 **Python 迭代图框架**：
 - **双引擎**：装了 LangGraph 默认用它；未安装自动降级零依赖 minigraph。两引擎由 parity 测试锁定
   （trace、终态、异常类型、失败现场、reducer、逐步校验）。
 - **线程即状态**：原子写、体积守卫、跨进程锁、迭代快照 / diff / compare / rollback。
+- **多租户隔离原语**：`tenant_app_dir` 把租户映射成隔离命名空间（`<app_dir>/tenants/<tenant_id>`），
+  线程 / 锁 / 产物自动隔离；校验见 `validate_tenant_id`（见 [多租户 ADR](docs/design/18-multi-tenant-adr.md)）。
 - **会话编排**：run / resume（approve / reject / recover）、失败快照、自动审批、结果投影。
 - **LLM 接入**：结构化协议 + mock + 真实 transport（OpenAI 兼容 / Anthropic）+ `none`（显式禁用）；
   三种部署模式：`none` 无 LLM；`openai-compatible` 指向本地模型 / Ollama（本地无订阅）；
@@ -81,6 +83,7 @@ pip install "loop-graph-core[langgraph]" # 可选：真正的 LangGraph 执行�
 | [design/01-requirements](docs/design/01-requirements.md) | FR/NFR 与可测判据 |
 | [design/02-graph](docs/design/02-graph.md) | 图、state、双引擎 parity、门禁/恢复 |
 | [design/03-interfaces](docs/design/03-interfaces.md) | Python API / CLI / JSON 契约 |
+| [design/18-multi-tenant-adr](docs/design/18-multi-tenant-adr.md) | 多租户隔离 ADR（#44，命名空间隔离与信任模型） |
 | [MIGRATION](docs/MIGRATION.md) | 版本迁移指南与弃用流程 |
 | [design/04-architecture](docs/design/04-architecture.md) | 分层、模块、依赖、测试 |
 | [design/06-scaffold-guide](docs/design/06-scaffold-guide.md) | 下游从零启动 |
