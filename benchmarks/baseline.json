@@ -2,47 +2,55 @@
   "schema": 1,
   "python": "3.11.0",
   "platform": "win32",
+  "commit": "1abda84",
+  "engine": "minigraph",
+  "langgraph_installed": false,
   "rounds": 100,
   "micro": {
     "graph_execute": {
       "rounds": 100,
       "min_ms": 0.0101,
-      "median_ms": 0.0118,
-      "mean_ms": 0.0125,
-      "p95_ms": 0.0152,
-      "max_ms": 0.0535
+      "median_ms": 0.011,
+      "mean_ms": 0.0114,
+      "p95_ms": 0.0132,
+      "max_ms": 0.0189
     },
     "state_merge": {
       "rounds": 100,
       "min_ms": 0.0006,
       "median_ms": 0.0007,
-      "mean_ms": 0.0008,
-      "p95_ms": 0.0009,
-      "max_ms": 0.0013
+      "mean_ms": 0.0009,
+      "p95_ms": 0.001,
+      "max_ms": 0.0125
     },
     "store_write_read": {
       "rounds": 100,
-      "min_ms": 2.1765,
-      "median_ms": 2.8559,
-      "mean_ms": 2.8849,
-      "p95_ms": 3.5317,
-      "max_ms": 3.7768
+      "min_ms": 2.9962,
+      "median_ms": 3.5424,
+      "mean_ms": 3.643,
+      "p95_ms": 4.5789,
+      "max_ms": 5.3361
     },
     "dag_build": {
       "rounds": 100,
-      "min_ms": 0.0064,
-      "median_ms": 0.0068,
-      "mean_ms": 0.007,
-      "p95_ms": 0.0075,
-      "max_ms": 0.0099
+      "min_ms": 0.0065,
+      "median_ms": 0.0073,
+      "mean_ms": 0.0075,
+      "p95_ms": 0.0094,
+      "max_ms": 0.0111
     }
   },
   "macro": {
     "full_demo_help": {
       "command": "python -m full_demo --help",
       "returncode": 0,
-      "elapsed_ms": 238.0619,
-      "available": true
+      "elapsed_ms": 223.4608,
+      "available": true,
+      "timed_out": false,
+      "timeout_s": 60.0,
+      "stdout": "usage: full_demo [-h] [--home HOME] [--engine {minigraph,langgraph}]\n                 {graph,session,dag,review,provider,subscription,store,agent,debug,context,monitor,llm,patch,artifacts,tenant,demo}\n                 ...\n\nloop-graph-core 全功能 demo\n\npositional arguments:\n  {graph,session,dag,review,provider,subscription,store,agent,debug,context,monitor,llm,patch,artifacts,tenant,demo}\n    graph               图能力：引擎、run 与双引擎 parity\n    session             会话编排：run / resume / inspect / gate / proj...[truncated]",
+      "stderr": ""
     }
-  }
+  },
+  "macro_ok": true
 }

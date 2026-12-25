@@ -30,15 +30,16 @@ from loop_graph_core.store import (  # noqa: E402
 )
 
 
-def _ok(name: str, **data: Any) -> dict[str, Any]:
-    return {"case": name, "ok": True, **data}
+def _result(name: str, ok: bool, **data: Any) -> dict[str, Any]:
+    return {"case": name, "ok": bool(ok), **data}
 
 
 def case_atomic_state_write_crash_window() -> dict[str, Any]:
-    """写入新 state 前崩溃：旧 state 保持完整（原子替换语义）。"""
+    """写入新 state 前崩溃：旧 state 保持完整（原子替换语义；概念模拟）。"""
     with tempfile.TemporaryDirectory() as td:
         d = thread_dir(Path(td), "t-1")
-        save_state(d, {"step": 1, "status": "committed"})
+        committed = {"step": 1, "status": "committed"}
+        save_state(d, committed)
         before = load_state(d)
         # 模拟：业务副作用后、state 提交前崩溃（不调用 save_state）
         try:
@@ -46,8 +47,9 @@ def case_atomic_state_write_crash_window() -> dict[str, Any]:
         except RuntimeError:
             pass
         after = load_state(d)
-        return _ok(
+        return _result(
             "atomic_state_write_crash_window",
+            before == committed and after == before,
             before=before,
             after=after,
             unchanged=(before == after),
@@ -55,11 +57,12 @@ def case_atomic_state_write_crash_window() -> dict[str, Any]:
 
 
 def case_side_effect_before_commit() -> dict[str, Any]:
-    """副作用发生但提交前异常：state 未前进，副作用已发生（至少一次风险）。"""
+    """副作用发生但提交前异常：state 未前进，副作用已发生（至少一次风险；概念模拟）。"""
     side_effect_log: list[str] = []
     with tempfile.TemporaryDirectory() as td:
         d = thread_dir(Path(td), "t-2")
-        save_state(d, {"step": 0, "applied": []})
+        initial = {"step": 0, "applied": []}
+        save_state(d, initial)
 
         def node_with_side_effect(state: dict[str, Any]) -> dict[str, Any]:
             side_effect_log.append("charge:order-1")  # 外部副作用（模拟）
@@ -70,17 +73,20 @@ def case_side_effect_before_commit() -> dict[str, Any]:
         except RuntimeError:
             pass
         state = load_state(d)
-        return _ok(
+        state_advanced = state.get("step") != 0
+        ok = len(side_effect_log) == 1 and not state_advanced and state == initial
+        return _result(
             "node_side_effect_before_commit",
+            ok,
             side_effect_count=len(side_effect_log),
             state=state,
-            state_advanced=(state.get("step") != 0),
+            state_advanced=state_advanced,
             risk="at-least-once if retried without idempotency key",
         )
 
 
 def case_idempotent_replay() -> dict[str, Any]:
-    """幂等键去重：重放不重复副作用。"""
+    """幂等键去重：重放不重复副作用（同进程内存去重，概念模拟）。"""
     side_effect_log: list[str] = []
     applied_keys: set[str] = set()
 
@@ -94,40 +100,67 @@ def case_idempotent_replay() -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as td:
         d = thread_dir(Path(td), "t-3")
         save_state(d, {"step": 0, "applied_keys": []})
-        for attempt in range(3):  # 模拟恢复重放
+        for _attempt in range(3):  # 模拟恢复重放
             state = load_state(d)
             key = "charge:order-1"
             did = apply_once(key)
             if did or key in state.get("applied_keys", []):
                 save_state(d, {"step": 1, "applied_keys": sorted(applied_keys)})
         state = load_state(d)
-        return _ok(
+        deduped = len(side_effect_log) == 1
+        ok = (
+            deduped
+            and state.get("step") == 1
+            and state.get("applied_keys") == sorted(applied_keys) == ["charge:order-1"]
+        )
+        return _result(
             "idempotent_node_replay",
+            ok,
             attempts=3,
             side_effect_count=len(side_effect_log),
             side_effect_log=side_effect_log,
             state=state,
-            deduped=(len(side_effect_log) == 1),
+            deduped=deduped,
         )
 
 
 def case_corrupt_state_rejected() -> dict[str, Any]:
-    """损坏 JSON 被拒绝，不静默清空。"""
+    """损坏 JSON 被拒绝（只接受 StoreError），不静默清空，原文件字节保留。"""
     with tempfile.TemporaryDirectory() as td:
         d = thread_dir(Path(td), "t-4")
         d.mkdir(parents=True, exist_ok=True)
         p = d / "state.json"
-        p.write_text("{broken", encoding="utf-8")
+        original = b"{broken"
+        p.write_bytes(original)
         try:
             load_state(d)
-            return {"case": "corrupt_state_rejected", "ok": False, "error": "should have raised"}
-        except Exception as exc:  # noqa: BLE001
-            return _ok(
+        except StoreError as exc:
+            exists = p.exists()
+            preserved = exists and p.read_bytes() == original
+            return _result(
                 "corrupt_state_rejected",
+                preserved,
                 raised=type(exc).__name__,
-                file_still_exists=p.exists(),
-                file_content_preserved=p.read_text(encoding="utf-8") == "{broken",
+                file_still_exists=exists,
+                file_content_preserved=preserved,
             )
+        except Exception as exc:  # noqa: BLE001 - 非预期异常必须判失败
+            exists = p.exists()
+            return _result(
+                "corrupt_state_rejected",
+                False,
+                error=f"unexpected {type(exc).__name__}: {exc}",
+                file_still_exists=exists,
+                file_content_preserved=exists and p.read_bytes() == original,
+            )
+        exists = p.exists()
+        return _result(
+            "corrupt_state_rejected",
+            False,
+            error="load_state did not reject corrupt JSON",
+            file_still_exists=exists,
+            file_content_preserved=exists and p.read_bytes() == original,
+        )
 
 
 def case_unknown_future_version_rejected() -> dict[str, Any]:
@@ -138,24 +171,42 @@ def case_unknown_future_version_rejected() -> dict[str, Any]:
         p = d / "state.json"
         payload = {"schema_version": 999, "kind": "state", "payload": {"step": 1}}
         text = json.dumps(payload, ensure_ascii=False)
-        p.write_text(text, encoding="utf-8")
+        original = text.encode("utf-8")
+        p.write_bytes(original)
         try:
             load_state(d)
-            return {
-                "case": "unknown_future_version_rejected",
-                "ok": False,
-                "error": "unknown schema_version should have raised StoreError",
-            }
         except StoreError as exc:
-            return _ok(
+            exists = p.exists()
+            preserved = exists and p.read_bytes() == original
+            return _result(
                 "unknown_future_version_rejected",
+                preserved,
                 schema_version=payload["schema_version"],
                 supported=[SCHEMA_VERSION],
                 rejected=True,
                 raised=type(exc).__name__,
-                file_still_exists=p.exists(),
-                file_content_preserved=p.read_text(encoding="utf-8") == text,
+                file_still_exists=exists,
+                file_content_preserved=preserved,
             )
+        except Exception as exc:  # noqa: BLE001 - 非预期异常必须判失败
+            exists = p.exists()
+            return _result(
+                "unknown_future_version_rejected",
+                False,
+                error=f"unexpected {type(exc).__name__}: {exc}",
+                file_still_exists=exists,
+                file_content_preserved=exists and p.read_bytes() == original,
+            )
+        exists = p.exists()
+        return _result(
+            "unknown_future_version_rejected",
+            False,
+            error="unknown schema_version should have raised StoreError",
+            schema_version=payload["schema_version"],
+            supported=[SCHEMA_VERSION],
+            file_still_exists=exists,
+            file_content_preserved=exists and p.read_bytes() == original,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,7 +221,12 @@ def main(argv: list[str] | None = None) -> int:
         case_corrupt_state_rejected(),
         case_unknown_future_version_rejected(),
     ]
-    result = {"schema": 1, "issue": 54, "all_ok": all(c.get("ok") for c in cases), "cases": cases}
+    result = {
+        "schema": 1,
+        "issue": 54,
+        "all_ok": all(c.get("ok") is True for c in cases),
+        "cases": cases,
+    }
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if args.record:
         out = Path(args.record)

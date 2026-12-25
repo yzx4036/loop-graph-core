@@ -18,9 +18,11 @@
 
 ## 2. 决策：租户隔离 = 命名空间隔离
 
-- **租户标识**：`tenant_id` 是单段安全名字，校验口径与 `thread_id` 一致
-  （`[A-Za-z0-9][A-Za-z0-9._-]{0,63}`），拒绝 `.` / `..`、路径分隔符、Windows 保留设备名、
-  结尾点 / 空格、空值；非法抛 `TenantIdError`（`ValueError` + `StorageFailure`）。
+- **租户标识**：`tenant_id` 是单段安全名字，**只接受小写 ASCII**：`^[a-z0-9][a-z0-9._-]{0,63}$`。
+  拒绝大写字母（Windows / 大小写不敏感 macOS 文件系统上 `Acme` 与 `acme` 会落到同一目录，
+  导致租户别名串线）、`.` / `..`、路径分隔符、Windows 保留设备名、结尾点 / 空格、空值；
+  非法抛 `TenantIdError`（`ValueError` + `StorageFailure`），错误信息注明须使用小写 ASCII。
+  租户名规范化为小写即可跨平台保证 `tenant_id` 与目录一一对应。
 - **租户作用域**：`tenant_app_dir(app_dir=DEFAULT_APP_DIR, tenant_id=None) -> str`
   - `tenant_id is None`：原样返回 `app_dir`（无租户，与旧行为完全一致）；
   - 否则返回 `f"{app_dir}/tenants/{tenant_id}"`，作为 `app_dir` 传给
@@ -56,10 +58,14 @@
 
 边界声明：
 
-- 租户目录是 `<app_dir>/tenants/<tenant_id>`，`tenant_id` 单段且不含 `/`、`.`、`..`，
-  因此两个合法租户的路径**互不相等、互不为前缀**（不存在一个租户是另一个租户的子目录）。
-- `thread_dir` 对 `app_dir` 逐段做符号链接检查（`tenants` 段与 `<tenant_id>` 段都在检查范围内），
-  并兜底确认最终路径落在 resolved home 内。
+- 租户目录是 `<app_dir>/tenants/<tenant_id>`，`tenant_id` 单段、只允许小写 ASCII 且不含
+  `/`、`.`、`..`，因此两个合法租户的路径**互不相等、互不为前缀**（不存在一个租户是另一个
+  租户的子目录；大小写写法的别名也被拒绝，不会在大小写不敏感文件系统上合并）。
+- `thread_dir` 与 `repo_lock_dir` 共用 `_safe_app_dir_root`：先 resolve home（解析异常统一抛
+  `ThreadIdError`），逐段拒绝符号链接（`tenants` 段与 `<tenant_id>` 段都在检查范围内），
+  拒绝绝对路径 / 含 `\` / 空段 / `.` / `..` 型 `app_dir`，并兜底确认最终路径落在 resolved
+  home 内且与候选路径一致。`thread_dir` 再检查 `threads` 与 `thread_id`，`repo_lock_dir`
+  再检查 `locks` 与锁目录；预置链接时拒绝且绝不会在链接目标创建锁。
 - 不同租户**不共享** threads、locks、artifacts、快照与诊断文件。
 - 本轮**不做**：配额 / 计费、审计字段、per-tenant policy、租户目录的自动创建 / 迁移、
   认证 / token 签发（均在应用层或后续迭代）。
@@ -96,7 +102,8 @@ tenant_app_dir(tenant_id="../other")
 | 验收项 | 位置 |
 |---|---|
 | `tenant_app_dir(None)` / 缺省行为不变 | `tests/test_tenant_isolation.py` |
-| 非法 `tenant_id` 被拒绝（空、`..`、斜杠、保留名、超长、结尾点） | `tests/test_tenant_isolation.py` |
+| 非法 `tenant_id` 被拒绝（空、`..`、斜杠、保留名、超长、结尾点、大写字母） | `tests/test_tenant_isolation.py` |
+| `app_dir` 符号链接 / 绝对路径 / `..` 在 `thread_dir` 与 `repo_lock_dir` 均被拒绝 | `tests/test_tenant_isolation.py` |
 | 两租户的 `thread_dir` / `threads_root` / `repo_lock_dir` 不同且互不嵌套 | `tests/test_tenant_isolation.py` |
 | 同一 `thread_id` 在两租户下 state 互不可见 | `tests/test_tenant_isolation.py` |
 | 以 scoped `app_dir` 构造的存储对象跨租户读不到对方 state | `tests/test_tenant_isolation.py` |

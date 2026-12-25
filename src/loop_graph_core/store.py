@@ -57,6 +57,8 @@ DEFAULT_THREAD_PREFIX = "loop"
 PREFIX_RE = re.compile(r"^[a-z][a-z0-9]*$")
 #: 显式指定的 thread_id：单段、首字符字母数字、总长 ≤64。
 EXPLICIT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+#: 租户 ID：只允许小写 ASCII（大小写不敏感文件系统上大写会成为同一目录的别名）。
+TENANT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
 #: Windows 保留设备名（带扩展名也算，如 `nul.txt`）：全平台拒绝，保证可移植。
 #: 含微软文档列出的上标数字形式（`COM¹` / `LPT³` 等）。
@@ -197,9 +199,11 @@ def _guard_versioned_write(target: Path, *, kind: str, expect: type, label: str)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise StoreError(f"{label} 已有内容不可解析，拒绝覆盖：{target}（{exc}）") from exc
     if _looks_like_versioned_envelope(existing):
-        _unwrap_versioned(existing, kind=kind, expect=expect, label=label, source=target)
+        payload = _unwrap_versioned(existing, kind=kind, expect=expect, label=label, source=target)
     else:
         _check_payload_shape(existing, expect=expect, label=label, source=target)
+        payload = existing
+    _validate_semantic_payload(kind, payload, label=label, source=target)
 
 
 def _wrap_versioned(kind: str, payload: Any) -> dict[str, Any]:
@@ -216,15 +220,54 @@ def _check_payload_shape(payload: Any, *, expect: type, label: str, source: Path
         raise StoreError(f"{label} 必须是对象列表：{source}")
 
 
-#: v0 业务 state 允许任意键；只有同时带 `schema_version` 与信封标记键才判定为信封。
-_ENVELOPE_MARKERS = frozenset({"kind", "payload", "items"})
+def _validate_semantic_payload(kind: str, payload: Any, *, label: str, source: Path) -> None:
+    """按 kind 校验解包后的业务载荷语义（读侧与覆盖前写保护共用）。
+
+    - `current`：payload 必须是 `{"n": 正整数}`；
+    - `history`：payload 必须是对象列表（每个 item 都是 dict）。
+    其余 kind 无额外语义约束。
+    """
+    if kind == _KIND_CURRENT:
+        if not isinstance(payload, dict):
+            raise StoreError(f"{label} 顶层必须是对象：{source}")
+        value = payload.get("n")
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise StoreError(f'{label} 非法（需要 {{"n": 正整数}}）：{source}')
+    elif kind == _KIND_HISTORY:
+        if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
+            raise StoreError(f"{label} 必须是对象列表：{source}")
+
+
+#: 框架已知的信封 kind：`schema_version` 搭配其中之一即判为信封（缺 payload 也拒绝）。
+_ENVELOPE_KINDS = frozenset(
+    {
+        _KIND_STATE,
+        _KIND_FAILURE,
+        _KIND_SNAPSHOT_STATE,
+        _KIND_SNAPSHOT_DIFF,
+        _KIND_CURRENT,
+        _KIND_HISTORY,
+    }
+)
+#: 信封正文字段：出现任一即判为信封（即便 `kind` 不是已知框架 kind）。
+_ENVELOPE_BODY_KEYS = frozenset({"payload", "items"})
 
 
 def _looks_like_versioned_envelope(data: Any) -> bool:
-    """区分 v1/未来信封与 v0 业务对象（业务对象可能自带 `schema_version` 键）。"""
-    return isinstance(data, dict) and "schema_version" in data and bool(
-        _ENVELOPE_MARKERS.intersection(data)
-    )
+    """区分 v1/未来信封与 v0 业务对象（业务对象可能自带 `schema_version` 键）。
+
+    只有同时带 `schema_version` 且满足以下之一才判为信封：
+    1. `kind` 属于已知框架信封 kind 集合（`_ENVELOPE_KINDS`）；
+    2. 含 `payload` 或 `items` 正文字段。
+    因此旧业务对象 `{"schema_version": 7, "kind": "report"}` 仍按 v0 读取；
+    但 `{"schema_version": 1, "kind": "state"}`（缺 payload）按信封拒绝。
+    """
+    if not isinstance(data, dict) or "schema_version" not in data:
+        return False
+    kind = data.get("kind")
+    if isinstance(kind, str) and kind in _ENVELOPE_KINDS:
+        return True
+    return bool(_ENVELOPE_BODY_KEYS.intersection(data))
 
 
 def _unwrap_versioned(
@@ -238,8 +281,8 @@ def _unwrap_versioned(
     """解包持久化信封，兼容 v0 裸对象。
 
     - v0 裸对象 / 列表：按 `expect` 校验后原样返回；
-    - 信封（`schema_version` + `kind`/`payload`/`items` 标记）：v1 且 `kind`
-      匹配时返回载荷；未知/未来高版本、非法版本、kind 不符、载荷形状错误抛
+    - 信封（`schema_version` + 已知框架 `kind` 或 `payload`/`items` 字段）：v1 且
+      `kind` 匹配时返回载荷；未知/未来高版本、非法版本、kind 不符、载荷形状错误抛
       `StoreError`（明确失败，不静默清空、不自动改写原文件）。
     """
     if _looks_like_versioned_envelope(data):
@@ -283,12 +326,14 @@ def validate_thread_id(thread_id: str) -> str:
 def validate_tenant_id(tenant_id: str) -> str:
     """校验 tenant_id 是安全的单段名字，返回原值；非法抛 `TenantIdError`。
 
-    与 thread_id 同口径：`[A-Za-z0-9][A-Za-z0-9._-]{0,63}`，拒绝 `.` / `..`、
-    路径分隔符、Windows 保留设备名与结尾点/空格（全平台统一，保证可移植）。
+    只接受小写 ASCII：`[a-z0-9][a-z0-9._-]{0,63}`。拒绝大写字母（在 Windows /
+    大小写不敏感的 macOS 文件系统上 `Acme` 与 `acme` 会落到同一目录，破坏租户隔离）、
+    `.` / `..`、路径分隔符、Windows 保留设备名与结尾点 / 空格（全平台统一，保证可移植）。
     """
-    if not isinstance(tenant_id, str) or not EXPLICIT_ID_RE.fullmatch(tenant_id):
+    if not isinstance(tenant_id, str) or not TENANT_ID_RE.fullmatch(tenant_id):
         raise TenantIdError(
-            f"非法 tenant_id：{tenant_id!r}（须匹配 {EXPLICIT_ID_RE.pattern}，禁止路径分隔符）"
+            f"非法 tenant_id：{tenant_id!r}（tenant_id 必须使用小写 ASCII，"
+            f"须匹配 {TENANT_ID_RE.pattern}，禁止路径分隔符）"
         )
     check_portable_name(tenant_id, label="tenant_id", error=TenantIdError)
     return tenant_id
@@ -344,39 +389,95 @@ def threads_root(home: Path, app_dir: str = DEFAULT_APP_DIR) -> Path:
 LOCKS_DIRNAME = "locks"
 
 
+def _safe_app_dir_root(home: Path, app_dir: str) -> tuple[Path, Path]:
+    """解析 home 并逐段校验 `app_dir`，返回 `(resolved_home, app_dir_root)`。
+
+    `thread_dir` 与 `repo_lock_dir` 共用（两者都必须把租户作用域 app_dir 限制在
+    resolved home 内且不写穿符号链接）。拒绝：
+    - 非字符串 / 空 app_dir、绝对路径、含 `\\`、空段 / `.` / `..`；
+    - home resolve 异常、任一段是符号链接、resolve 失败；
+    - 解析后逃出 resolved home 或与逐段拼接的候选路径不一致。
+    任何违规统一抛 `ThreadIdError`（与 `thread_dir` 既有口径一致）。
+    """
+    if not isinstance(app_dir, str) or not app_dir:
+        raise ThreadIdError(f"非法 app_dir：{app_dir!r}（必须是非空相对路径）")
+    if "\\" in app_dir or app_dir.startswith("/") or Path(app_dir).is_absolute():
+        raise ThreadIdError(f"非法 app_dir：{app_dir!r}（禁止绝对路径与反斜杠）")
+    segments = app_dir.split("/")
+    if any(segment in ("", ".", "..") for segment in segments):
+        raise ThreadIdError(f"非法 app_dir：{app_dir!r}（禁止空段 / . / ..）")
+    try:
+        base = Path(home).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ThreadIdError(f"home 路径无法解析：{home}（{exc}）") from exc
+    root = base
+    for segment in segments:
+        root = root / segment
+        if root.is_symlink():
+            raise ThreadIdError(f"应用目录不得是符号链接：{root}")
+    candidate = root
+    try:
+        resolved = candidate.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ThreadIdError(f"应用目录无法解析：{app_dir!r}（{exc}）") from exc
+    if not resolved.is_relative_to(base):
+        raise ThreadIdError(f"app_dir 逃逸 home：{app_dir!r} -> {resolved}")
+    if resolved != candidate:
+        # 中间组件是链接（逐段检查之外的兜底）。
+        raise ThreadIdError(f"app_dir 路径含符号链接：{app_dir!r} -> {resolved}")
+    return base, candidate
+
+
 def repo_lock_dir(home: Path, repo: Path, *, app_dir: str = DEFAULT_APP_DIR) -> Path:
     """同一仓库共享的锁目录：`<home>/<app_dir>/locks/repo-<sha256[:16]>`。
 
+    `app_dir` 经 `_safe_app_dir_root` 校验（拒绝绝对路径 / `..` / 符号链接 / 逃逸），
+    `locks` 与最终锁目录同样不得是符号链接。非法路径抛 `ThreadIdError`。
     用法：``with thread_lock(repo_lock_dir(home, repo)):``。锁序恒为
     **线程锁 → 仓库锁**（所有入口同一顺序，避免死锁）。
     """
     resolved = str(Path(repo).expanduser().resolve())
     digest = hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:16]
-    return Path(home) / app_dir / LOCKS_DIRNAME / f"repo-{digest}"
+    base, root = _safe_app_dir_root(home, app_dir)
+    locks = root / LOCKS_DIRNAME
+    if locks.is_symlink():
+        raise ThreadIdError(f"锁目录不得是符号链接：{locks}")
+    directory = locks / f"repo-{digest}"
+    if directory.is_symlink():
+        raise ThreadIdError(f"仓库锁目录不得是符号链接：{directory}")
+    try:
+        resolved_dir = directory.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ThreadIdError(f"仓库锁目录无法解析：{directory}（{exc}）") from exc
+    if not resolved_dir.is_relative_to(base):
+        raise ThreadIdError(f"仓库锁目录逃逸 home：{directory} -> {resolved_dir}")
+    if resolved_dir != directory:
+        raise ThreadIdError(f"仓库锁路径含符号链接：{directory} -> {resolved_dir}")
+    return directory
 
 
 def thread_dir(home: Path, thread_id: str, app_dir: str = DEFAULT_APP_DIR) -> Path:
     """线程目录 `<home>/<app_dir>/threads/<thread_id>/`。
 
     `app_dir` 缺省 `.loop-graph-core`；下游传自己的应用目录名（如 `.game-design-workbench`）。
-    先校验 thread_id（拒绝 `../`、绝对路径等逃逸），再逐组件检查：
-    home 先 resolve（用户传入的 home 自身可以是链接）；其下的
-    `<app_dir>`、`threads` 与 `thread_id` 目录都不得是符号链接，
-    最终路径必须落在 resolved home 内。任何违规抛 `ThreadIdError`。
+    先校验 thread_id（拒绝 `../`、绝对路径等逃逸），再用 `_safe_app_dir_root` 校验
+    `app_dir`（home 先 resolve，逐段拒绝符号链接与逃逸）；其下的 `threads` 与
+    `thread_id` 目录都不得是符号链接，最终路径必须落在 resolved home 内。
+    任何违规抛 `ThreadIdError`。
     """
     validate_thread_id(thread_id)
-    base = Path(home).resolve()
-    root = base
-    # app_dir 允许带 `/`（多段），与 threads 一起逐段检查链接。
-    for segment in f"{app_dir}/{THREADS_DIRNAME}".split("/"):
-        root = root / segment
-        if root.is_symlink():
-            raise ThreadIdError(f"线程根不得是符号链接：{root}")
-    directory = root / thread_id
+    base, root = _safe_app_dir_root(home, app_dir)
+    threads = root / THREADS_DIRNAME
+    if threads.is_symlink():
+        raise ThreadIdError(f"线程根不得是符号链接：{threads}")
+    directory = threads / thread_id
     if directory.is_symlink():
         raise ThreadIdError(f"线程目录不得是符号链接：{directory}")
     # 双保险：即使校验被绕过，也不允许落到 resolved home 之外。
-    resolved = directory.resolve()
+    try:
+        resolved = directory.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ThreadIdError(f"线程目录无法解析：{thread_id!r}（{exc}）") from exc
     if not resolved.is_relative_to(base):
         raise ThreadIdError(f"thread_id 逃逸线程目录：{thread_id!r} -> {resolved}")
     if resolved != directory:
@@ -788,9 +889,9 @@ def safe_path(root: Path, relative: str) -> Path:
     if base.is_symlink():
         # 根自身是链接时 resolve() 会跟随到别处：先拒绝（M3 / S03）。
         raise UnsafePathError(f"根目录不得是符号链接：{base}")
-    base = base.resolve()
-    candidate = base.joinpath(*parts)
     try:
+        base = base.resolve()
+        candidate = base.joinpath(*parts)
         resolved = candidate.resolve()
     except (OSError, RuntimeError) as exc:  # 符号链接环等
         raise UnsafePathError(f"路径无法解析：{relative!r}（{exc}）") from exc
@@ -1181,10 +1282,10 @@ def current_snapshot(directory: Path) -> int | None:
         label="current.json",
         source=root / CURRENT_FILE,
     )
-    value = data.get("n")
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise StoreError(f"current.json 非法（需要 {{\"n\": 正整数}}）：{root / CURRENT_FILE}")
-    return value
+    _validate_semantic_payload(
+        _KIND_CURRENT, data, label="current.json", source=root / CURRENT_FILE
+    )
+    return data["n"]
 
 
 def load_snapshot(directory: Path, n: int) -> dict[str, Any]:
@@ -1241,8 +1342,9 @@ def load_history(directory: Path) -> list[dict[str, Any]]:
         label="history.json",
         source=root / HISTORY_FILE,
     )
-    if any(not isinstance(item, dict) for item in data):
-        raise StoreError(f"history.json 必须是对象列表：{root / HISTORY_FILE}")
+    _validate_semantic_payload(
+        _KIND_HISTORY, data, label="history.json", source=root / HISTORY_FILE
+    )
     return data
 
 

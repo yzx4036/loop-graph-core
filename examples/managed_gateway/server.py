@@ -8,13 +8,20 @@
 
 环境变量：
     GATEWAY_PORT       监听端口（默认 8787，绑定 127.0.0.1）
-    PRODUCT_TOKEN      产品 token（默认 demo-product-token 仅本地演示；生产必须配置）
+    PRODUCT_TOKEN      产品 token（上游模式必需，缺失即拒绝启动；仅本地 mock 模式允许
+                        使用内置 demo token，生产必须配置强 token）
     UPSTREAM_BASE_URL  上游 OpenAI-compatible base_url（如 https://api.openai.com/v1）；
                        未设置时为 mock 模式，不需要任何 key
     UPSTREAM_API_KEY   上游供应商 key（可选；仅服务端使用，不下发客户端、不写日志）
     UPSTREAM_MODEL     转发时覆盖请求体里的 model（可选）
 
-端点：POST /v1/chat/completions（OpenAI chat.completions 最小子集）。
+端点：POST /v1/chat/completions（OpenAI chat.completions 最小子集，仅非流式）。
+行为边界：
+    - 鉴权先于请求体解析与上游调用；未知路径 404、非 POST 方法统一 405 JSON（Allow: POST）；
+    - 仅支持非流式：mock 与上游模式都拒绝 `stream: true`（400 JSON）；
+    - 上游响应只回传白名单响应头（Content-Type，清洗并脱敏）；上游错误响应只回通用错误体；
+    - 响应正文里原始 / JSON 转义形式的供应商 key 都会被遮蔽为 `***`；
+    - 限流 / 审计 / 租户钩子 / 订阅凭据上游属于后续设计，不在本原型内。
 访问日志：只打印方法 / 路径 / 状态码 / 耗时；绝不打印 token、key、header 或请求体。
 """
 
@@ -46,6 +53,11 @@ MOCK_MODEL = "mock-gateway"
 MAX_REQUEST_BYTES = 1 * 1024 * 1024
 MAX_UPSTREAM_BYTES = 16 * 1024 * 1024
 UPSTREAM_TIMEOUT = 60.0
+#: 错误响应前尽量排空请求体的读超时（秒）与上限：避免未读请求体导致 TCP RST 冲掉响应。
+REQUEST_DRAIN_TIMEOUT_S = 0.2
+MIN_REQUEST_DRAIN_BYTES = 64 * 1024
+#: 上游响应中允许回传给客户端的 header 白名单（其余全部丢弃）。
+FORWARDED_RESPONSE_HEADERS = ("Content-Type",)
 
 
 @dataclass(frozen=True)
@@ -73,7 +85,6 @@ class GatewayConfig:
                 raise ValueError(f"GATEWAY_PORT is not an integer: {raw_port!r}") from None
             if not 0 <= port <= 65535:
                 raise ValueError(f"GATEWAY_PORT out of range: {port}")
-        product_token = (source.get("PRODUCT_TOKEN") or "").strip() or DEMO_PRODUCT_TOKEN
         raw_upstream = (source.get("UPSTREAM_BASE_URL") or "").strip()
         upstream_base_url: str | None = None
         if raw_upstream:
@@ -81,6 +92,14 @@ class GatewayConfig:
             if parsed.scheme not in ("http", "https") or not parsed.netloc:
                 raise ValueError("UPSTREAM_BASE_URL must be an http:// or https:// URL")
             upstream_base_url = raw_upstream.rstrip("/")
+        product_token = (source.get("PRODUCT_TOKEN") or "").strip()
+        if not product_token:
+            if upstream_base_url is not None:
+                raise ValueError(
+                    "PRODUCT_TOKEN is required when UPSTREAM_BASE_URL is set "
+                    "(default demo token is only allowed in mock mode)"
+                )
+            product_token = DEMO_PRODUCT_TOKEN
         return cls(
             port=port,
             product_token=product_token,
@@ -91,6 +110,7 @@ class GatewayConfig:
 
     @property
     def uses_demo_token(self) -> bool:
+        """是否使用公开的 demo token（仅 mock 本地演示可行；上游模式缺 token 已在 from_env 拒绝）。"""
         return self.product_token == DEMO_PRODUCT_TOKEN
 
 
@@ -113,22 +133,55 @@ def _read_bounded(stream: Any, limit: int) -> bytes:
     return data
 
 
+def _secret_forms(secret: str) -> tuple[str, ...]:
+    """key 的原始文本形式与 JSON 转义形式（去重、长者优先，覆盖 ascii / 非 ascii 转义）。"""
+    forms = {secret, json.dumps(secret, ensure_ascii=True)[1:-1], json.dumps(secret, ensure_ascii=False)[1:-1]}
+    return tuple(sorted((form for form in forms if form), key=len, reverse=True))
+
+
+def _redact_text(text: str, secret: str | None) -> str:
+    """文本脱敏：替换 key 的原始形式与 JSON 转义形式。"""
+    if not secret:
+        return text
+    for form in _secret_forms(secret):
+        if form:
+            text = text.replace(form, "***")
+    return text
+
+
 def _redact_bytes(payload: bytes, secret: str | None) -> bytes:
-    """把上游响应体里可能回显的供应商 key 遮蔽掉（不依赖框架，纯 stdlib）。"""
+    """把上游响应体里可能回显的供应商 key（原始 / JSON 转义形式）遮蔽掉。"""
     if not secret:
         return payload
-    needle = secret.encode("utf-8")
-    if not needle:
-        return payload
-    return payload.replace(needle, b"***")
+    for form in _secret_forms(secret):
+        if not form:
+            continue
+        needle = form.encode("utf-8")
+        payload = payload.replace(needle, b"***")
+    return payload
+
+
+def _sanitize_upstream_headers(
+    headers: Mapping[str, str] | None, secret: str | None
+) -> dict[str, str]:
+    """只转发白名单响应头（当前仅 Content-Type），并去除控制字符 / 遮蔽 key。"""
+    safe: dict[str, str] = {}
+    if headers is None:
+        return safe
+    for name in FORWARDED_RESPONSE_HEADERS:
+        raw_value = headers.get(name)
+        if not raw_value:
+            continue
+        value = str(raw_value).split("\r", 1)[0].split("\n", 1)[0].strip()
+        value = _redact_text(value, secret)
+        if not value or len(value) > 256 or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            continue
+        safe[name] = value
+    return safe
 
 
 def _error_payload(error_type: str, message: str, code: int) -> dict[str, Any]:
     return {"error": {"message": message, "type": error_type, "code": code}}
-
-
-def _error_json_bytes(error_type: str, message: str, code: int) -> bytes:
-    return json.dumps(_error_payload(error_type, message, code), ensure_ascii=False).encode("utf-8")
 
 
 def _mock_completion() -> dict[str, Any]:
@@ -203,6 +256,27 @@ class GatewayHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self._dispatch()
 
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        """把 BaseHTTPRequestHandler 默认的 501（未知方法）统一转成 405 JSON。"""
+        if code == 501:
+            self._drain_request_body()
+            body = json.dumps(
+                _error_payload("method_not_allowed", "only POST is supported", 405),
+                ensure_ascii=False,
+            ).encode("utf-8")
+            try:
+                self.send_response(405)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Allow", "POST")
+                self.end_headers()
+                if getattr(self, "command", None) != "HEAD":
+                    self.wfile.write(body)
+            except OSError:
+                pass
+            return
+        super().send_error(code, message, explain)
+
     def _dispatch(self) -> None:
         method = self.command
         path = urlsplit(self.path).path
@@ -210,8 +284,10 @@ class GatewayHandler(BaseHTTPRequestHandler):
         self._response_status = 500
         try:
             if path != CHAT_PATH:
+                self._drain_request_body()
                 self._send_error_json(404, "not_found", "unknown path")
             elif method != "POST":
+                self._drain_request_body()
                 self._send_error_json(
                     405,
                     "method_not_allowed",
@@ -247,9 +323,42 @@ class GatewayHandler(BaseHTTPRequestHandler):
             return False
         return hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8"))
 
+    def _drain_request_body(self) -> None:
+        """有界排空未读请求体（仅丢弃、不解析），避免 Windows 上 RST 冲掉已写响应。"""
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            return
+        try:
+            length = int(raw_length)
+        except ValueError:
+            return
+        if length <= 0:
+            return
+        limit = max(MAX_REQUEST_BYTES, MIN_REQUEST_DRAIN_BYTES)
+        remaining = min(length, limit)
+        try:
+            previous_timeout = self.connection.gettimeout()
+        except OSError:
+            return
+        try:
+            self.connection.settimeout(REQUEST_DRAIN_TIMEOUT_S)
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 64 * 1024))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
+        finally:
+            try:
+                self.connection.settimeout(previous_timeout)
+            except OSError:
+                pass
+
     def _handle_chat(self) -> int:
         # 鉴权先于请求体解析与上游调用：未授权请求不泄露校验细节、不消耗上游额度。
         if not self._authorized():
+            self._drain_request_body()
             return self._send_error_json(
                 401,
                 "authentication_error",
@@ -266,6 +375,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         if length < 0:
             return self._send_error_json(400, "invalid_request_error", "invalid Content-Length header")
         if length > MAX_REQUEST_BYTES:
+            self._drain_request_body()
             return self._send_error_json(
                 413,
                 "payload_too_large",
@@ -283,6 +393,12 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 400,
                 "invalid_request_error",
                 "request body must be a JSON object with a non-empty messages array",
+            )
+        if body.get("stream"):
+            return self._send_error_json(
+                400,
+                "invalid_request_error",
+                "stream=true is not supported by this gateway prototype",
             )
         config = self._config
         if config.upstream_base_url is None:
@@ -313,28 +429,32 @@ class GatewayHandler(BaseHTTPRequestHandler):
         try:
             with _UPSTREAM_OPENER.open(request, timeout=UPSTREAM_TIMEOUT) as response:
                 status = int(getattr(response, "status", 200) or 200)
+                if not 200 <= status < 300:
+                    code = status if 400 <= status < 600 else 502
+                    message = (
+                        "upstream redirect refused"
+                        if 300 <= status < 400
+                        else "upstream returned an error"
+                    )
+                    return self._send_error_json(code, "upstream_error", message)
                 payload = _read_bounded(response, MAX_UPSTREAM_BYTES)
-                content_type = response.headers.get("Content-Type") or "application/json"
+                safe_headers = _sanitize_upstream_headers(response.headers, config.upstream_api_key)
         except urllib.error.HTTPError as exc:
             status = int(exc.code)
             try:
-                payload = _read_bounded(exc, MAX_UPSTREAM_BYTES)
-                content_type = (exc.headers.get("Content-Type") if exc.headers else None) or "application/json"
-            except (OSError, ValueError):
-                payload = b""
-                content_type = "application/json"
-            finally:
                 exc.close()
+            except (OSError, ValueError):
+                pass
             if 300 <= status < 400:
                 return self._send_error_json(502, "upstream_error", "upstream redirect refused")
-            if not payload:
-                payload = _error_json_bytes("upstream_error", "upstream returned an error", status)
-            payload = _redact_bytes(payload, config.upstream_api_key)
-            return self._send_raw(status, payload, content_type)
+            error_status = status if 400 <= status < 600 else 502
+            # 上游错误正文不回显：只返回通用错误体（状态码保留以便诊断）。
+            return self._send_error_json(error_status, "upstream_error", "upstream returned an error")
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError):
             # 不回显异常原文 / URL / header，避免任何凭据或内网信息泄漏。
             return self._send_error_json(502, "upstream_error", "upstream request failed")
         payload = _redact_bytes(payload, config.upstream_api_key)
+        content_type = safe_headers.get("Content-Type", "application/json")
         return self._send_raw(status, payload, content_type)
 
     # -- 响应与日志 -------------------------------------------------------- #
@@ -422,8 +542,8 @@ def main() -> int:
     print(f"managed gateway listening on http://{host}:{port} (mode={mode})", file=sys.stderr, flush=True)
     if config.uses_demo_token:
         print(
-            "warning: PRODUCT_TOKEN not set; using the built-in demo token "
-            "(local demo only; set PRODUCT_TOKEN in production)",
+            "warning: using the built-in demo PRODUCT_TOKEN "
+            "(allowed in mock mode for local demo only; set a strong PRODUCT_TOKEN before exposing)",
             file=sys.stderr,
             flush=True,
         )

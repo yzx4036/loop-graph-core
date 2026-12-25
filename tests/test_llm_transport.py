@@ -456,6 +456,59 @@ def test_build_llm_provider_none():
         llm.complete("node", {"x": 1})
 
 
+def test_load_config_defaults_to_mock():
+    config = load_config({})
+    assert config.provider == "mock"
+    assert config.api_key is None
+    assert config.base_url is None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["none", "NONE", " None ", "disabled", "DISABLED", " Disabled "],
+)
+def test_provider_none_normalized_across_entries(raw):
+    config = load_config({"LOOP_LLM_PROVIDER": raw})
+    assert config.provider == "none"
+    assert config.api_key is None
+    assert isinstance(chat_from_env({"LOOP_LLM_PROVIDER": raw}), DisabledChatLLM)
+    assert isinstance(build_llm(LLMConfig(provider=raw)), DisabledLLM)
+
+
+def test_build_llm_none_beats_injected_chat():
+    calls: list[str] = []
+
+    class RecordingChat:
+        def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
+            calls.append(system)
+            return '{"ok": true}'
+
+    llm = build_llm(LLMConfig(provider="none"), chat=RecordingChat())
+    assert isinstance(llm, DisabledLLM)
+    with pytest.raises(ProviderNotImplementedError, match="未启用 LLM"):
+        llm.complete("node", {})
+    assert calls == []
+
+
+def test_build_llm_rejects_unknown_provider():
+    with pytest.raises(LLMConfigError):
+        build_llm(LLMConfig(provider="nope"), chat=MockChatLLM())
+
+
+def test_disabled_error_does_not_leak_key():
+    secret = "sk-NONE-SECRET-987"
+    config = load_config({"LOOP_LLM_PROVIDER": "none", "LOOP_LLM_API_KEY": secret})
+    assert secret not in repr(config)
+    with pytest.raises(ProviderNotImplementedError) as info:
+        build_llm(config).complete("node", {})
+    assert secret not in str(info.value)
+    chat = chat_from_env({"LOOP_LLM_PROVIDER": "none", "LOOP_LLM_API_KEY": secret})
+    assert isinstance(chat, DisabledChatLLM)
+    with pytest.raises(ProviderNotImplementedError) as info:
+        chat.complete("system", "user")
+    assert secret not in str(info.value)
+
+
 def test_chat_from_env_defaults():
     assert isinstance(chat_from_env({}), MockChatLLM)
     chat = chat_from_env({"LOOP_LLM_API_KEY": "k"})

@@ -272,8 +272,17 @@ engine
 
 持久化落盘使用 v1 信封（对象类为 `{"schema_version": 1, "kind": "...", "payload": {...}}`，
 `history.json` 为 `{"schema_version": 1, "kind": "history", "items": [...]}`）；
-公共读取 API 解包后返回下列业务形状，无 `schema_version` 的 v0 裸对象/裸列表仍可读。
-信封细节与兼容矩阵见 [19-persistence-side-effects-adr.md](19-persistence-side-effects-adr.md) §8。
+公共读取 API 解包后返回下列业务形状。
+
+**v0 兼容与信封判别规则**：无 `schema_version` 的裸对象/裸列表按 v0 读取；带
+`schema_version` 的对象仅当 `kind` 属于已知框架信封 kind（`state` / `failure` /
+`snapshot_state` / `snapshot_diff` / `current` / `history`）或含 `payload` / `items`
+时才判为信封。因此 `{"schema_version": 7, "kind": "report"}` 仍按 v0 业务 state 读取；
+`{"schema_version": 1, "kind": "state"}`（缺 `payload`）按信封明确拒绝。
+**保留键冲突**：业务 state 若同时使用 `schema_version` 与 `kind` / `payload` / `items`
+（或 `kind` 取值命中已知框架信封 kind）会被按信封解释，须先迁移改名。
+信封细节与兼容矩阵见 [19-persistence-side-effects-adr.md](19-persistence-side-effects-adr.md) §8
+与迁移指南 M31。
 
 ### 3.1 `state.json`
 

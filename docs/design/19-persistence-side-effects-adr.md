@@ -43,6 +43,8 @@
 
 ## 4. 兼容矩阵（基线）
 
+> 口径：#54 立项时本矩阵是对未来的要求；实际 reader / envelope 在 #71 / 迭代 34 落地（见 §8）。
+
 | 写入版本 | 读取版本 | 结果 | 策略 |
 |---:|---:|---|---|
 | v0（无版本，当前） | 当前代码 | 可读 | 保持：按对象读取 |
@@ -125,17 +127,27 @@ python scripts/drill_side_effects.py --record docs/design/19-side-effects-drill.
 读取与拒绝规则（统一经 `store._unwrap_versioned`）：
 
 - **v0 兼容**：裸对象（state/failure/snapshot/current）或裸 list（history）按 v0
-  原样解包返回；读取不改写文件。v0 业务 state 自带 `schema_version` 键但不含信封
-  标记（`kind`/`payload`/`items`）时仍按 v0 返回；这三个键名与 `schema_version`
-  组合视为保留信封标记。
+  原样解包返回；读取不改写文件。
+- **信封判别规则**：对象同时带 `schema_version` 且满足以下之一才判为 v1/未来信封：
+  1. `kind` 属于已知框架信封 kind（`state` / `failure` / `snapshot_state` /
+     `snapshot_diff` / `current` / `history`）；或
+  2. 含 `payload` 或 `items` 正文字段。
+  因此旧业务 state `{"schema_version": 7, "kind": "report"}`（非已知信封 kind 且无
+  `payload`/`items`）仍按 v0 读取；而 `{"schema_version": 1, "kind": "state"}` 即使缺
+  `payload` 也判为信封并被明确拒绝。
+- **保留键冲突**：业务 state 若同时使用 `schema_version` 与 `kind` / `payload` / `items`
+  组合，会被按信封解释（版本不符、kind 不符或载荷形状错误 → `StoreError`）；`kind` 取值为
+  已知框架信封 kind 时一律按信封处理。此类业务 state 须在升级前迁移（改名避免保留键冲突）。
 - **v1**：`schema_version == 1` 且 `kind` 匹配、`payload`（history 为 `items`）类型正确
   时返回业务载荷。
 - **明确失败**：信封标记存在但 `schema_version` 非整数 / 布尔、未知版本（含 `999`
   等更高版本与 `0`/负数）、`kind` 不符、缺 `payload`/`items`、载荷形状错误、损坏
   JSON、无效 UTF-8 → 抛 `StoreError`；原文件保留、不静默清空、不自动修复。
-- **写入保护**：所有版本化对象在覆盖已有目标前执行同一信封校验；若目标已是未知高
-  版本、错 `kind`、坏载荷或损坏字节，直接 `StoreError` 且**不替换原文件**（读 v0
-  不写回；仅正常 save 才升级为 v1）。
+- **写入保护**：所有版本化对象在覆盖已有目标前执行同一信封校验与完整载荷语义校验
+  （read 侧与写侧共用 `_validate_semantic_payload`：`current` 的 `n` 须为正整数、
+  `history` 的 items 须全为对象）；若目标已是未知高版本、错 `kind`、坏载荷或损坏字节，
+  直接 `StoreError` 且**不替换原文件**（读 v0 不写回；仅正常 save 才升级为 v1）；
+  中断事务失败时保留 `.pending.json` 供恢复复检。
 - **范围边界**：本轮只覆盖上表对象；`gate.json`、`entry.json`、`artifacts.json`、
   快照事务日志 `.pending.json` 等其它原子 JSON 保持原格式（`save_json_atomic` 仍是裸
   JSON 写入器）。DAG 的 `schema_version` 独立，不受此信封影响。

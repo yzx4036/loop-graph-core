@@ -20,6 +20,7 @@ from loop_graph_core.store import (
     DIFF_FILE,
     FAILURE_FILE,
     HISTORY_FILE,
+    PENDING_FILE,
     SCHEMA_VERSION,
     STATE_FILE,
     StoreError,
@@ -28,6 +29,7 @@ from loop_graph_core.store import (
     load_history,
     load_snapshot,
     load_state,
+    restore_snapshot,
     save_failure,
     save_snapshot,
     save_state,
@@ -392,6 +394,117 @@ def test_v0_state_business_schema_version_key_is_preserved(tmp_path):
     raw = _read_json(directory / STATE_FILE)
     assert raw == {"schema_version": 1, "kind": "state", "payload": business}
     assert load_state(directory) == business
+
+
+def test_v0_state_with_schema_version_and_foreign_kind_is_readable(tmp_path):
+    directory = tmp_path / "thread"
+    directory.mkdir(parents=True)
+    path = directory / STATE_FILE
+    business = {"schema_version": 7, "kind": "report", "status": "done"}
+    _write_json(path, business)
+    before = path.read_bytes()
+
+    assert load_state(directory) == business
+    assert path.read_bytes() == before  # 读取不就地迁移/回写
+
+    # 写侧判别同口径：非信封的旧业务对象允许覆盖升级为 v1。
+    save_state(directory, {"status": "next"})
+    assert _read_json(path) == {"schema_version": 1, "kind": "state", "payload": {"status": "next"}}
+    assert load_state(directory) == {"status": "next"}
+
+
+@pytest.mark.parametrize(
+    ("data", "pattern"),
+    [
+        ({"schema_version": 7, "payload": "x"}, "schema_version"),
+        ({"schema_version": 7, "items": [1]}, "schema_version"),
+        ({"schema_version": 7, "kind": "report", "payload": {"x": 1}}, "schema_version"),
+        ({"schema_version": 7, "kind": "state"}, "schema_version"),
+        ({"schema_version": 1, "kind": "state"}, "payload"),
+    ],
+)
+def test_schema_version_with_envelope_markers_is_treated_as_envelope(tmp_path, data, pattern):
+    directory = tmp_path / "thread"
+    directory.mkdir()
+    path = directory / STATE_FILE
+    _write_json(path, data)
+    before = path.read_bytes()
+
+    with pytest.raises(StoreError, match=pattern):
+        load_state(directory)
+    assert path.read_bytes() == before  # 拒绝且不改写原文件
+
+
+@pytest.mark.parametrize("bad_payload", [{}, {"n": 0}, {"n": -1}, {"n": "1"}, {"n": True}])
+def test_write_guard_rejects_invalid_current_payload_and_preserves_bytes(tmp_path, bad_payload):
+    directory = tmp_path / "thread"
+    root = directory / "iterations"
+    root.mkdir(parents=True)
+    target = root / CURRENT_FILE
+    _write_json(target, {"schema_version": 1, "kind": "current", "payload": bad_payload})
+    before = target.read_bytes()
+
+    with pytest.raises(StoreError, match="正整数"):
+        save_snapshot(directory, {"status": "running", "phase": "work"}, clock=CLOCK)
+    assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "existing",
+    [
+        ["not-a-dict"],
+        {"schema_version": 1, "kind": "history", "items": [{"n": 1}, 3]},
+    ],
+)
+def test_write_guard_rejects_history_with_non_object_items_and_preserves_bytes(tmp_path, existing):
+    from loop_graph_core import store as store_module
+
+    directory = tmp_path / "thread"
+    root = directory / "iterations"
+    root.mkdir(parents=True)
+    target = root / HISTORY_FILE
+    _write_json(target, existing)
+    before = target.read_bytes()
+
+    with pytest.raises(StoreError, match="必须是对象列表"):
+        store_module._save_history(root, [{"n": 1}])
+    assert target.read_bytes() == before
+
+
+def test_snapshot_failure_on_invalid_current_keeps_pending_log_and_bytes(tmp_path):
+    directory = tmp_path / "thread"
+    root = directory / "iterations"
+    root.mkdir(parents=True)
+    target = root / CURRENT_FILE
+    _write_json(target, {"schema_version": 1, "kind": "current", "payload": {"n": 0}})
+    before = target.read_bytes()
+
+    with pytest.raises(StoreError, match="正整数"):
+        save_snapshot(directory, {"status": "running", "phase": "work"}, clock=CLOCK)
+    assert target.read_bytes() == before
+    pending = root / PENDING_FILE
+    assert pending.is_file()
+    pending_data = _read_json(pending)
+    assert pending_data["op"] == "snapshot"
+    assert pending_data["n"] == 1
+
+
+def test_rollback_failure_on_invalid_current_keeps_pending_log_and_bytes(tmp_path):
+    directory = tmp_path / "thread"
+    save_snapshot(directory, {"status": "running", "phase": "work"}, clock=CLOCK)
+    root = directory / "iterations"
+    target = root / CURRENT_FILE
+    _write_json(target, {"schema_version": 1, "kind": "current", "payload": {}})
+    before = target.read_bytes()
+
+    with pytest.raises(StoreError, match="正整数"):
+        restore_snapshot(directory, 1)
+    assert target.read_bytes() == before
+    pending = root / PENDING_FILE
+    assert pending.is_file()
+    pending_data = _read_json(pending)
+    assert pending_data["op"] == "rollback"
+    assert pending_data["n"] == 1
 
 
 @pytest.mark.parametrize("kind", ["state", "failure", "history", "current"])

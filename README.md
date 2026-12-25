@@ -18,8 +18,9 @@ LangGraph 优先、零依赖可降级的 **Python 迭代图框架**：
 - **会话编排**：run / resume（approve / reject / recover）、失败快照、自动审批、结果投影。
 - **LLM 接入**：结构化协议 + mock + 真实 transport（OpenAI 兼容 / Anthropic）+ `none`（显式禁用）；
   三种部署模式：`none` 无 LLM；`openai-compatible` 指向本地模型 / Ollama（本地无订阅）；
-  `openai-compatible` / 自有网关（服务端托管，key 不下发客户端）。推荐大众产品：`openai-compatible`
-  指向自有网关，供应商 key 仅服务端（见 [托管网关 ADR](docs/design/17-managed-gateway-adr.md)）。
+  `openai-compatible` / 自有网关（把 core 运行在服务端并指向网关或官方端点时，供应商 key
+  可只留在服务端、不下发用户端；这是部署方式，不是 provider 保证。推荐大众产品：
+  `openai-compatible` 指向自有网关，见 [托管网关 ADR](docs/design/17-managed-gateway-adr.md)）。
   错误分类与重试、流式输出。
 - **补丁工具链**：unified diff 解析、`-p1` 路径守卫、隔离沙箱、备份清单与安全回滚。
 - **测试基座**：确定性 AST 守卫、交互 fake。
@@ -29,8 +30,8 @@ LangGraph 优先、零依赖可降级的 **Python 迭代图框架**：
 **现在（PyPI 尚未启用）**：从 git tag 或 GitHub Release 附件安装：
 
 ```bash
-pip install "git+https://github.com/yzx4036/loop-graph-core@v0.3.5"  # 固定 tag；按需替换版本
-pip install "loop-graph-core[langgraph] @ git+https://github.com/yzx4036/loop-graph-core@v0.3.5"  # 可选：LangGraph 执行器
+pip install "git+https://github.com/yzx4036/loop-graph-core@v0.6.1"  # 固定 tag；按需替换版本
+pip install "loop-graph-core[langgraph] @ git+https://github.com/yzx4036/loop-graph-core@v0.6.1"  # 可选：LangGraph 执行器
 # 或：下载 Release 的 wheel / sdist 后 pip install <文件>
 ```
 
@@ -99,7 +100,7 @@ python -m pytest -q                                                      # 未�
 
 ## 状态
 
-当前已发布 **v0.3.5**；`0.4` 是未发布的开发线（并行分支、异常层级、覆盖率与类型检查门禁等，
+当前已发布 **v0.6.1**；`0.7` 是未发布的开发线（持久化 schema_version 信封、线程租户隔离等，
 见 [MIGRATION](docs/MIGRATION.md)）。
 `0.2.0` 是历史上的 API 冻结里程碑（稳定 / 实验分层，见 [design-freeze](docs/design/design-freeze.md) §3-C）；
 `0.x` 阶段 API 仍可调整，下游迁移与 CI 矩阵见 [05-milestones](docs/design/05-milestones.md)。

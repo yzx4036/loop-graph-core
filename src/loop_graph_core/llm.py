@@ -15,8 +15,9 @@
   的 `complete()` / `stream()` 立即抛 `ProviderNotImplementedError`，无需 API key。
 - `mock`：夹具 mock，永远不联网。
 - `openai-compatible` 指向本地模型（Ollama / LM Studio / vLLM）：本地无订阅。
-- `openai-compatible` / `anthropic` 指向自有网关或官方端点：服务端托管，
-  API key 不下发客户端。
+- `openai-compatible` / `anthropic`：把 core 部署在服务端进程并指向自有网关或官方端点时，
+  可避免把供应商 API key 下发到用户端；这是部署方式，不是 provider 保证（core 不区分
+  客户端 / 服务端，`chat_from_env` 会读取当前进程环境并把 key 放进请求认证头）。
 
 配置：
 
@@ -54,6 +55,12 @@ T = TypeVar("T")
 
 #: 支持的 provider 名（`disabled` 为 `none` 的别名，不在元组里）。
 PROVIDERS = ("mock", "none", "openai-compatible", "anthropic")
+
+
+def _normalize_provider(value: str | None) -> str:
+    """provider 名归一化：去首尾空白、转小写，并把别名 `disabled` 归一为 `none`。"""
+    provider = (value or "").strip().lower()
+    return "none" if provider == "disabled" else provider
 
 #: 缺省环境变量前缀（下游可参数化）。
 DEFAULT_ENV_PREFIX = "LOOP_LLM"
@@ -234,13 +241,13 @@ def load_config(env: Mapping[str, str], *, prefix: str = DEFAULT_ENV_PREFIX) -> 
     """从环境变量映射解析配置；默认 mock，非法值或非 mock/none 缺 key 抛 `LLMConfigError`。
 
     `provider=none`（或别名 `disabled`，归一为 `none`）合法且不要求 api_key。
+    provider 名统一经 `_normalize_provider`（strip + lower + 别名）归一。
     """
     names = env_names(prefix)
-    provider = env.get(names["provider"]) or "mock"
-    if provider == "disabled":
-        provider = "none"
+    raw_provider = env.get(names["provider"])
+    provider = _normalize_provider(raw_provider) or "mock"
     if provider not in PROVIDERS:
-        raise LLMConfigError(f"非法 provider：{provider!r}，合法值 {PROVIDERS}")
+        raise LLMConfigError(f"非法 provider：{raw_provider!r}，合法值 {PROVIDERS}")
 
     config = LLMConfig(
         provider=provider,
@@ -958,15 +965,13 @@ def chat_from_env(
     """
     source = os.environ if env is None else env
     names = env_names(prefix)
-    provider = (source.get(names["provider"]) or "").strip().lower()
+    provider = _normalize_provider(source.get(names["provider"]))
     api_key = (source.get(names["api_key"]) or "").strip()
     # G11：所有配置都读同一个来源（env），非法值显式报错，不静默回落。
     timeout = float(_env_number(names["timeout"], DEFAULT_LLM_TIMEOUT, float, env=source))
     max_retries = llm_max_retries(prefix, env=source)
     if not provider:
         provider = "openai-compatible" if api_key else "mock"
-    if provider == "disabled":
-        provider = "none"
     if provider == "mock":
         return MockChatLLM()
     if provider == "none":
@@ -1056,10 +1061,17 @@ def build_llm(
 ) -> LLM:
     """按配置构造 LLM：mock 返回 `MockLLM`（需注入 responses），
     `none` 返回 `DisabledLLM`（显式禁用），
-    其余 provider 返回「文本 transport + 结构化适配器」（chat 可显式注入，缺省读环境）。"""
-    if config.provider == "mock":
+    其余 provider 返回「文本 transport + 结构化适配器」（chat 可显式注入，缺省读环境）。
+
+    provider 名与 `load_config` / `chat_from_env` 共用 `_normalize_provider`；
+    显式 `none` / `disabled` 优先于注入的 `chat`（禁用即绝不调用 transport）。
+    """
+    provider = _normalize_provider(config.provider) or "mock"
+    if provider not in PROVIDERS:
+        raise LLMConfigError(f"非法 provider：{config.provider!r}，合法值 {PROVIDERS}")
+    if provider == "mock":
         return MockLLM(mock_responses or {})
-    if config.provider in ("none", "disabled"):
+    if provider == "none":
         return DisabledLLM(prefix=prefix)
     if chat is None:
         chat = chat_from_env(prefix=prefix)
