@@ -705,3 +705,9 @@ JSON 会逃出决策错误模型；诊断与观测可能把完整 prompt 落盘�
 ### 当前在途弃用
 
 无（0.4 线，2026-12-22 核对：`rg -n "DeprecationWarning" src/` 零匹配）。
+
+## M30（0.7.0.dev0，#54）
+
+- 新增 `docs/design/19-persistence-side-effects-adr.md`（持久化 schema 演进策略、兼容矩阵、外部副作用至少一次/幂等键语义）。
+- 新增 `scripts/drill_side_effects.py` 与读数 `docs/design/19-side-effects-drill.json`（崩溃窗口/重放幂等/损坏拒绝演练）。
+- 无破坏性 API 变更；未引入 state 信封强制迁移（后续按 ADR 实施 v0->v1）。

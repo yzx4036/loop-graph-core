@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -28,14 +29,22 @@ def _bootstrap_repo_paths() -> None:
 
     未执行 `pip install -e .` / `pip install -e examples/full_demo` 时，从仓库根
     直接跑 pytest 也能找到 `loop_graph_core` 与 `full_demo`；已安装环境保持兼容。
+    `PYTHONPATH` 同步补齐，使继承 `os.environ` 的子进程测试同样可导入仓库代码。
     """
+    entries: list[str] = []
     for relative in ("src", "examples"):
         candidate = _REPO_ROOT / relative
         if not candidate.is_dir():
             continue
         entry = str(candidate)
+        entries.append(entry)
         if entry not in sys.path:
             sys.path.insert(0, entry)
+    if entries:
+        current = [part for part in os.environ.get("PYTHONPATH", "").split(os.pathsep) if part]
+        missing = [entry for entry in entries if entry not in current]
+        if missing:
+            os.environ["PYTHONPATH"] = os.pathsep.join([*missing, *current])
 
 
 _bootstrap_repo_paths()

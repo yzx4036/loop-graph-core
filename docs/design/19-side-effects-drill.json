@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "issue": 54,
+  "all_ok": true,
+  "cases": [
+    {
+      "case": "atomic_state_write_crash_window",
+      "ok": true,
+      "before": {
+        "step": 1,
+        "status": "committed"
+      },
+      "after": {
+        "step": 1,
+        "status": "committed"
+      },
+      "unchanged": true
+    },
+    {
+      "case": "node_side_effect_before_commit",
+      "ok": true,
+      "side_effect_count": 1,
+      "state": {
+        "step": 0,
+        "applied": []
+      },
+      "state_advanced": false,
+      "risk": "at-least-once if retried without idempotency key"
+    },
+    {
+      "case": "idempotent_node_replay",
+      "ok": true,
+      "attempts": 3,
+      "side_effect_count": 1,
+      "side_effect_log": [
+        "charge:order-1"
+      ],
+      "state": {
+        "step": 1,
+        "applied_keys": [
+          "charge:order-1"
+        ]
+      },
+      "deduped": true
+    },
+    {
+      "case": "corrupt_state_rejected",
+      "ok": true,
+      "raised": "StoreError",
+      "file_still_exists": true,
+      "file_content_preserved": true
+    },
+    {
+      "case": "unknown_future_version_rejected",
+      "ok": true,
+      "schema_version": 999,
+      "supported": [
+        0,
+        1
+      ],
+      "rejected": true,
+      "note": "policy drill: real reader must reject unknown high version explicitly"
+    }
+  ]
+}
