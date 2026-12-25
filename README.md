@@ -16,7 +16,9 @@ LangGraph 优先、零依赖可降级的 **Python 迭代图框架**：
 - **会话编排**：run / resume（approve / reject / recover）、失败快照、自动审批、结果投影。
 - **LLM 接入**：结构化协议 + mock + 真实 transport（OpenAI 兼容 / Anthropic）+ `none`（显式禁用）；
   三种部署模式：`none` 无 LLM；`openai-compatible` 指向本地模型 / Ollama（本地无订阅）；
-  `openai-compatible` / 自有网关（服务端托管，key 不下发客户端）。错误分类与重试、流式输出。
+  `openai-compatible` / 自有网关（服务端托管，key 不下发客户端）。推荐大众产品：`openai-compatible`
+  指向自有网关，供应商 key 仅服务端（见 [托管网关 ADR](docs/design/17-managed-gateway-adr.md)）。
+  错误分类与重试、流式输出。
 - **补丁工具链**：unified diff 解析、`-p1` 路径守卫、隔离沙箱、备份清单与安全回滚。
 - **测试基座**：确定性 AST 守卫、交互 fake。
 

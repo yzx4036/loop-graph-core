@@ -35,6 +35,7 @@
 | [14-framework-config](design/14-framework-config.md) | 框架配置（环境变量、显式校验） | 下游开发者 |
 | [15-native-parallel-adr](design/15-native-parallel-adr.md) | 原生能力 ADR：并行 Go / interrupt·checkpointer No-Go、并行契约 | 维护者 |
 | [16-decision](design/16-decision.md) | 决策原语（题型、启发式 / LLM 判定） | 下游开发者 |
+| [17-managed-gateway-adr](design/17-managed-gateway-adr.md) | 免订阅托管网关 ADR（产品网关、信任边界、#43/#44 演进） | 维护者 |
 | [design-freeze](design/design-freeze.md) | 定案、已知差异、遗留项、门禁读数 | 所有人 |
 
 ## 其他

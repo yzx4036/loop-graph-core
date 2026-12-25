@@ -626,6 +626,27 @@ JSON 会逃出决策错误模型；诊断与观测可能把完整 prompt 落盘�
 
 **受影响 API 层**：实验（`toolkit.apply` 的 revert、`graph.dag` 的解析、`llm` transport 属性）。
 
+## 0.5 → 0.6【下一 minor，未发布】
+
+### M28 · 0.6 托管网关示例与 ADR（#69 / #43，无公共 API 变更）
+
+**改了什么**：新增 `examples/managed_gateway/`（纯标准库最小网关 + 客户端示例）与
+`docs/design/17-managed-gateway-adr.md`；核心运行时代码与公共 API 未改动。
+
+**为什么**：大众产品用户没有供应商订阅、也不应接触 key（#69）；同时给服务化（#43）留最小原型。
+
+**怎么改**：下游无需改代码。产品化部署时客户端继续用现有 `openai-compatible` provider，把
+`base_url` 指向自有网关、`api_key` 用产品 token；供应商 key / 订阅只在网关服务端配置
+（详见 ADR 17 与示例 README）。
+
+```diff
+- # 不要把供应商 key 下发到客户端
++ # 客户端：OpenAICompatLLM(base_url="https://<gateway>/v1", api_key="<product token>", ...)
++ # 服务端网关：持有 UPSTREAM_API_KEY（或订阅登录态）
+```
+
+**受影响 API 层**：无（仅示例与文档）。
+
 ## 弃用流程
 
 > 策略来源：design-freeze §3-C「弃用策略」与 §5「变更纪律」：0.x 内不静默删除；
