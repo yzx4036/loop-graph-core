@@ -3,6 +3,12 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.6.1 - 2026-12-23
+
+### Fixed
+
+- 修复 v0.6.0 tag Release workflow 的 ruff 门禁失败：移除 `examples/managed_gateway/server.py` 中未启用规则的冗余 `noqa`，并合并 `tests/test_tenant_isolation.py` 的嵌套 `with`（SIM117）。
+
 ## 0.6.0 - 2026-12-23
 
 ### Added

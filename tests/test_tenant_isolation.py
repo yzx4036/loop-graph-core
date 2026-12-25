@@ -175,9 +175,8 @@ def test_thread_and_repo_locks_are_isolated(tmp_path: Path, monkeypatch):
     lock_b = repo_lock_dir(tmp_path, tmp_path / "repo", app_dir=dir_b)
 
     # 持有 tenant-a 的线程锁与仓库锁时，tenant-b 的同名锁仍可立即获取。
-    with thread_lock(tdir_a), thread_lock(lock_a):
-        with thread_lock(tdir_b), thread_lock(lock_b):
-            pass
+    with thread_lock(tdir_a), thread_lock(lock_a), thread_lock(tdir_b), thread_lock(lock_b):
+        pass
 
 
 def test_state_size_guard_still_works_under_tenant_scope(tmp_path: Path):
