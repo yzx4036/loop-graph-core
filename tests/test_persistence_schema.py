@@ -377,3 +377,81 @@ def test_corrupt_snapshot_state_json_rejected(tmp_path):
     (snapshot_dir / STATE_FILE).write_text("{broken", encoding="utf-8")
     with pytest.raises(StoreError, match="不是合法 JSON"):
         load_snapshot(directory, 1)
+
+# --- Codex 对抗补强：写入保护 / v0 业务字段兼容 / 编码异常统一 ------------------
+
+
+def test_v0_state_business_schema_version_key_is_preserved(tmp_path):
+    directory = tmp_path / "thread"
+    directory.mkdir(parents=True)
+    business = {"schema_version": 7, "custom": "value"}
+    _write_json(directory / STATE_FILE, business)
+    assert load_state(directory) == business
+    # 正常 save 才升级为信封，业务字段保持在 payload 内。
+    save_state(directory, business)
+    raw = _read_json(directory / STATE_FILE)
+    assert raw == {"schema_version": 1, "kind": "state", "payload": business}
+    assert load_state(directory) == business
+
+
+@pytest.mark.parametrize("kind", ["state", "failure", "history", "current"])
+def test_write_refuses_to_overwrite_unknown_future_version(tmp_path, kind):
+    directory = tmp_path / "thread"
+    directory.mkdir(parents=True)
+    filename = {
+        "state": STATE_FILE,
+        "failure": FAILURE_FILE,
+        "history": HISTORY_FILE,
+        "current": CURRENT_FILE,
+    }[kind]
+    body_key = "items" if kind == "history" else "payload"
+    target = (directory / "iterations" / filename) if kind in ("history", "current") else (directory / filename)
+    if kind in ("history", "current"):
+        target.parent.mkdir(parents=True, exist_ok=True)
+    future = {"schema_version": 999, "kind": kind, body_key: [] if kind == "history" else {"n": 1}}
+    raw = json.dumps(future, ensure_ascii=False)
+    target.write_text(raw, encoding="utf-8")
+
+    if kind == "state":
+        with pytest.raises(StoreError, match="schema_version"):
+            save_state(directory, {"safe": True})
+    elif kind == "failure":
+        with pytest.raises(StoreError, match="schema_version"):
+            save_failure(directory, {"safe": True})
+    elif kind == "history":
+        with pytest.raises(StoreError, match="schema_version"):
+            save_snapshot(directory, {"status": "done"}, clock=CLOCK)
+    else:
+        with pytest.raises(StoreError, match="schema_version"):
+            save_snapshot(directory, {"status": "done"}, clock=CLOCK)
+    assert target.read_text(encoding="utf-8") == raw
+
+
+@pytest.mark.parametrize("target_path", ["state", "failure", "history", "current", "snapshot_state"])
+def test_invalid_utf8_raises_store_error_and_preserves_bytes(tmp_path, target_path):
+    directory = tmp_path / "thread"
+    directory.mkdir(parents=True)
+    if target_path in ("history", "current", "snapshot_state"):
+        root = directory / "iterations"
+        if target_path == "snapshot_state":
+            target = root / "1" / STATE_FILE
+        else:
+            target = root / {"history": HISTORY_FILE, "current": CURRENT_FILE}[target_path]
+    else:
+        target = directory / {"state": STATE_FILE, "failure": FAILURE_FILE}[target_path]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    bad = b"\xff\xfe{invalid"
+    target.write_bytes(bad)
+
+    with pytest.raises(StoreError):
+        if target_path == "state":
+            load_state(directory)
+        elif target_path == "failure":
+            load_failure(directory)
+        elif target_path == "history":
+            load_history(directory)
+        elif target_path == "current":
+            current_snapshot(directory)
+        else:
+            load_snapshot(directory, 1)
+    assert target.read_bytes() == bad

@@ -33,7 +33,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timezone
@@ -180,6 +180,28 @@ class ArtifactCommitError(RuntimeError, StorageFailure):
         return f"产物提交失败，未提交文件：{list(self.dirty)}"
 
 
+def _guard_versioned_write(target: Path, *, kind: str, expect: type, label: str) -> None:
+    """覆盖前检查已有目标：未知版本/坏形状/损坏文件明确失败且不替换。
+
+    v0 裸对象与同 kind 的 v1 信封允许覆盖；读到 v0 不在读侧回写，只有正常写入才升级。
+    """
+    if target.is_symlink():
+        raise StoreError(f"{label} 不得是符号链接：{target}")
+    if not target.exists():
+        return
+    if not target.is_file():
+        raise StoreError(f"{label} 必须是普通文件：{target}")
+    try:
+        text = target.read_text(encoding="utf-8")
+        existing = json.loads(text)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise StoreError(f"{label} 已有内容不可解析，拒绝覆盖：{target}（{exc}）") from exc
+    if _looks_like_versioned_envelope(existing):
+        _unwrap_versioned(existing, kind=kind, expect=expect, label=label, source=target)
+    else:
+        _check_payload_shape(existing, expect=expect, label=label, source=target)
+
+
 def _wrap_versioned(kind: str, payload: Any) -> dict[str, Any]:
     """把业务对象包成 v1 信封（`history` 用 `items`，其余用 `payload`）。"""
     body_key = "items" if kind == _KIND_HISTORY else "payload"
@@ -194,6 +216,17 @@ def _check_payload_shape(payload: Any, *, expect: type, label: str, source: Path
         raise StoreError(f"{label} 必须是对象列表：{source}")
 
 
+#: v0 业务 state 允许任意键；只有同时带 `schema_version` 与信封标记键才判定为信封。
+_ENVELOPE_MARKERS = frozenset({"kind", "payload", "items"})
+
+
+def _looks_like_versioned_envelope(data: Any) -> bool:
+    """区分 v1/未来信封与 v0 业务对象（业务对象可能自带 `schema_version` 键）。"""
+    return isinstance(data, dict) and "schema_version" in data and bool(
+        _ENVELOPE_MARKERS.intersection(data)
+    )
+
+
 def _unwrap_versioned(
     data: Any,
     *,
@@ -202,14 +235,14 @@ def _unwrap_versioned(
     label: str,
     source: Path,
 ) -> Any:
-    """解包持久化信封，兼容 v0 裸对象（无 `schema_version` 字段）。
+    """解包持久化信封，兼容 v0 裸对象。
 
     - v0 裸对象 / 列表：按 `expect` 校验后原样返回；
-    - v1 信封：`schema_version == SCHEMA_VERSION` 且 `kind` 匹配，返回载荷；
-    - 未知 / 未来高版本、非法版本、kind 不符、载荷形状错误：抛 `StoreError`
-      （明确失败，不静默清空、不自动改写原文件）。
+    - 信封（`schema_version` + `kind`/`payload`/`items` 标记）：v1 且 `kind`
+      匹配时返回载荷；未知/未来高版本、非法版本、kind 不符、载荷形状错误抛
+      `StoreError`（明确失败，不静默清空、不自动改写原文件）。
     """
-    if isinstance(data, dict) and "schema_version" in data:
+    if _looks_like_versioned_envelope(data):
         version = data.get("schema_version")
         if isinstance(version, bool) or not isinstance(version, int):
             raise StoreError(f"{label} 的 schema_version 非法：{version!r}（需要正整数）：{source}")
@@ -691,6 +724,7 @@ def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | No
                 os.fsync(fh.fileno())
             # 提交前复查受信根：进入检查之后被换成链接时不再提交（M4 的已声明边界）。
             trusted_root(directory)
+            _guard_versioned_write(target, kind=_KIND_STATE, expect=dict, label="state.json")
             try:
                 _replace_with_retry(tmp_path, target)
             except OSError as exc:
@@ -723,6 +757,8 @@ def load_state(directory: Path) -> dict[str, Any]:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
         raise StoreError(f"state.json 不存在：{path}") from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise StoreError(f"state.json 读取失败：{path}（{exc}）") from exc
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -894,7 +930,9 @@ def staged_artifacts(directory: Path, node: str) -> Iterator[Path]:
         pass
 
 
-def save_json_atomic(directory: Path, name: str, data: Any) -> Path:
+def save_json_atomic(
+    directory: Path, name: str, data: Any, *, version_guard: Callable[[Path], None] | None = None
+) -> Path:
     """原子写线程目录下的 JSON 文件：同目录临时文件 → fsync → `os.replace`。
 
     用于 `artifacts.json` 这类提交点文件：中途失败时旧文件保持完整、新文件不出现，
@@ -912,6 +950,8 @@ def save_json_atomic(directory: Path, name: str, data: Any) -> Path:
             os.fsync(handle.fileno())
         try:
             trusted_root(Path(directory))  # 提交前复查：检查后被换链则不再提交（M4）
+            if version_guard is not None:
+                version_guard(target)
             _replace_with_retry(tmp_path, target)
         except OSError as exc:
             raise StoreError(f"原子写替换失败（可能有读者持有句柄）：{target}（{exc}）") from exc
@@ -926,12 +966,26 @@ def _save_versioned_object(
     directory: Path, name: str, kind: str, payload: Mapping[str, Any]
 ) -> Path:
     """把对象包进 v1 信封后原子写（failure / 快照 state,diff / current）。"""
-    return save_json_atomic(directory, name, _wrap_versioned(kind, dict(payload)))
+    return save_json_atomic(
+        directory,
+        name,
+        _wrap_versioned(kind, dict(payload)),
+        version_guard=lambda target, k=kind, n=name: _guard_versioned_write(
+            target, kind=k, expect=dict, label=n
+        ),
+    )
 
 
 def _save_history(root: Path, history: list[dict[str, Any]]) -> Path:
     """把 history 摘要列表包进 v1 信封后原子写（`items` 键）。"""
-    return save_json_atomic(root, HISTORY_FILE, _wrap_versioned(_KIND_HISTORY, list(history)))
+    return save_json_atomic(
+        root,
+        HISTORY_FILE,
+        _wrap_versioned(_KIND_HISTORY, list(history)),
+        version_guard=lambda target: _guard_versioned_write(
+            target, kind=_KIND_HISTORY, expect=list, label=HISTORY_FILE
+        ),
+    )
 
 
 def save_failure(directory: Path, failure: Mapping[str, Any]) -> Path:
@@ -956,6 +1010,8 @@ def load_failure(directory: Path) -> dict[str, Any] | None:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise StoreError(f"failure.json 读取失败：{path}（{exc}）") from exc
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -1000,7 +1056,7 @@ def _read_json_regular(path: Path, label: str, *, default: Any) -> Any:
         raise StoreError(f"{label} 必须是普通文件：{path}")
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise StoreError(f"{label} 读取失败：{path}（{exc}）") from exc
     try:
         return json.loads(text)

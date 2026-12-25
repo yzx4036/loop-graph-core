@@ -124,13 +124,18 @@ python scripts/drill_side_effects.py --record docs/design/19-side-effects-drill.
 
 读取与拒绝规则（统一经 `store._unwrap_versioned`）：
 
-- **v0 兼容**：无 `schema_version` 字段的裸对象（state/failure/snapshot/current）或
-  裸 list（history）按 v0 原样解包返回；读取不改写文件。
+- **v0 兼容**：裸对象（state/failure/snapshot/current）或裸 list（history）按 v0
+  原样解包返回；读取不改写文件。v0 业务 state 自带 `schema_version` 键但不含信封
+  标记（`kind`/`payload`/`items`）时仍按 v0 返回；这三个键名与 `schema_version`
+  组合视为保留信封标记。
 - **v1**：`schema_version == 1` 且 `kind` 匹配、`payload`（history 为 `items`）类型正确
   时返回业务载荷。
-- **明确失败**：`schema_version` 非整数 / 布尔、未知版本（含 `999` 等更高版本与
-  `0`/负数）、`kind` 不符、缺 `payload`/`items`、载荷形状错误、损坏 JSON → 抛
-  `StoreError`；原文件保留、不静默清空、不自动修复。
+- **明确失败**：信封标记存在但 `schema_version` 非整数 / 布尔、未知版本（含 `999`
+  等更高版本与 `0`/负数）、`kind` 不符、缺 `payload`/`items`、载荷形状错误、损坏
+  JSON、无效 UTF-8 → 抛 `StoreError`；原文件保留、不静默清空、不自动修复。
+- **写入保护**：所有版本化对象在覆盖已有目标前执行同一信封校验；若目标已是未知高
+  版本、错 `kind`、坏载荷或损坏字节，直接 `StoreError` 且**不替换原文件**（读 v0
+  不写回；仅正常 save 才升级为 v1）。
 - **范围边界**：本轮只覆盖上表对象；`gate.json`、`entry.json`、`artifacts.json`、
   快照事务日志 `.pending.json` 等其它原子 JSON 保持原格式（`save_json_atomic` 仍是裸
   JSON 写入器）。DAG 的 `schema_version` 独立，不受此信封影响。

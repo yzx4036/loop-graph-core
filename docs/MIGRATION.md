@@ -731,8 +731,9 @@ JSON 会逃出决策错误模型；诊断与观测可能把完整 prompt 落盘�
 读取兼容 v0（无 `schema_version` 字段的裸对象 / 裸 list）；读到 v0 不回写、不就地迁移，
 下一次正常 `save_*` 才写 v1。未知或未来高版本（如 999）、非法版本（0/负数/非整数/
 布尔）、`kind` 不符、缺 `payload`/`items`、载荷形状错误、损坏 JSON → 抛 `StoreError`
-明确失败并保留原文件（不静默清空）。`gate.json` / `.pending.json` / `artifacts.json`
-等其它原子 JSON 不在本轮信封范围。
+明确失败并保留原文件（不静默清空）；无效 UTF-8 同样包装为 `StoreError`。覆盖写入
+已有版本化文件时也执行同一校验，未知高版本/损坏原文件不会被替换。`gate.json` /
+`.pending.json` / `artifacts.json` 等其它原子 JSON 不在本轮信封范围。
 
 **为什么**：state/history/current/snapshot/failure 此前无显式格式版本，破坏性演进时
 旧读取方无法显式拒绝新格式，也无法声明旧格式兼容边界（ADR 19 §2 缺口）。
