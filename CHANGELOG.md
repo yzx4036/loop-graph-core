@@ -3,6 +3,17 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.4.2 - 2026-12-23
+
+### Fixed
+
+- release workflow：SBOM 不再作为 Release asset 上传（`upload-release-assets: false`）；修复 v0.4.1 tag 链路因 `contents: write` 缺口导致的 SBOM 上传失败，本版用于验证发布链全链路。
+- 补丁漂移测试改为断言实际落地摘要；CI 控制台输出固定 UTF-8（减少 Windows 控制台编码噪音）。
+
+### Docs
+
+- 新增研发方向与变现预研文档（游戏/逆向/教师效率，含像素资产流水线方向细化）。
+
 ## 0.4.1 - 2026-12-23
 
 ### Fixed
