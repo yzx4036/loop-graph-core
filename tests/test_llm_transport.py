@@ -12,13 +12,18 @@ import pytest
 from loop_graph_core import llm as llm_mod
 from loop_graph_core.llm import (
     AnthropicLLM,
+    DisabledChatLLM,
+    DisabledLLM,
+    LLMConfig,
     LLMConfigError,
     LLMPermanentError,
     LLMResponseError,
     LLMTransientError,
     MockChatLLM,
     OpenAICompatLLM,
+    ProviderNotImplementedError,
     StructuredChatAdapter,
+    build_llm,
     chat_from_env,
     complete_structured,
     load_config,
@@ -423,12 +428,42 @@ def test_load_config_prefix():
         load_config({"LOOP_LLM_PROVIDER": "nope"})
 
 
+def test_load_config_provider_none():
+    config = load_config({"LOOP_LLM_PROVIDER": "none"})
+    assert config.provider == "none"
+    assert config.api_key is None
+
+    # 别名 disabled 归一为 none；不要求 API key。
+    assert load_config({"LOOP_LLM_PROVIDER": "disabled"}).provider == "none"
+    legacy = load_config({"GDW_LLM_PROVIDER": "disabled"}, prefix="GDW_LLM")
+    assert legacy.provider == "none"
+
+
+def test_chat_from_env_provider_none():
+    for value in ("none", "disabled"):
+        chat = chat_from_env({"LOOP_LLM_PROVIDER": value})
+        assert isinstance(chat, DisabledChatLLM)
+        with pytest.raises(ProviderNotImplementedError, match="未启用 LLM"):
+            chat.complete("s", "u")
+        with pytest.raises(ProviderNotImplementedError, match="未启用 LLM"):
+            chat.stream("s", "u")
+
+
+def test_build_llm_provider_none():
+    llm = build_llm(LLMConfig(provider="none"))
+    assert isinstance(llm, DisabledLLM)
+    with pytest.raises(ProviderNotImplementedError, match="未启用 LLM"):
+        llm.complete("node", {"x": 1})
+
+
 def test_chat_from_env_defaults():
     assert isinstance(chat_from_env({}), MockChatLLM)
     chat = chat_from_env({"LOOP_LLM_API_KEY": "k"})
     assert isinstance(chat, OpenAICompatLLM)
     with pytest.raises(LLMConfigError):
         chat_from_env({"LOOP_LLM_PROVIDER": "nope"})
+    with pytest.raises(LLMConfigError):
+        load_config({"LOOP_LLM_PROVIDER": "nope"})
 
 
 def test_complete_structured_retries_with_validation_error():

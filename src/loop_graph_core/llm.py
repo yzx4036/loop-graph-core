@@ -1,4 +1,4 @@
-"""LLM 接入：结构化协议 + mock + 真实 transport（OpenAI 兼容 / Anthropic）。
+"""LLM 接入：结构化协议 + mock + 真实 transport（OpenAI 兼容 / Anthropic）+ `none`（显式禁用）。
 
 分两层：
 
@@ -8,6 +8,15 @@
    `OpenAICompatLLM` / `AnthropicLLM` 用 urllib 直连（无 SDK），带错误分类、
    指数退避重试与 `Retry-After` 支持；`StructuredChatAdapter` 把 transport 适配回
    结构化协议（请求序列化成 JSON、回复解析成 JSON 对象）。
+
+`provider` 与部署模式：
+
+- `none`（别名 `disabled`）：显式禁用 LLM——`DisabledLLM` / `DisabledChatLLM`
+  的 `complete()` / `stream()` 立即抛 `ProviderNotImplementedError`，无需 API key。
+- `mock`：夹具 mock，永远不联网。
+- `openai-compatible` 指向本地模型（Ollama / LM Studio / vLLM）：本地无订阅。
+- `openai-compatible` / `anthropic` 指向自有网关或官方端点：服务端托管，
+  API key 不下发客户端。
 
 配置：
 
@@ -43,8 +52,8 @@ from .redact import redact_secrets
 
 T = TypeVar("T")
 
-#: 支持的 provider 名。
-PROVIDERS = ("mock", "openai-compatible", "anthropic")
+#: 支持的 provider 名（`disabled` 为 `none` 的别名，不在元组里）。
+PROVIDERS = ("mock", "none", "openai-compatible", "anthropic")
 
 #: 缺省环境变量前缀（下游可参数化）。
 DEFAULT_ENV_PREFIX = "LOOP_LLM"
@@ -133,6 +142,15 @@ ENV_API_KEY = env_names()["api_key"]
 ENV_MODEL = env_names()["model"]
 
 
+def _disabled_message(prefix: str = DEFAULT_ENV_PREFIX) -> str:
+    """`provider=none` 的可操作错误消息（点明如何启用）。"""
+    names = env_names(prefix)
+    return (
+        "provider 'none'：本部署未启用 LLM（显式禁用）；"
+        f"如需启用请配置 {names['provider']} 与 {names['api_key']}"
+    )
+
+
 # --------------------------------------------------------------------------- #
 # 结构化协议
 # --------------------------------------------------------------------------- #
@@ -213,9 +231,14 @@ def complete_structured(
 
 
 def load_config(env: Mapping[str, str], *, prefix: str = DEFAULT_ENV_PREFIX) -> LLMConfig:
-    """从环境变量映射解析配置；默认 mock，非法值或非 mock 缺 key 抛 `LLMConfigError`。"""
+    """从环境变量映射解析配置；默认 mock，非法值或非 mock/none 缺 key 抛 `LLMConfigError`。
+
+    `provider=none`（或别名 `disabled`，归一为 `none`）合法且不要求 api_key。
+    """
     names = env_names(prefix)
     provider = env.get(names["provider"]) or "mock"
+    if provider == "disabled":
+        provider = "none"
     if provider not in PROVIDERS:
         raise LLMConfigError(f"非法 provider：{provider!r}，合法值 {PROVIDERS}")
 
@@ -225,7 +248,7 @@ def load_config(env: Mapping[str, str], *, prefix: str = DEFAULT_ENV_PREFIX) -> 
         api_key=env.get(names["api_key"]) or None,
         model=env.get(names["model"]) or None,
     )
-    if config.provider != "mock" and not config.api_key:
+    if config.provider not in ("mock", "none") and not config.api_key:
         raise LLMConfigError(f"provider {config.provider!r} 缺少 {names['api_key']}")
     return config
 
@@ -273,6 +296,24 @@ class UnimplementedLLM:
     ) -> dict[str, Any]:
         del node_name, request, case_id
         raise ProviderNotImplementedError(f"provider {self.provider!r} 的 complete() 未实现")
+
+
+@dataclass(frozen=True)
+class DisabledLLM:
+    """显式禁用 LLM 的结构化占位：任何调用立即失败，绝不联网。"""
+
+    provider: str = "none"
+    prefix: str = DEFAULT_ENV_PREFIX
+
+    def complete(
+        self,
+        node_name: str,
+        request: Mapping[str, Any],
+        *,
+        case_id: str | None = None,
+    ) -> dict[str, Any]:
+        del node_name, request, case_id
+        raise ProviderNotImplementedError(_disabled_message(self.prefix))
 
 
 # --------------------------------------------------------------------------- #
@@ -881,6 +922,23 @@ class MockChatLLM:
         yield self.complete(system, user, json_mode=json_mode)
 
 
+class DisabledChatLLM:
+    """显式禁用 LLM 的文本 transport：`complete()` / `stream()` 立即失败，绝不联网。"""
+
+    name = "none"
+
+    def __init__(self, prefix: str = DEFAULT_ENV_PREFIX) -> None:
+        self._message = _disabled_message(prefix)
+
+    def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
+        del system, user, json_mode
+        raise ProviderNotImplementedError(self._message)
+
+    def stream(self, system: str, user: str, *, json_mode: bool = False) -> Iterator[str]:
+        del system, user, json_mode
+        raise ProviderNotImplementedError(self._message)
+
+
 def tag_of(system: str) -> str:
     """system 提示开头的 `[tag]`（节点名约定），没有则 `unknown`。"""
     match = re.search(r"\[([a-z_]+)\]", system)
@@ -895,6 +953,7 @@ def chat_from_env(
     """按环境变量构造文本 transport。
 
     provider 缺省：有 API key 时 `openai-compatible`，否则 `mock`。
+    显式 `none` / `disabled` 返回 `DisabledChatLLM`（归一为 `none`）；
     未知 provider 抛 `LLMConfigError`。
     """
     source = os.environ if env is None else env
@@ -906,8 +965,12 @@ def chat_from_env(
     max_retries = llm_max_retries(prefix, env=source)
     if not provider:
         provider = "openai-compatible" if api_key else "mock"
+    if provider == "disabled":
+        provider = "none"
     if provider == "mock":
         return MockChatLLM()
+    if provider == "none":
+        return DisabledChatLLM(prefix=prefix)
     if provider == "anthropic":
         return AnthropicLLM(
             api_key=api_key or (source.get("ANTHROPIC_API_KEY") or ""),
@@ -992,9 +1055,12 @@ def build_llm(
     prefix: str = DEFAULT_ENV_PREFIX,
 ) -> LLM:
     """按配置构造 LLM：mock 返回 `MockLLM`（需注入 responses），
+    `none` 返回 `DisabledLLM`（显式禁用），
     其余 provider 返回「文本 transport + 结构化适配器」（chat 可显式注入，缺省读环境）。"""
     if config.provider == "mock":
         return MockLLM(mock_responses or {})
+    if config.provider in ("none", "disabled"):
+        return DisabledLLM(prefix=prefix)
     if chat is None:
         chat = chat_from_env(prefix=prefix)
     return StructuredChatAdapter(chat)
