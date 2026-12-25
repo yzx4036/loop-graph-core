@@ -9,6 +9,6 @@ from __future__ import annotations
 
 from .store import tenant_app_dir, validate_tenant_id
 
-__version__ = "0.6.1"
+__version__ = "0.7.0.dev0"
 
 __all__ = ["__version__", "tenant_app_dir", "validate_tenant_id"]
