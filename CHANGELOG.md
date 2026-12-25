@@ -3,6 +3,13 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.5.0 - 2026-12-23
+
+### Added
+
+- LLM：新增同级 provider `none`（显式禁用，本地不绑定 LLM/订阅）；支持别名 `disabled` 归一为 `none`。`load_config`/`build_llm`/`chat_from_env` 显式支持，`none` 不要求 API key；未启用时 `DisabledLLM`/`DisabledChatLLM` 快速失败并给出可操作错误（不静默回落 mock）。默认 provider 选择行为不变（#68）。
+- 文档：补充三种部署模式说明（`none` 无 LLM；`openai-compatible` 指向本地模型/Ollama 本地无订阅；`openai-compatible`/自有网关由服务端托管，key 不下发客户端）。
+
 ## 0.4.2 - 2026-12-23
 
 ### Fixed
