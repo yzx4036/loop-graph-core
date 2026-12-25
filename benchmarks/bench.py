@@ -21,8 +21,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC = REPO_ROOT / "src"
@@ -32,16 +33,16 @@ for p in (SRC, EXAMPLES):
     if s not in sys.path:
         sys.path.insert(0, s)
 
-from loop_graph_core.graph import (  # noqa: E402
+from loop_graph_core.graph import (
     ENGINES,
     HAS_LANGGRAPH,
     GraphSpec,
     compile_graph,
     resolve_engine,
 )
-from loop_graph_core.graph.dag import DagSpec, NodeRegistry, build_graph  # noqa: E402
-from loop_graph_core.graph.state import merge_state  # noqa: E402
-from loop_graph_core.store import load_state, save_state, thread_dir  # noqa: E402
+from loop_graph_core.graph.dag import DagSpec, NodeRegistry, build_graph
+from loop_graph_core.graph.state import merge_state
+from loop_graph_core.store import load_state, save_state, thread_dir
 
 #: Macrobench 子进程缺省超时（秒）与输出摘要上限（字符）。
 MACRO_TIMEOUT_S = 60.0
@@ -53,6 +54,7 @@ def _git_commit() -> str | None:
     try:
         proc = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
+            check=False,
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
@@ -173,6 +175,7 @@ def bench_full_demo_macro(timeout: float = MACRO_TIMEOUT_S) -> dict[str, Any]:
     try:
         proc = subprocess.run(
             cmd,
+            check=False,
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,

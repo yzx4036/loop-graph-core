@@ -271,7 +271,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
     def _config(self) -> GatewayConfig:
         server = self.server
         if not isinstance(server, GatewayServer):
-            raise RuntimeError("gateway handler attached to unexpected server")
+            raise TypeError("gateway handler attached to unexpected server")
         return server.gateway_config
 
     # -- 方法分发 ---------------------------------------------------------- #

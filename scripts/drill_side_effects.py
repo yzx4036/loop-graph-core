@@ -21,7 +21,7 @@ SRC = REPO_ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from loop_graph_core.store import (  # noqa: E402
+from loop_graph_core.store import (
     SCHEMA_VERSION,
     StoreError,
     load_state,

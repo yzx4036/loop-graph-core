@@ -10,7 +10,6 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-
 from managed_gateway import server as gateway
 
 CHAT_PATH = "/v1/chat/completions"

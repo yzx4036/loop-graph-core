@@ -233,9 +233,10 @@ def _validate_semantic_payload(kind: str, payload: Any, *, label: str, source: P
         value = payload.get("n")
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise StoreError(f'{label} 非法（需要 {{"n": 正整数}}）：{source}')
-    elif kind == _KIND_HISTORY:
-        if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
-            raise StoreError(f"{label} 必须是对象列表：{source}")
+    elif kind == _KIND_HISTORY and (
+        not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload)
+    ):
+        raise StoreError(f"{label} 必须是对象列表：{source}")
 
 
 #: 框架已知的信封 kind：`schema_version` 搭配其中之一即判为信封（缺 payload 也拒绝）。

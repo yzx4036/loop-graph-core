@@ -25,6 +25,7 @@ def _load_script() -> ModuleType:
 def _run_script(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args],
+        check=False,
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
