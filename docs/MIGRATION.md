@@ -711,3 +711,39 @@ JSON 会逃出决策错误模型；诊断与观测可能把完整 prompt 落盘�
 - 新增 `docs/design/19-persistence-side-effects-adr.md`（持久化 schema 演进策略、兼容矩阵、外部副作用至少一次/幂等键语义）。
 - 新增 `scripts/drill_side_effects.py` 与读数 `docs/design/19-side-effects-drill.json`（崩溃窗口/重放幂等/损坏拒绝演练）。
 - 无破坏性 API 变更；未引入 state 信封强制迁移（后续按 ADR 实施 v0->v1）。
+
+## M31（0.7.0.dev0，#71 / 迭代 34）
+
+### M31 · 持久化对象引入 schema_version 信封（v0 兼容，v1 写入）
+
+**改了什么**：`store.SCHEMA_VERSION = 1`；以下落盘对象改为 v1 信封，公共 API 签名与
+返回的业务形状不变（`load_*` 解包 `payload` / `items`）：
+
+| 对象 | 路径 | v1 形状（kind） |
+|---|---|---|
+| state | `<thread>/state.json` | `{"schema_version":1,"kind":"state","payload":{...}}` |
+| failure | `<thread>/failure.json` | `{"schema_version":1,"kind":"failure","payload":{...}}` |
+| 快照 state | `iterations/<n>/state.json` | `{"schema_version":1,"kind":"snapshot_state","payload":{...}}` |
+| 快照 diff | `iterations/<n>/diff.json` | `{"schema_version":1,"kind":"snapshot_diff","payload":{...}}` |
+| 当前指针 | `iterations/current.json` | `{"schema_version":1,"kind":"current","payload":{"n":1}}` |
+| 快照索引 | `iterations/history.json` | `{"schema_version":1,"kind":"history","items":[...]}` |
+
+读取兼容 v0（无 `schema_version` 字段的裸对象 / 裸 list）；读到 v0 不回写、不就地迁移，
+下一次正常 `save_*` 才写 v1。未知或未来高版本（如 999）、非法版本（0/负数/非整数/
+布尔）、`kind` 不符、缺 `payload`/`items`、载荷形状错误、损坏 JSON → 抛 `StoreError`
+明确失败并保留原文件（不静默清空）。`gate.json` / `.pending.json` / `artifacts.json`
+等其它原子 JSON 不在本轮信封范围。
+
+**为什么**：state/history/current/snapshot/failure 此前无显式格式版本，破坏性演进时
+旧读取方无法显式拒绝新格式，也无法声明旧格式兼容边界（ADR 19 §2 缺口）。
+
+**怎么改**：
+- 下游不要直接 `json.loads` 这些文件；统一走 `load_state` / `load_failure` /
+  `load_history` / `load_snapshot` / `current_snapshot`。若确有外部脚本读裸文件，
+  需判断 `schema_version` 并按 `payload`（history 为 `items`）取值，同时保留 v0 分支。
+- 旧版框架（0.6 及之前）无法读取 v1 信封文件；升级前先升级读侧，不要降级写。
+- 不要手工把未知高版本的 `schema_version` 改低；请升级框架或人工迁移。
+- 兼容矩阵与落盘细节见 `docs/design/19-persistence-side-effects-adr.md` §8 与
+  `tests/test_persistence_schema.py`。
+
+**受影响 API 层**：稳定（`store` 的落盘格式；函数签名与返回业务形状不变）。

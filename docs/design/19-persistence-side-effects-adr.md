@@ -13,6 +13,8 @@
 
 ## 2. 当前持久化面（事实）
 
+> 下表是 ADR 立项时的 v0 基线；v0.7.0.dev0（#71 / 迭代 34）落地后的 v1 信封见 §8。
+
 | 对象 | 路径 | 形状（当前） | 写入方式 |
 |---|---|---|---|
 | 线程 state | `<thread>/state.json` | JSON 对象（业务 state；框架不强制业务键） | `save_state`：临时文件 + `os.replace` 原子提交；体积守卫 `MAX_STATE_BYTES` |
@@ -30,11 +32,12 @@
    - 新写入允许新增字段（additive）；读取方必须忽略未知字段（已有 `allowed_keys` 仅用于 state 业务校验，不用于持久化信封）。
    - 破坏性变更（删字段/改语义/改类型）必须引入显式 `schema_version` 并提供迁移函数；无迁移不得读取。
    - 未标版本的旧文件视为 `schema_version=0`（隐式 v0）。
-3. **建议信封（后续实现时采用，不在本次强制写入）**：
+3. **信封（迭代 34 已落地，见 §8）**：
    ```json
-   {"schema_version": 1, "payload": { /* 现有对象 */ }}
+   {"schema_version": 1, "kind": "<kind>", "payload": { /* 现有对象 */ }}
    ```
-   或对现有顶层对象新增可选 `"schema_version": 1`（additive）。选择以前者为迁移边界清晰方案；实施时需兼容读 v0 裸对象。
+   或对现有顶层对象新增可选 `"schema_version": 1`（additive）。选择前者（迁移边界
+   清晰方案）作为 v1；读取兼容 v0 裸对象 / 裸列表。
 4. **不可恢复数据**：校验失败/JSON 损坏/未知高版本 -> 抛 `StoreError`/`StateValidationError` 明确失败；**不静默清空、不自动覆盖**。运维侧保留原文件供人工处理。
 5. **命名空间**：格式版本独立于包版本；包版本可前进而格式版本不变。
 
@@ -83,4 +86,55 @@ python scripts/drill_side_effects.py --record docs/design/19-side-effects-drill.
 - ADR：本文。
 - 兼容矩阵：§4。
 - 故障演练脚本与读数：§6 + `scripts/drill_side_effects.py` + 记录文件。
-- 后续实现（非本次）：state 信封 schema_version、v0->v1 reader、迁移测试夹具。
+- 实施（已完成，见 §8）：state 信封 schema_version、v0->v1 reader、兼容矩阵测试
+  `tests/test_persistence_schema.py`。
+
+## 8. 实施状态（v0.7.0.dev0，#71 / 迭代 34）
+
+`store.SCHEMA_VERSION = 1`。以下持久化对象写入 v1 信封；读取兼容 v0（无
+`schema_version` 字段的裸对象 / 裸列表），读到 v0 不回写、不就地迁移，下一次正常
+`save_*` 才写 v1。公共 API 签名与返回的业务形状不变。
+
+| 对象 | 路径 | v1 信封（落盘） | kind | 读取入口 |
+|---|---|---|---|---|
+| state | `<thread>/state.json` | `{schema_version, kind, payload}` | `state` | `load_state`（返回业务 dict） |
+| failure | `<thread>/failure.json` | `{schema_version, kind, payload}` | `failure` | `load_failure`（返回业务 dict / 缺失 None） |
+| 快照 state | `iterations/<n>/state.json` | `{schema_version, kind, payload}` | `snapshot_state` | `load_snapshot`（返回业务 dict） |
+| 快照 diff | `iterations/<n>/diff.json` | `{schema_version, kind, payload}` | `snapshot_diff` | 无公共读取函数（写出时包信封） |
+| 当前指针 | `iterations/current.json` | `{schema_version, kind, payload}`，payload=`{"n": int}` | `current` | `current_snapshot`（返回 int / None） |
+| 快照索引 | `iterations/history.json` | `{schema_version, kind, items}`，items=`[{...}]` | `history` | `load_history`（返回 list） |
+
+落盘示例：
+
+```json
+{
+  "schema_version": 1,
+  "kind": "state",
+  "payload": {"status": "awaiting_approval", "phase": "gate", "n": 1}
+}
+```
+
+```json
+{
+  "schema_version": 1,
+  "kind": "history",
+  "items": [{"n": 1, "phase": "gate", "timestamp": "2026-12-25T03:00:00+00:00"}]
+}
+```
+
+读取与拒绝规则（统一经 `store._unwrap_versioned`）：
+
+- **v0 兼容**：无 `schema_version` 字段的裸对象（state/failure/snapshot/current）或
+  裸 list（history）按 v0 原样解包返回；读取不改写文件。
+- **v1**：`schema_version == 1` 且 `kind` 匹配、`payload`（history 为 `items`）类型正确
+  时返回业务载荷。
+- **明确失败**：`schema_version` 非整数 / 布尔、未知版本（含 `999` 等更高版本与
+  `0`/负数）、`kind` 不符、缺 `payload`/`items`、载荷形状错误、损坏 JSON → 抛
+  `StoreError`；原文件保留、不静默清空、不自动修复。
+- **范围边界**：本轮只覆盖上表对象；`gate.json`、`entry.json`、`artifacts.json`、
+  快照事务日志 `.pending.json` 等其它原子 JSON 保持原格式（`save_json_atomic` 仍是裸
+  JSON 写入器）。DAG 的 `schema_version` 独立，不受此信封影响。
+
+验证：`tests/test_persistence_schema.py` 覆盖 v0/v1 兼容矩阵、未知/非法版本、损坏
+JSON 与各对象 roundtrip；`scripts/drill_side_effects.py` 的
+`unknown_future_version_rejected` 改为调用真实 reader 演练。

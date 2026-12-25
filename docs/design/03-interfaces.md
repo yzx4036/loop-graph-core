@@ -270,6 +270,11 @@ engine
 
 ## 3. JSON 形状
 
+持久化落盘使用 v1 信封（对象类为 `{"schema_version": 1, "kind": "...", "payload": {...}}`，
+`history.json` 为 `{"schema_version": 1, "kind": "history", "items": [...]}`）；
+公共读取 API 解包后返回下列业务形状，无 `schema_version` 的 v0 裸对象/裸列表仍可读。
+信封细节与兼容矩阵见 [19-persistence-side-effects-adr.md](19-persistence-side-effects-adr.md) §8。
+
 ### 3.1 `state.json`
 
 任意 JSON 对象（下游 schema）。框架维护 `phase`（字符串）与 `events`（字符串列表）；

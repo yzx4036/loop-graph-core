@@ -125,6 +125,17 @@ DIFF_FILE = "diff.json"
 HISTORY_FILE = "history.json"
 CURRENT_FILE = "current.json"
 
+#: 持久化对象（state / failure / 快照 / 索引）的 schema 版本。
+#: v0 = 无 `schema_version` 字段的旧裸对象；v1 = 显式信封（`_wrap_versioned`）。
+SCHEMA_VERSION = 1
+#: 信封 `kind` 标记：区分对象用途，读取时校验，避免串读。
+_KIND_STATE = "state"
+_KIND_FAILURE = "failure"
+_KIND_SNAPSHOT_STATE = "snapshot_state"
+_KIND_SNAPSHOT_DIFF = "snapshot_diff"
+_KIND_CURRENT = "current"
+_KIND_HISTORY = "history"
+
 
 class StoreError(RuntimeError, StorageFailure):
     """存储层运行错误（目录 / 读写 / 锁环境变量非法）。"""
@@ -167,6 +178,60 @@ class ArtifactCommitError(RuntimeError, StorageFailure):
 
     def __str__(self) -> str:
         return f"产物提交失败，未提交文件：{list(self.dirty)}"
+
+
+def _wrap_versioned(kind: str, payload: Any) -> dict[str, Any]:
+    """把业务对象包成 v1 信封（`history` 用 `items`，其余用 `payload`）。"""
+    body_key = "items" if kind == _KIND_HISTORY else "payload"
+    return {"schema_version": SCHEMA_VERSION, "kind": kind, body_key: payload}
+
+
+def _check_payload_shape(payload: Any, *, expect: type, label: str, source: Path) -> None:
+    """校验解包后的业务载荷形状（对象或列表）。"""
+    if expect is dict and not isinstance(payload, dict):
+        raise StoreError(f"{label} 顶层必须是对象：{source}")
+    if expect is list and not isinstance(payload, list):
+        raise StoreError(f"{label} 必须是对象列表：{source}")
+
+
+def _unwrap_versioned(
+    data: Any,
+    *,
+    kind: str,
+    expect: type,
+    label: str,
+    source: Path,
+) -> Any:
+    """解包持久化信封，兼容 v0 裸对象（无 `schema_version` 字段）。
+
+    - v0 裸对象 / 列表：按 `expect` 校验后原样返回；
+    - v1 信封：`schema_version == SCHEMA_VERSION` 且 `kind` 匹配，返回载荷；
+    - 未知 / 未来高版本、非法版本、kind 不符、载荷形状错误：抛 `StoreError`
+      （明确失败，不静默清空、不自动改写原文件）。
+    """
+    if isinstance(data, dict) and "schema_version" in data:
+        version = data.get("schema_version")
+        if isinstance(version, bool) or not isinstance(version, int):
+            raise StoreError(f"{label} 的 schema_version 非法：{version!r}（需要正整数）：{source}")
+        if version > SCHEMA_VERSION:
+            raise StoreError(
+                f"{label} 的 schema_version={version} 高于支持版本 {SCHEMA_VERSION}（请升级框架）：{source}"
+            )
+        if version != SCHEMA_VERSION:
+            raise StoreError(
+                f"{label} 的 schema_version 不受支持：{version}（支持 {SCHEMA_VERSION}）：{source}"
+            )
+        actual_kind = data.get("kind")
+        if actual_kind != kind:
+            raise StoreError(f"{label} 信封 kind 不符：{actual_kind!r}（期望 {kind!r}）：{source}")
+        body_key = "items" if expect is list else "payload"
+        if body_key not in data:
+            raise StoreError(f"{label} 信封缺少 {body_key!r} 字段：{source}")
+        payload = data[body_key]
+        _check_payload_shape(payload, expect=expect, label=label, source=source)
+        return payload
+    _check_payload_shape(data, expect=expect, label=label, source=source)
+    return data
 
 
 def validate_thread_id(thread_id: str) -> str:
@@ -594,15 +659,16 @@ def _fsync_dir(directory: Path) -> bool:
 
 
 def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | None = None) -> None:
-    """原子写 `state.json`：同目录临时文件 → fsync → `os.replace`。
+    """原子写 `state.json`（v1 信封）：同目录临时文件 → fsync → `os.replace`。
 
-    R-12 体积守卫：序列化后按 UTF-8 字节数计，超过上限（缺省 `MAX_STATE_BYTES`
+    R-12 体积守卫：序列化后的信封按 UTF-8 字节数计，超过上限（缺省 `MAX_STATE_BYTES`
     = 256 KB，可经 `max_bytes` 收紧/放宽）抛 `StateTooLargeError`，不写临时文件、
     不 `os.replace`，旧 `state.json` 保持不变。其余失败同样清理临时文件、保留旧文件。
     """
     directory = trusted_root(Path(directory))
     started = time.perf_counter()
-    payload = json.dumps(dict(state), ensure_ascii=False, indent=2) + "\n"
+    envelope = _wrap_versioned(_KIND_STATE, dict(state))
+    payload = json.dumps(envelope, ensure_ascii=False, indent=2) + "\n"
     size = len(payload.encode("utf-8"))
     limit = MAX_STATE_BYTES if max_bytes is None else max_bytes
     try:
@@ -645,9 +711,10 @@ def save_state(directory: Path, state: Mapping[str, Any], *, max_bytes: int | No
 
 
 def load_state(directory: Path) -> dict[str, Any]:
-    """读回 `state.json`；不存在或不是合法 JSON 对象时抛 `StoreError`。
+    """读回 `state.json` 的业务 state dict；不存在/损坏/未知版本抛 `StoreError`。
 
-    `state.json` 自身是符号链接时拒绝（不跟随，S03）。
+    兼容 v0 裸对象与 v1 信封（解包 `payload`）；`state.json` 自身是符号链接时拒绝
+    （不跟随，S03）。读到 v0 不回写、不就地迁移。
     """
     path = trusted_root(Path(directory)) / STATE_FILE
     if path.is_symlink():
@@ -660,9 +727,7 @@ def load_state(directory: Path) -> dict[str, Any]:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise StoreError(f"state.json 不是合法 JSON：{path}") from exc
-    if not isinstance(data, dict):
-        raise StoreError(f"state.json 顶层必须是对象：{path}")
-    return data
+    return _unwrap_versioned(data, kind=_KIND_STATE, expect=dict, label="state.json", source=path)
 
 
 def safe_path(root: Path, relative: str) -> Path:
@@ -857,19 +922,32 @@ def save_json_atomic(directory: Path, name: str, data: Any) -> Path:
     return target
 
 
+def _save_versioned_object(
+    directory: Path, name: str, kind: str, payload: Mapping[str, Any]
+) -> Path:
+    """把对象包进 v1 信封后原子写（failure / 快照 state,diff / current）。"""
+    return save_json_atomic(directory, name, _wrap_versioned(kind, dict(payload)))
+
+
+def _save_history(root: Path, history: list[dict[str, Any]]) -> Path:
+    """把 history 摘要列表包进 v1 信封后原子写（`items` 键）。"""
+    return save_json_atomic(root, HISTORY_FILE, _wrap_versioned(_KIND_HISTORY, list(history)))
+
+
 def save_failure(directory: Path, failure: Mapping[str, Any]) -> Path:
-    """原子写 `failure.json`（与 `save_json_atomic` 同一实现）：返回目标路径。
+    """原子写 `failure.json`（v1 信封）：返回目标路径。
 
     失败快照只是诊断：恢复以 `state.json` 为准（02-graph §7），因此写入失败
     不得掩盖原始错误，调用方负责吞掉异常。
     """
-    return save_json_atomic(directory, FAILURE_FILE, failure)
+    return _save_versioned_object(directory, FAILURE_FILE, _KIND_FAILURE, failure)
 
 
 def load_failure(directory: Path) -> dict[str, Any] | None:
-    """读回 `failure.json`：不存在返回 None；损坏抛 `StoreError`。
+    """读回 `failure.json` 的业务对象：不存在返回 None；损坏/未知版本抛 `StoreError`。
 
-    `failure.json` 自身是符号链接时拒绝（不跟随，S03）。
+    兼容 v0 裸对象与 v1 信封（解包 `payload`）；`failure.json` 自身是符号链接时
+    拒绝（不跟随，S03）。
     """
     path = trusted_root(Path(directory)) / FAILURE_FILE
     if path.is_symlink():
@@ -882,9 +960,7 @@ def load_failure(directory: Path) -> dict[str, Any] | None:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise StoreError(f"failure.json 不是合法 JSON：{path}") from exc
-    if not isinstance(data, dict):
-        raise StoreError(f"failure.json 顶层必须是对象：{path}")
-    return data
+    return _unwrap_versioned(data, kind=_KIND_FAILURE, expect=dict, label="failure.json", source=path)
 
 
 # --- 迭代快照与回滚（R-06 / D-04，02-graph §6）---------------------------------
@@ -984,13 +1060,13 @@ def finish_pending(directory: Path) -> None:
         history = pending.get("history")
         if not isinstance(history, list) or any(not isinstance(item, dict) for item in history):
             raise StoreError(f"快照事务日志非法（history）：{root / PENDING_FILE}")
-        save_json_atomic(root, HISTORY_FILE, history)
-        save_json_atomic(root, CURRENT_FILE, {"n": n})
+        _save_history(root, history)
+        _save_versioned_object(root, CURRENT_FILE, _KIND_CURRENT, {"n": n})
     elif op == "rollback":
         restored = dict(load_snapshot(directory, n))
         restored["status"] = "awaiting_approval"
         save_state(directory, restored)
-        save_json_atomic(root, CURRENT_FILE, {"n": n})
+        _save_versioned_object(root, CURRENT_FILE, _KIND_CURRENT, {"n": n})
     else:
         raise StoreError(f"快照事务日志非法（op）：{op!r}")
     (root / PENDING_FILE).unlink(missing_ok=True)
@@ -1039,17 +1115,27 @@ def current_snapshot(directory: Path) -> int | None:
             and (root / str(n)).is_dir()
         ):
             return n
-    data = _read_json_regular(root / CURRENT_FILE, "current.json", default=None)
-    if data is None:
+    raw = _read_json_regular(root / CURRENT_FILE, "current.json", default=None)
+    if raw is None:
         return None
-    value = data.get("n") if isinstance(data, Mapping) else None
+    data = _unwrap_versioned(
+        raw,
+        kind=_KIND_CURRENT,
+        expect=dict,
+        label="current.json",
+        source=root / CURRENT_FILE,
+    )
+    value = data.get("n")
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise StoreError(f"current.json 非法（需要 {{\"n\": 正整数}}）：{root / CURRENT_FILE}")
     return value
 
 
 def load_snapshot(directory: Path, n: int) -> dict[str, Any]:
-    """读第 n 轮快照 `iterations/<n>/state.json`；不存在 / 损坏 / 链接抛 `StoreError`。"""
+    """读第 n 轮快照 `iterations/<n>/state.json`；不存在 / 损坏 / 链接抛 `StoreError`。
+
+    兼容 v0 裸对象与 v1 信封（解包 `payload`）。
+    """
     if isinstance(n, bool) or not isinstance(n, int) or n < 1:
         raise StoreError(f"非法快照编号：{n!r}（需要正整数）")
     snapshot_dir = _snapshot_root(directory) / str(n)
@@ -1058,18 +1144,23 @@ def load_snapshot(directory: Path, n: int) -> dict[str, Any]:
     if not snapshot_dir.is_dir():
         raise StoreError(f"快照不存在：{snapshot_dir}")
     state_path = snapshot_dir / STATE_FILE
-    data = _read_json_regular(state_path, "快照 state.json", default=None)
-    if data is None:
+    raw = _read_json_regular(state_path, "快照 state.json", default=None)
+    if raw is None:
         raise StoreError(f"快照 state.json 不存在：{state_path}")
-    if not isinstance(data, dict):
-        raise StoreError(f"快照 state.json 顶层必须是对象：{state_path}")
-    return data
+    return _unwrap_versioned(
+        raw,
+        kind=_KIND_SNAPSHOT_STATE,
+        expect=dict,
+        label="快照 state.json",
+        source=state_path,
+    )
 
 
 def load_history(directory: Path) -> list[dict[str, Any]]:
-    """读迭代摘要列表；不存在返回空列表，损坏 / 链接抛错。
+    """读迭代摘要列表；不存在返回空列表，损坏/未知版本/链接抛错。
 
-    有未完成快照事务且快照已发布时，返回事务日志里的完整索引（读者无需等写方恢复）。
+    兼容 v0 裸 list 与 v1 信封（解包 `items`）。有未完成快照事务且快照已发布时，
+    返回事务日志里的完整索引（读者无需等写方恢复）。
     """
     root = _snapshot_root(directory)
     pending = _read_pending(root)
@@ -1086,8 +1177,15 @@ def load_history(directory: Path) -> list[dict[str, Any]]:
             and all(isinstance(item, dict) for item in history)
         ):
             return history
-    data = _read_json_regular(root / HISTORY_FILE, "history.json", default=[])
-    if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+    raw = _read_json_regular(root / HISTORY_FILE, "history.json", default=[])
+    data = _unwrap_versioned(
+        raw,
+        kind=_KIND_HISTORY,
+        expect=list,
+        label="history.json",
+        source=root / HISTORY_FILE,
+    )
+    if any(not isinstance(item, dict) for item in data):
         raise StoreError(f"history.json 必须是对象列表：{root / HISTORY_FILE}")
     return data
 
@@ -1157,9 +1255,10 @@ def save_snapshot(
 
     try:
         payload = dict(state)
-        save_json_atomic(staging, STATE_FILE, payload)
+        _save_versioned_object(staging, STATE_FILE, _KIND_SNAPSHOT_STATE, payload)
         previous = load_snapshot(directory, n - 1) if n > 1 else {}
-        save_json_atomic(staging, DIFF_FILE, diff_states(previous, payload))
+        diff = diff_states(previous, payload)
+        _save_versioned_object(staging, DIFF_FILE, _KIND_SNAPSHOT_DIFF, diff)
         history = load_history(directory)
         history.append(
             {
@@ -1183,8 +1282,8 @@ def save_snapshot(
         raise
 
     # 已发布：登记索引。失败时日志保留，读者与下一次写方都能恢复出完整视图。
-    save_json_atomic(root, HISTORY_FILE, history)
-    save_json_atomic(root, CURRENT_FILE, {"n": n})
+    _save_history(root, history)
+    _save_versioned_object(root, CURRENT_FILE, _KIND_CURRENT, {"n": n})
     (root / PENDING_FILE).unlink(missing_ok=True)
     return n
 
@@ -1208,7 +1307,7 @@ def restore_snapshot(directory: Path, n: int) -> dict[str, Any]:
     restored["status"] = "awaiting_approval"
     save_json_atomic(root, PENDING_FILE, {"op": "rollback", "n": n})
     save_state(directory, restored)
-    save_json_atomic(root, CURRENT_FILE, {"n": n})
+    _save_versioned_object(root, CURRENT_FILE, _KIND_CURRENT, {"n": n})
     (root / PENDING_FILE).unlink(missing_ok=True)
     return restored
 

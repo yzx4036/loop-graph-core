@@ -55,11 +55,12 @@
       "ok": true,
       "schema_version": 999,
       "supported": [
-        0,
         1
       ],
       "rejected": true,
-      "note": "policy drill: real reader must reject unknown high version explicitly"
+      "raised": "StoreError",
+      "file_still_exists": true,
+      "file_content_preserved": true
     }
   ]
 }

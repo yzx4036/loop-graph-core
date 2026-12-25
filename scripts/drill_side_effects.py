@@ -21,7 +21,13 @@ SRC = REPO_ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from loop_graph_core.store import load_state, save_state, thread_dir  # noqa: E402
+from loop_graph_core.store import (  # noqa: E402
+    SCHEMA_VERSION,
+    StoreError,
+    load_state,
+    save_state,
+    thread_dir,
+)
 
 
 def _ok(name: str, **data: Any) -> dict[str, Any]:
@@ -125,18 +131,31 @@ def case_corrupt_state_rejected() -> dict[str, Any]:
 
 
 def case_unknown_future_version_rejected() -> dict[str, Any]:
-    """策略演练：未来高版本信封应被拒绝（当前无版本字段，演练判定逻辑）。"""
-    payload = {"schema_version": 999, "payload": {"step": 1}}
-    version = payload.get("schema_version", 0)
-    supported = {0, 1}
-    rejected = version not in supported
-    return _ok(
-        "unknown_future_version_rejected",
-        schema_version=version,
-        supported=sorted(supported),
-        rejected=rejected,
-        note="policy drill: real reader must reject unknown high version explicitly",
-    )
+    """未知未来高版本信封被真实 reader 拒绝（StoreError），不静默清空。"""
+    with tempfile.TemporaryDirectory() as td:
+        d = thread_dir(Path(td), "t-5")
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / "state.json"
+        payload = {"schema_version": 999, "kind": "state", "payload": {"step": 1}}
+        text = json.dumps(payload, ensure_ascii=False)
+        p.write_text(text, encoding="utf-8")
+        try:
+            load_state(d)
+            return {
+                "case": "unknown_future_version_rejected",
+                "ok": False,
+                "error": "unknown schema_version should have raised StoreError",
+            }
+        except StoreError as exc:
+            return _ok(
+                "unknown_future_version_rejected",
+                schema_version=payload["schema_version"],
+                supported=[SCHEMA_VERSION],
+                rejected=True,
+                raised=type(exc).__name__,
+                file_still_exists=p.exists(),
+                file_content_preserved=p.read_text(encoding="utf-8") == text,
+            )
 
 
 def main(argv: list[str] | None = None) -> int:
