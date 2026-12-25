@@ -177,6 +177,40 @@ def test_main_rejects_upstream_mode_without_product_token(monkeypatch, capsys):
     assert "PRODUCT_TOKEN" in captured.err
 
 
+def test_demo_token_rejected_in_upstream_mode(monkeypatch, capsys):
+    with pytest.raises(ValueError, match="PRODUCT_TOKEN"):
+        gateway.GatewayConfig.from_env(
+            {"UPSTREAM_BASE_URL": "http://127.0.0.1:9/v1", "PRODUCT_TOKEN": gateway.DEMO_PRODUCT_TOKEN}
+        )
+    with pytest.raises(ValueError, match="PRODUCT_TOKEN"):
+        gateway.GatewayConfig(
+            upstream_base_url="http://127.0.0.1:9/v1",
+            product_token=gateway.DEMO_PRODUCT_TOKEN,
+        )
+    # 直接构造上游配置且不传 token：缺省 demo token 同样被拒绝。
+    with pytest.raises(ValueError, match="PRODUCT_TOKEN"):
+        gateway.GatewayConfig(upstream_base_url="http://127.0.0.1:9/v1")
+    # 直接构造空白 token 同样拒绝（from_env 已拒绝，构造路径保持一致）。
+    with pytest.raises(ValueError, match="PRODUCT_TOKEN"):
+        gateway.GatewayConfig(upstream_base_url="http://127.0.0.1:9/v1", product_token="   ")
+
+    mock_config = gateway.GatewayConfig.from_env({"PRODUCT_TOKEN": gateway.DEMO_PRODUCT_TOKEN})
+    assert mock_config.upstream_base_url is None
+    assert mock_config.uses_demo_token
+
+    monkeypatch.setenv("UPSTREAM_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("PRODUCT_TOKEN", gateway.DEMO_PRODUCT_TOKEN)
+    assert gateway.main() != 0
+    assert "PRODUCT_TOKEN" in capsys.readouterr().err
+
+
+def test_mock_mode_allows_demo_token(gateway_factory):
+    server = gateway_factory(product_token=gateway.DEMO_PRODUCT_TOKEN)
+    status, _, raw = _request(server, body=_chat_body(), token=gateway.DEMO_PRODUCT_TOKEN)
+    assert status == 200
+    assert _json(raw)["model"] == gateway.MOCK_MODEL
+
+
 def test_mock_mode_auth_and_completion(gateway_factory):
     server = gateway_factory()
     for token in (None, "wrong-token"):
@@ -267,6 +301,20 @@ def test_redacts_raw_and_json_escaped_key_and_whitelists_headers(upstream_factor
     assert "application/json" in headers["content-type"]
 
 
+def test_redacts_unicode_escaped_key_in_json_response(upstream_factory, gateway_factory):
+    secret = "vendor-key"
+    escaped = b'{"key":"\\u0076endor-key","nested":{"value":"\\u0076endor-key"},"count":1}'
+    upstream = upstream_factory()
+    upstream.queue(200, escaped, {"Content-Type": "application/json"})
+    server = gateway_factory(upstream_base_url=_upstream_url(upstream), upstream_api_key=secret)
+    status, _, raw = _request(server, body=_chat_body())
+    assert status == 200
+    payload = _json(raw)
+    assert payload == {"key": "***", "nested": {"value": "***"}, "count": 1}
+    assert secret not in raw.decode("utf-8")
+    assert "u0076" not in raw.decode("utf-8")
+
+
 @pytest.mark.parametrize("upstream_status", [400, 429, 500])
 def test_upstream_error_returns_generic_body(upstream_factory, gateway_factory, upstream_status):
     secret = "vendor-key-secret"
@@ -350,3 +398,12 @@ def test_stream_true_rejected_in_mock_and_upstream(upstream_factory, gateway_fac
     assert status == 400
     assert "stream=true" in _json(raw)["error"]["message"]
     assert upstream.requests == []
+
+
+def test_redacts_unicode_escaped_key_even_with_lone_surrogate():
+    payload = b'{"bad":"\\ud800","key":"\\u0076endor-key"}'
+    out = gateway._redact_payload(payload, "vendor-key")
+    text = out.decode("utf-8")
+    assert "vendor-key" not in text
+    assert "u0076" not in text
+    assert json.loads(text)["key"] == "***"

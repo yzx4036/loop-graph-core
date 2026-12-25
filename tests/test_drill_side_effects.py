@@ -68,16 +68,78 @@ def test_case_helpers_report_invariants():
     assert module.case_idempotent_replay()["deduped"] is True
 
 
-def test_invariant_failure_marks_cases_and_exit_nonzero(tmp_path, monkeypatch):
-    """注入不变量失败：ok=false 且 main 返回非 0（不再无条件报成功）。"""
+def _run_main_with_record(module: ModuleType, tmp_path: Path) -> tuple[int, dict[str, Any]]:
+    record = tmp_path / "drill.json"
+    code = module.main(["--record", str(record)])
+    return code, json.loads(record.read_text(encoding="utf-8"))
+
+
+def _by_case(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {case["case"]: case for case in payload["cases"]}
+
+
+def test_unchanged_failure_only_breaks_atomic_case(tmp_path, monkeypatch):
+    """注入 t-1 的 load_state 漂移：只有 atomic 窗口用例失败（unchanged=False）。"""
+    module = _load_script()
+    original = module.load_state
+    calls = {"n": 0}
+
+    def drifting_load_state(directory: Path) -> dict[str, Any]:
+        state = original(directory)
+        if Path(directory).name == "t-1":
+            calls["n"] += 1
+            if calls["n"] >= 2:
+                return {**state, "step": 999}
+        return state
+
+    monkeypatch.setattr(module, "load_state", drifting_load_state)
+    code, payload = _run_main_with_record(module, tmp_path)
+    cases = _by_case(payload)
+    assert code != 0
+    assert payload["all_ok"] is False
+    atomic = cases["atomic_state_write_crash_window"]
+    assert atomic["ok"] is False
+    assert atomic["unchanged"] is False
+    assert all(case["ok"] is True for name, case in cases.items() if name != "atomic_state_write_crash_window")
+
+
+def test_deduped_failure_only_breaks_idempotent_case(tmp_path, monkeypatch):
+    """注入去重失效：只有幂等重放用例失败（deduped=False）。"""
     module = _load_script()
 
-    def broken_load_state(_directory: Path) -> dict[str, Any]:
-        return {"step": 1, "status": "committed", "tampered": True}
+    def no_dedupe(key: str, applied_keys: set[str], side_effect_log: list[str]) -> bool:
+        side_effect_log.append(key)
+        return True
 
-    monkeypatch.setattr(module, "load_state", broken_load_state)
-    record = tmp_path / "drill.json"
-    assert module.main(["--record", str(record)]) != 0
-    payload = json.loads(record.read_text(encoding="utf-8"))
+    monkeypatch.setattr(module, "_apply_idempotent", no_dedupe)
+    code, payload = _run_main_with_record(module, tmp_path)
+    cases = _by_case(payload)
+    assert code != 0
     assert payload["all_ok"] is False
-    assert all(case["ok"] is False for case in payload["cases"])
+    replay = cases["idempotent_node_replay"]
+    assert replay["ok"] is False
+    assert replay["deduped"] is False
+    assert replay["side_effect_count"] == 3
+    assert all(case["ok"] is True for name, case in cases.items() if name != "idempotent_node_replay")
+
+
+def test_corrupt_non_store_error_only_breaks_corrupt_case(tmp_path, monkeypatch):
+    """注入损坏数据路径的非 StoreError 异常：只有 corrupt 用例失败并记录异常类型。"""
+    module = _load_script()
+    original = module.load_state
+
+    def raising_load_state(directory: Path) -> dict[str, Any]:
+        if Path(directory).name == "t-4":
+            raise RuntimeError("injected boom")
+        return original(directory)
+
+    monkeypatch.setattr(module, "load_state", raising_load_state)
+    code, payload = _run_main_with_record(module, tmp_path)
+    cases = _by_case(payload)
+    assert code != 0
+    assert payload["all_ok"] is False
+    corrupt = cases["corrupt_state_rejected"]
+    assert corrupt["ok"] is False
+    assert "RuntimeError" in corrupt["error"]
+    assert corrupt["file_content_preserved"] is True
+    assert all(case["ok"] is True for name, case in cases.items() if name != "corrupt_state_rejected")

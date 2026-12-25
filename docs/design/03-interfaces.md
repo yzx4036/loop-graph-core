@@ -279,8 +279,10 @@ engine
 `snapshot_state` / `snapshot_diff` / `current` / `history`）或含 `payload` / `items`
 时才判为信封。因此 `{"schema_version": 7, "kind": "report"}` 仍按 v0 业务 state 读取；
 `{"schema_version": 1, "kind": "state"}`（缺 `payload`）按信封明确拒绝。
-**保留键冲突**：业务 state 若同时使用 `schema_version` 与 `kind` / `payload` / `items`
-（或 `kind` 取值命中已知框架信封 kind）会被按信封解释，须先迁移改名。
+**保留键冲突**：仅当业务 state 同时含 `schema_version` 且（`kind` 属于已知框架信封
+kind，或含 `payload` / `items`）时才按信封解释；旧 state `{"schema_version": 7,
+"kind": "report"}` 仍按 v0 可读。若业务 state 使用已知框架 kind 或 `payload` / `items`
+组合，须先迁移改名。
 信封细节与兼容矩阵见 [19-persistence-side-effects-adr.md](19-persistence-side-effects-adr.md) §8
 与迁移指南 M31。
 

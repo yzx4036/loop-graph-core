@@ -552,6 +552,28 @@ def test_reserved_device_names_include_superscript_forms(tmp_path):
     assert safe_path(tmp_path, "commander.md") == (tmp_path / "commander.md").resolve()
 
 
+@pytest.mark.parametrize(
+    "exc_type",
+    [pytest.param(OSError, id="oserror"), pytest.param(RuntimeError, id="runtimeerror")],
+)
+def test_safe_path_root_resolve_failure_raises_unsafe_path_error(tmp_path, monkeypatch, exc_type):
+    """M3：根路径 resolve() 抛 OSError/RuntimeError 时统一包装为 UnsafePathError。"""
+    root = tmp_path / "root"
+    root.mkdir()
+    real_resolve = Path.resolve
+    failure = exc_type("root resolve failed")
+
+    def fail_root_resolve(self, *args, **kwargs):
+        if self == root:
+            raise failure
+        return real_resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", fail_root_resolve)
+    with pytest.raises(UnsafePathError, match="路径无法解析") as info:
+        safe_path(root, "ok/report.md")
+    assert info.value.__cause__ is failure
+
+
 # --- M3 / M4：持久化对象的路径安全 ---------------------------------------------
 
 

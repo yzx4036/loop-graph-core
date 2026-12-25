@@ -8,8 +8,8 @@
 
 环境变量：
     GATEWAY_PORT       监听端口（默认 8787，绑定 127.0.0.1）
-    PRODUCT_TOKEN      产品 token（上游模式必需，缺失即拒绝启动；仅本地 mock 模式允许
-                        使用内置 demo token，生产必须配置强 token）
+    PRODUCT_TOKEN      产品 token（上游模式必需，缺失、空白或为内置 demo token 均拒绝启动；
+                        仅本地 mock 模式允许使用内置 demo token，生产必须配置强 token）
     UPSTREAM_BASE_URL  上游 OpenAI-compatible base_url（如 https://api.openai.com/v1）；
                        未设置时为 mock 模式，不需要任何 key
     UPSTREAM_API_KEY   上游供应商 key（可选；仅服务端使用，不下发客户端、不写日志）
@@ -20,7 +20,8 @@
     - 鉴权先于请求体解析与上游调用；未知路径 404、非 POST 方法统一 405 JSON（Allow: POST）；
     - 仅支持非流式：mock 与上游模式都拒绝 `stream: true`（400 JSON）；
     - 上游响应只回传白名单响应头（Content-Type，清洗并脱敏）；上游错误响应只回通用错误体；
-    - 响应正文里原始 / JSON 转义形式的供应商 key 都会被遮蔽为 `***`；
+    - 响应正文里供应商 key（含 JSON 解码后的字符串值）遮蔽为 `***`；非 JSON 正文按原始 /
+      标准 JSON 转义形式字节替换兜底；
     - 限流 / 审计 / 租户钩子 / 订阅凭据上游属于后续设计，不在本原型内。
 访问日志：只打印方法 / 路径 / 状态码 / 耗时；绝不打印 token、key、header 或请求体。
 """
@@ -73,6 +74,17 @@ class GatewayConfig:
     upstream_api_key: str | None = None
     upstream_model: str | None = None
 
+    def __post_init__(self) -> None:
+        token = (self.product_token or "").strip()
+        if not token:
+            raise ValueError("PRODUCT_TOKEN must not be empty or whitespace")
+        # 公开 demo token 只能用于本地 mock 模式：上游模式即便是显式设置也拒绝。
+        if self.upstream_base_url is not None and token == DEMO_PRODUCT_TOKEN:
+            raise ValueError(
+                "PRODUCT_TOKEN must not be the built-in demo token in upstream mode "
+                "(demo token is only allowed in mock mode)"
+            )
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> GatewayConfig:
         source = os.environ if env is None else env
@@ -110,7 +122,7 @@ class GatewayConfig:
 
     @property
     def uses_demo_token(self) -> bool:
-        """是否使用公开的 demo token（仅 mock 本地演示可行；上游模式缺 token 已在 from_env 拒绝）。"""
+        """是否使用公开的 demo token（仅 mock 模式可行；上游模式已在构造 / from_env 拒绝）。"""
         return self.product_token == DEMO_PRODUCT_TOKEN
 
 
@@ -150,7 +162,7 @@ def _redact_text(text: str, secret: str | None) -> str:
 
 
 def _redact_bytes(payload: bytes, secret: str | None) -> bytes:
-    """把上游响应体里可能回显的供应商 key（原始 / JSON 转义形式）遮蔽掉。"""
+    """字节级兜底：替换原始 / 标准 JSON 转义形式的供应商 key。"""
     if not secret:
         return payload
     for form in _secret_forms(secret):
@@ -159,6 +171,35 @@ def _redact_bytes(payload: bytes, secret: str | None) -> bytes:
         needle = form.encode("utf-8")
         payload = payload.replace(needle, b"***")
     return payload
+
+
+def _redact_json_value(value: Any, secret: str) -> Any:
+    """递归脱敏 JSON 结构里的字符串（含键 / 值），保留其余类型。"""
+    if isinstance(value, str):
+        return value.replace(secret, "***")
+    if isinstance(value, list):
+        return [_redact_json_value(item, secret) for item in value]
+    if isinstance(value, dict):
+        return {
+            (key.replace(secret, "***") if isinstance(key, str) else key): _redact_json_value(item, secret)
+            for key, item in value.items()
+        }
+    return value
+
+
+def _redact_payload(payload: bytes, secret: str | None) -> bytes:
+    """上游响应正文脱敏：可解析为 UTF-8 JSON 时解码后递归脱敏再序列化；否则字节替换兜底。"""
+    if not secret:
+        return payload
+    try:
+        parsed = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return _redact_bytes(payload, secret)
+    try:
+        # ensure_ascii=True：即使 JSON 字符串含孤立 surrogate，重序列化也不会 UTF-8 编码失败。
+        return json.dumps(_redact_json_value(parsed, secret), ensure_ascii=True).encode("utf-8")
+    except (TypeError, ValueError):
+        return _redact_bytes(payload, secret)
 
 
 def _sanitize_upstream_headers(
@@ -453,7 +494,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError):
             # 不回显异常原文 / URL / header，避免任何凭据或内网信息泄漏。
             return self._send_error_json(502, "upstream_error", "upstream request failed")
-        payload = _redact_bytes(payload, config.upstream_api_key)
+        payload = _redact_payload(payload, config.upstream_api_key)
         content_type = safe_headers.get("Content-Type", "application/json")
         return self._send_raw(status, payload, content_type)
 

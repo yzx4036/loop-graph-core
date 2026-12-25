@@ -475,7 +475,8 @@ def test_provider_none_normalized_across_entries(raw):
     assert isinstance(build_llm(LLMConfig(provider=raw)), DisabledLLM)
 
 
-def test_build_llm_none_beats_injected_chat():
+@pytest.mark.parametrize("provider", ["none", "disabled"])
+def test_build_llm_none_beats_injected_chat(provider):
     calls: list[str] = []
 
     class RecordingChat:
@@ -483,7 +484,7 @@ def test_build_llm_none_beats_injected_chat():
             calls.append(system)
             return '{"ok": true}'
 
-    llm = build_llm(LLMConfig(provider="none"), chat=RecordingChat())
+    llm = build_llm(LLMConfig(provider=provider), chat=RecordingChat())
     assert isinstance(llm, DisabledLLM)
     with pytest.raises(ProviderNotImplementedError, match="未启用 LLM"):
         llm.complete("node", {})

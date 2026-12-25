@@ -135,9 +135,11 @@ python scripts/drill_side_effects.py --record docs/design/19-side-effects-drill.
   因此旧业务 state `{"schema_version": 7, "kind": "report"}`（非已知信封 kind 且无
   `payload`/`items`）仍按 v0 读取；而 `{"schema_version": 1, "kind": "state"}` 即使缺
   `payload` 也判为信封并被明确拒绝。
-- **保留键冲突**：业务 state 若同时使用 `schema_version` 与 `kind` / `payload` / `items`
-  组合，会被按信封解释（版本不符、kind 不符或载荷形状错误 → `StoreError`）；`kind` 取值为
-  已知框架信封 kind 时一律按信封处理。此类业务 state 须在升级前迁移（改名避免保留键冲突）。
+- **保留键冲突**：仅当业务 state 同时含 `schema_version` 且（`kind` 属于已知框架信封
+  kind，或含 `payload` / `items` 正文字段）时才按信封解释（版本不符、kind 不符或载荷
+  形状错误 → `StoreError`）。旧业务 state `{"schema_version": 7, "kind": "report"}` 仍按
+  v0 可读；若业务 state 使用已知框架 kind 或 `payload` / `items` 组合，须在升级前迁移
+  （改名避免保留键冲突）。
 - **v1**：`schema_version == 1` 且 `kind` 匹配、`payload`（history 为 `items`）类型正确
   时返回业务载荷。
 - **明确失败**：信封标记存在但 `schema_version` 非整数 / 布尔、未知版本（含 `999`

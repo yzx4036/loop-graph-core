@@ -85,17 +85,19 @@ def case_side_effect_before_commit() -> dict[str, Any]:
         )
 
 
+def _apply_idempotent(key: str, applied_keys: set[str], side_effect_log: list[str]) -> bool:
+    """幂等键去重：已应用过的 key 不再触发副作用（同进程内存，概念模拟）。"""
+    if key in applied_keys:
+        return False
+    side_effect_log.append(key)
+    applied_keys.add(key)
+    return True
+
+
 def case_idempotent_replay() -> dict[str, Any]:
     """幂等键去重：重放不重复副作用（同进程内存去重，概念模拟）。"""
     side_effect_log: list[str] = []
     applied_keys: set[str] = set()
-
-    def apply_once(key: str) -> bool:
-        if key in applied_keys:
-            return False
-        side_effect_log.append(key)
-        applied_keys.add(key)
-        return True
 
     with tempfile.TemporaryDirectory() as td:
         d = thread_dir(Path(td), "t-3")
@@ -103,7 +105,7 @@ def case_idempotent_replay() -> dict[str, Any]:
         for _attempt in range(3):  # 模拟恢复重放
             state = load_state(d)
             key = "charge:order-1"
-            did = apply_once(key)
+            did = _apply_idempotent(key, applied_keys, side_effect_log)
             if did or key in state.get("applied_keys", []):
                 save_state(d, {"step": 1, "applied_keys": sorted(applied_keys)})
         state = load_state(d)

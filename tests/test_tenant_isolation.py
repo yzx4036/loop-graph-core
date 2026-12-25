@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -176,6 +177,42 @@ def test_repo_lock_dir_rejects_symlinked_tenant_dir(tmp_path: Path):
         repo_lock_dir(home, tmp_path / "repo", app_dir=scoped)
     with pytest.raises(ThreadIdError, match="符号链接"):
         thread_dir(home, THREAD_ID, scoped)
+    assert list(outside.rglob("*")) == []
+
+
+def _repo_lock_digest(repo: Path) -> str:
+    resolved = str(repo.expanduser().resolve())
+    return hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:16]
+
+
+def test_repo_lock_dir_rejects_symlinked_locks_dir(tmp_path: Path):
+    home = tmp_path / "home"
+    app_root = home / DEFAULT_APP_DIR / "tenants" / "tenant-a"
+    app_root.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _symlink_or_skip(outside, app_root / "locks")
+    scoped = tenant_app_dir(tenant_id="tenant-a")
+
+    with pytest.raises(ThreadIdError, match="符号链接"):
+        repo_lock_dir(home, tmp_path / "repo", app_dir=scoped)
+    # 链接目标里没有创建任何仓库锁目录 / 文件。
+    assert list(outside.rglob("*")) == []
+
+
+def test_repo_lock_dir_rejects_symlinked_repo_lock_dir(tmp_path: Path):
+    home = tmp_path / "home"
+    locks = home / DEFAULT_APP_DIR / "tenants" / "tenant-a" / "locks"
+    locks.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    repo = tmp_path / "repo"
+    _symlink_or_skip(outside, locks / f"repo-{_repo_lock_digest(repo)}")
+    scoped = tenant_app_dir(tenant_id="tenant-a")
+
+    with pytest.raises(ThreadIdError, match="符号链接"):
+        repo_lock_dir(home, repo, app_dir=scoped)
+    # 链接目标里没有写入 / 创建锁目录。
     assert list(outside.rglob("*")) == []
 
 

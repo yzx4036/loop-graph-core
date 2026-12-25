@@ -642,7 +642,7 @@ JSON 会逃出决策错误模型；诊断与观测可能把完整 prompt 落盘�
 ```diff
 - # 不要把供应商 key 下发到客户端
 + # 客户端：OpenAICompatLLM(base_url="https://<gateway>/v1", api_key="<product token>", ...)
-+ # 服务端网关：持有 UPSTREAM_API_KEY（或订阅登录态）
++ # 服务端网关：持有可选 UPSTREAM_API_KEY（订阅登录态上游为后续设计，本原型仅支持 UPSTREAM_BASE_URL + 可选 UPSTREAM_API_KEY）
 ```
 
 **受影响 API 层**：无（仅示例与文档）。
@@ -738,9 +738,11 @@ JSON 会逃出决策错误模型；诊断与观测可能把完整 prompt 落盘�
 `{"schema_version": 7, "kind": "report"}` 仍按 v0 读取；而 `{"schema_version": 7,
 "payload": "x"}`、`{"schema_version": 7, "items": [1]}` 或 `{"schema_version": 1,
 "kind": "state"}`（已知信封 kind 缺 payload）按信封处理并因版本/kind/缺字段拒绝。
-**保留键冲突后果**：业务 state 若同时使用 `schema_version` 与 `kind` / `payload` /
-`items`（或 `kind` 取值为已知框架信封 kind），会被当信封读取而抛 `StoreError`；此类
-旧业务 state 必须在升级前迁移（改名避开保留键）。未知或未来高版本（如 999）、非法版本
+**保留键冲突后果**：仅当业务 state 同时含 `schema_version` 且满足以下之一时才按信封
+解释（版本不符、kind 不符或载荷形状错误 → `StoreError`）：`kind` 属于已知框架信封
+kind，或含 `payload` / `items` 正文字段。旧业务 state `{"schema_version": 7,
+"kind": "report"}` 仍按 v0 可读；但业务 state 若使用已知框架 kind 或 `payload` /
+`items` 组合，必须在升级前迁移（改名避开保留键）。未知或未来高版本（如 999）、非法版本
 （0/负数/非整数/布尔）、`kind` 不符、缺 `payload`/`items`、载荷形状或语义错误（如
 `current` 的 `n` 非正整数、`history` 的 item 非对象）、损坏 JSON → 抛 `StoreError`
 明确失败并保留原文件（不静默清空）；无效 UTF-8 同样包装为 `StoreError`。覆盖写入
@@ -756,8 +758,8 @@ JSON 会逃出决策错误模型；诊断与观测可能把完整 prompt 落盘�
   `load_history` / `load_snapshot` / `current_snapshot`。若确有外部脚本读裸文件，
   需判断 `schema_version` 并按 `payload`（history 为 `items`）取值，同时保留 v0 分支。
 - 旧版框架（0.6 及之前）无法读取 v1 信封文件；升级前先升级读侧，不要降级写。
-- 自查业务 state 是否踩到保留键冲突（`schema_version` 同时配 `kind` / `payload` /
-  `items`，或 `kind` 为已知框架信封 kind）；命中者先改名迁移，再写入 v1 信封。
+- 自查业务 state 是否踩到保留键冲突（`schema_version` 同时配已知框架信封 kind，或配
+  `payload` / `items`）；命中者先改名迁移，再写入 v1 信封。
 - 不要手工把未知高版本的 `schema_version` 改低；请升级框架或人工迁移。
 - 兼容矩阵与落盘细节见 `docs/design/19-persistence-side-effects-adr.md` §8 与
   `tests/test_persistence_schema.py`。
