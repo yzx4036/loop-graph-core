@@ -3,6 +3,17 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.6.0 - 2026-12-23
+
+### Added
+
+- 分发/服务化（#69/#43）：新增托管网关 ADR（`docs/design/17-managed-gateway-adr.md`）与最小可跑示例 `examples/managed_gateway/`（stdlib `ThreadingHTTPServer`）。客户端仅持产品 token，供应商 key 仅服务端环境；支持 mock 模式与上游转发。
+- 多租户隔离原语（#44）：新增 `validate_tenant_id` / `tenant_app_dir`（namespace 隔离，默认布局不变）与 `TenantIdError`；新增 ADR 18（`docs/design/18-multi-tenant-adr.md`）与隔离测试。
+
+### Docs
+
+- README/MIGRATION/docs 索引补充托管网关推荐拓扑与多租户隔离说明。
+
 ## 0.5.0 - 2026-12-23
 
 ### Added
