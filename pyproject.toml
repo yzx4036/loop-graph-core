@@ -21,7 +21,7 @@ langgraph = ["langgraph>=1.3,<2; python_version >= '3.11'"]
 cdp = ["websocket-client>=1.6"]
 # 开发依赖钉死版本（G16 供应链治理）：升级由 dependabot 提 PR，本地与 CI 读数可复现。
 dev = [
-    "pytest==9.1.1",
+    "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "pytest-timeout==2.4.0",
     "jsonschema==4.26.0",
