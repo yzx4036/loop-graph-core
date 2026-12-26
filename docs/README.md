@@ -39,6 +39,7 @@
 | [18-multi-tenant-adr](design/18-multi-tenant-adr.md) | 多租户与用户隔离 ADR（命名空间隔离原语、信任模型、#44） | 维护者 |
 | [20-compatibility-contract](design/20-compatibility-contract.md) | 自 v0.7.0 起兼容升级契约（禁止破坏性升级、API 基准与门禁） | 维护者 |
 | [19-persistence-side-effects-adr](design/19-persistence-side-effects-adr.md) | 持久化格式演进 + 外部副作用语义 ADR（兼容矩阵/故障演练，#54） | 维护者 |
+| [21-plugin-system-adr](design/21-plugin-system-adr.md) | 插件系统与热插拔 ADR（`node_factory`扩展点、allowlist、代际快照、CLI错误码，#72） | 维护者 |
 | [design-freeze](design/design-freeze.md) | 定案、已知差异、遗留项、门禁读数 | 所有人 |
 
 ## 其他

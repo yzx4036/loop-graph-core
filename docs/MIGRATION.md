@@ -766,3 +766,41 @@ kind，或含 `payload` / `items` 正文字段。旧业务 state `{"schema_versi
   `tests/test_persistence_schema.py`。
 
 **受影响 API 层**：稳定（`store` 的落盘格式；函数签名与返回业务形状不变）。
+
+## M32（0.8.0.dev0，#72 / 迭代 35）
+
+### M32 · 插件系统为新增能力（无破坏性变更）
+
+**改了什么**：新增插件系统方案 `docs/design/21-plugin-system-adr.md`（方案阶段，实现随后按
+ADR 落地）。v1只开一个扩展点`node_factory`：插件在`plugin.py`里用
+`PLUGIN = Plugin(name, version, api_version="1", nodes={...})`或`@plugin_node("name")`声明具名节点工厂，
+注入`NodeRegistry`/DAG`build_graph`。新增模块级CLI`python -m loop_graph_core.plugins <cmd>`
+（`init/validate/inspect/list/enable/disable/reload/status/test/watch`），统一`--json`、沿用0/1退出码、
+提出稳定`error.code`枚举（`USAGE/PATH_ESCAPE/INTEGRITY/API_VERSION/VALIDATION/NOT_FOUND/DISABLED/RELOAD_FAILED/SUPERSEDED`，按优先级取唯一值）。
+默认禁用未知插件：只有`<home>/<app_dir>/plugins.json` allowlist中显式`enabled`且`path`+`sha256`匹配的
+插件才加载；漂移即拒绝，需要`--refresh`重新启用。`inspect`/常规发现只读静态metadata，`validate`与`enable`
+是显式授权的动态执行（从读一次的pinned bytes编译执行顶层代码）。新增`NodeRegistry.snapshot()`与
+`PluginManager.compose_registry()`做构图原子快照，`build_graph`/`compile_graph`签名不变。新增
+`PluginError(LoopGraphError)`异常层级与`safe_count`/`safe_observe`/`span`观测点。
+插件API签名冻结并通过原型验收后为v1稳定面，后续只增扩展点与可选字段。
+
+**为什么**：下游需要在不改核心、不重启宿主进程的前提下扩展节点能力，同时要守住ADR 20兼容契约与
+默认禁用未知代码的安全基线。v1采用受信进程内加载，明确无沙箱，不宣称沙箱安全；生产需人工审阅、
+签名或容器隔离。
+
+**怎么改**：
+- 现有`loop_graph_core.cli`契约、存储格式、`GraphSpec`语义与其他公共API一律不变，下游无需改代码。
+- 要做插件：`python -m loop_graph_core.plugins init <name> --path <dir>`生成骨架，写完用
+  `validate <path>`校验，`enable <name> --path <path>`登记allowlist并固化哈希后再加载。
+- 热插拔生效路径仅宿主进程内`PluginManager` API：CLI`enable/disable/reload`只改磁盘allowlist与pinned
+  hash，宿主调用`manager.sync_from_disk()`或有界`manager.watch()`后生效，CLI不替换运行中宿主的内存代际。
+- 热插拔行为：`reload`锁外加载校验后提交时若`state_version`已变则丢弃新代际并返回`SUPERSEDED`（最后提交者胜）；
+  失败保留旧代际并进`rolled_back`，错误码按根因优先返回（坏`api_version`→`API_VERSION`，声明显式/语法类→`VALIDATION`，
+  `RELOAD_FAILED`仅用于无法归因的宿主同步失败）；`disable`后新构图查找抛`PluginDisabledError`
+  （`DISABLED`），已编译/运行中的图继续持有旧代际`NodeFn`，不中断线程。状态机、信任边界与兼容矩阵见
+  `docs/design/21-plugin-system-adr.md`。
+- 升级插件`api_version`必须是精确字符串`"1"`；缺失或更高版本按`API_VERSION`拒绝，不要靠改manifest绕过。
+  manifest不允许`sha256`字段（出现即`VALIDATION`）；权威哈希只由allowlist记录，覆盖`plugin.py`+可选`plugin.toml`原始字节。
+  CLI`plugin watch`只观察磁盘不执行插件代码，宿主`manager.watch()`才会执行同步。
+
+**受影响 API 层**：新增（`plugins`模块与`PluginError`为新增；现有稳定/实验API无变更）。
