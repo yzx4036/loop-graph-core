@@ -3,6 +3,23 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.7.0 - 2026-12-26
+
+### Added
+
+- 性能基线与 benchmark（#45）：`benchmarks/bench.py`（微基准 + full_demo CLI help 宏基准，记录 engine / langgraph 可用性 / commit / 超时诊断）与 `benchmarks/baseline.json`。
+- 持久化 schema 版本与兼容（#71）：`store.SCHEMA_VERSION=1`，state/failure/history/current/snapshot 落 v1 信封，兼容读取 v0 裸对象/裸历史；未知高版本、坏形状、损坏/无效 UTF-8 明确 `StoreError`；覆盖写前校验不替换未知目标；新增 `tests/test_persistence_schema.py`。
+- 持久化演进/外部副作用 ADR 与故障演练（#54）：`docs/design/19-persistence-side-effects-adr.md`、`scripts/drill_side_effects.py` 与读数。
+- full_demo 基线修复与新增能力覆盖（#70）：`tests/conftest.py` 自动发现 `src`/`examples`；`full_demo llm none`、`full_demo tenant demo`；文档补测试命令矩阵，本地全量不再有 `full_demo` 导入失败。
+- Codex 对抗审计证据：`docs/.threeforge/tasks/20261225-codex-adversarial/`（迭代 28/29/30/31/34 初轮 + 复检，均闭环）。
+
+### Fixed
+
+- 迭代 28（#68）：`_normalize_provider` 统一 `load_config`/`chat_from_env`/`build_llm`；显式 `none`/`disabled` 优先于注入 chat；文档密钥边界与发布版本说明校正。
+- 迭代 29（#69/#43）：托管网关上游模式拒绝公开/空白 demo token；JSON 递归脱敏（含 Unicode 转义与孤立 surrogate）；响应头白名单、stream 拒绝、未知方法 405；新增 `tests/test_managed_gateway.py`。
+- 迭代 30（#44）：`tenant_id` 限制小写 ASCII 防止大小写不敏感文件系统别名共享；`repo_lock_dir` 与 `thread_dir` 共用 `_safe_app_dir_root` 防逃逸/防链。
+- 迭代 34（#71）：v0/v1 信封判别收窄、写保护复用完整语义校验、`safe_path` 根路径异常统一。
+
 ## 0.6.1 - 2026-12-23
 
 ### Fixed
