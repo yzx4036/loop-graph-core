@@ -26,7 +26,8 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC = REPO_ROOT / "src" / "loop_graph_core"
-DEFAULT_BASELINE = REPO_ROOT / "docs" / ".compatibility" / "baseline-v0.7.0.json"
+BASELINE_DIR = REPO_ROOT / "docs" / ".compatibility"
+DEFAULT_BASELINE = BASELINE_DIR / "baseline-v0.7.0.json"
 
 
 def _parameter_list(node: ast.arguments) -> list[dict[str, Any]]:
@@ -68,9 +69,9 @@ def _all_value(tree: ast.Module) -> list[str] | None:
     return None
 
 
-def collect_api(src: Path = SRC) -> dict[str, Any]:
+def collect_api(src: Path = SRC, *, version: str = "0.7.0") -> dict[str, Any]:
     """收集公开 API 快照（模块 -> 函数/类/方法/常量/__all__）。"""
-    snapshot: dict[str, Any] = {"schema": 1, "baseline_version": "0.7.0", "modules": {}}
+    snapshot: dict[str, Any] = {"schema": 1, "baseline_version": version, "modules": {}}
     for path in sorted(src.rglob("*.py")):
         rel = path.relative_to(src.parent)
         parts = rel.parts
@@ -185,30 +186,41 @@ def check(baseline: dict[str, Any], current: dict[str, Any]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="v0.7.0+ compatibility gate")
-    parser.add_argument("--baseline", default=str(DEFAULT_BASELINE))
-    parser.add_argument("--record", action="store_true", help="刷新基线（仅 main 批准）")
+    parser.add_argument("--baseline", default=None, help="单条基线路径；缺省检查 docs/.compatibility/baseline-*.json 全部")
+    parser.add_argument("--record", action="store_true", help="刷新指定基线（仅 main 批准）")
     args = parser.parse_args(argv)
-    baseline_path = Path(args.baseline)
 
     if args.record:
-        snapshot = collect_api()
+        baseline_path = Path(args.baseline) if args.baseline else DEFAULT_BASELINE
+        version = baseline_path.stem.removeprefix("baseline-").lstrip("v") or "0.7.0"
+        snapshot = collect_api(version=version)
         baseline_path.parent.mkdir(parents=True, exist_ok=True)
         baseline_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"recorded baseline: {baseline_path} ({len(snapshot['modules'])} modules)")
         return 0
 
-    if not baseline_path.is_file():
-        print(f"error: baseline missing: {baseline_path}", file=sys.stderr)
+    baseline_paths = [Path(args.baseline)] if args.baseline else sorted(BASELINE_DIR.glob("baseline-*.json"))
+    if not baseline_paths:
+        print(f"error: no baseline found in {BASELINE_DIR}", file=sys.stderr)
         return 1
-    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-    problems = check(baseline, collect_api())
-    if problems:
+    current = collect_api()
+    all_problems: list[str] = []
+    for baseline_path in baseline_paths:
+        if not baseline_path.is_file():
+            print(f"error: baseline missing: {baseline_path}", file=sys.stderr)
+            return 1
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        for item in check(baseline, current):
+            all_problems.append(f"[{baseline_path.name}] {item}")
+    if all_problems:
         print("FAIL: breaking API change detected since v0.7.0:", file=sys.stderr)
-        for item in problems:
+        for item in all_problems:
             print(f"  - {item}", file=sys.stderr)
         print("Rule (ADR 20): v0.7.0+ must remain backward-compatible; add a new API instead.", file=sys.stderr)
         return 1
-    print(f"compatibility ok: baseline {baseline['baseline_version']}, {len(baseline['modules'])} modules")
+    for baseline_path in baseline_paths:
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        print(f"compatibility ok: {baseline_path.name} ({baseline['baseline_version']}, {len(baseline['modules'])} modules)")
     return 0
 
 

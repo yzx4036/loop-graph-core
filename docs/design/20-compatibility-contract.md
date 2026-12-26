@@ -32,7 +32,7 @@
 python scripts/check-compatibility.py
 ```
 
-- 基线：`docs/.compatibility/baseline-v0.7.0.json`，锚定 `v0.7.0`。
+- 基准：`docs/.compatibility/baseline-v0.7.0.json`（锚定 `v0.7.0`）与 `docs/.compatibility/baseline-v0.8.0.json`（增量冻结插件 API）；缺省检查全部 `baseline-*.json`。
 - 破坏性变更（删导出、删参数、改默认值、新增必填参数等）直接让门禁失败。
 - `--record` 只在 main 明确批准新兼容基线时执行；不得以刷新基线的方式掩盖破坏性改动。
 

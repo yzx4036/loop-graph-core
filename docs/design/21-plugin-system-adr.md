@@ -421,7 +421,7 @@ class PluginGeneration:
 
 ### 10.6 兼容基线
 
-- [ ] 原型签名按§11冻结并通过上述验收后，再把插件公开API纳入兼容基线；在冻结前`check-compatibility.py`只验证既有API未被破坏（新增API允许）。
+- [x] 原型签名按§11冻结并通过上述验收；插件公开 API 已纳入 `docs/.compatibility/baseline-v0.8.0.json`，与 `baseline-v0.7.0.json` 一并由 `check-compatibility.py` 检查。
 
 ## 11. v1 API冻结面（原型按此签名与字段实现）
 

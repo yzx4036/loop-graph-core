@@ -1,0 +1,6359 @@
+{
+  "baseline_version": "0.8.0",
+  "modules": {
+    "loop_graph_core.artifacts": {
+      "all": null,
+      "classes": {
+        "ArtifactPathError": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "ARTIFACTS_FILE",
+        "DEFAULT_EXCLUDED_DIRS",
+        "DEFAULT_EXCLUDED_FILES"
+      ],
+      "functions": {
+        "collect_artifacts": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": "DEFAULT_EXCLUDED_FILES",
+              "kind": "kwonly",
+              "name": "excluded_files"
+            },
+            {
+              "default": "DEFAULT_EXCLUDED_DIRS",
+              "kind": "kwonly",
+              "name": "excluded_dirs"
+            },
+            {
+              "default": "True",
+              "kind": "kwonly",
+              "name": "skip_hidden"
+            }
+          ],
+          "returns": "dict[str, str]"
+        },
+        "export_artifacts": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "out"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "names"
+            }
+          ],
+          "returns": "dict[str, str]"
+        },
+        "resolve_artifact": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "relative"
+            }
+          ],
+          "returns": "Path"
+        },
+        "write_manifest": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "manifest"
+            },
+            {
+              "default": "ARTIFACTS_FILE",
+              "kind": "kwonly",
+              "name": "name"
+            }
+          ],
+          "returns": "Path"
+        }
+      }
+    },
+    "loop_graph_core.cli": {
+      "all": null,
+      "classes": {
+        "Parser": {
+          "methods": {
+            "error": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                }
+              ],
+              "returns": "NoReturn"
+            }
+          }
+        }
+      },
+      "constants": [
+        "EXIT_RUNTIME_ERROR"
+      ],
+      "functions": {
+        "emit_json": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "obj"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "out"
+            }
+          ],
+          "returns": "None"
+        },
+        "runtime_error": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "message"
+            }
+          ],
+          "returns": "int"
+        },
+        "thread_id_arg": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "value"
+            }
+          ],
+          "returns": "str"
+        },
+        "utf8_stream": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "stream"
+            }
+          ],
+          "returns": "TextIO"
+        }
+      }
+    },
+    "loop_graph_core.clock": {
+      "all": null,
+      "classes": {
+        "Clock": {
+          "methods": {
+            "now": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "datetime"
+            }
+          }
+        },
+        "FixedClock": {
+          "methods": {
+            "now": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "datetime"
+            }
+          }
+        },
+        "SystemClock": {
+          "methods": {
+            "now": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "datetime"
+            }
+          }
+        }
+      },
+      "constants": [],
+      "functions": {
+        "seeded_rng": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "seed"
+            }
+          ],
+          "returns": "random.Random"
+        }
+      }
+    },
+    "loop_graph_core.config": {
+      "all": null,
+      "classes": {
+        "ConfigError": {
+          "methods": {}
+        },
+        "FrameworkConfig": {
+          "methods": {
+            "from_mapping": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "cls"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "data"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "base_dir"
+                },
+                {
+                  "default": "'reject'",
+                  "kind": "kwonly",
+                  "name": "unknown"
+                }
+              ],
+              "returns": "FrameworkConfig"
+            },
+            "to_mapping": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        }
+      },
+      "constants": [
+        "_NO_DEFAULT"
+      ],
+      "functions": {}
+    },
+    "loop_graph_core.context": {
+      "all": null,
+      "classes": {
+        "DocIndex": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "root"
+                }
+              ],
+              "returns": "None"
+            },
+            "search": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "keyword"
+                },
+                {
+                  "default": "20",
+                  "kind": "kwonly",
+                  "name": "limit"
+                }
+              ],
+              "returns": "list[Match]"
+            },
+            "section": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "title"
+                }
+              ],
+              "returns": "str | None"
+            },
+            "sections": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "list[str]"
+            }
+          }
+        },
+        "Match": {
+          "methods": {
+            "to_dict": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "PathEscapeError": {
+          "methods": {}
+        },
+        "Snippet": {
+          "methods": {
+            "to_dict": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        }
+      },
+      "constants": [
+        "DEFAULT_INCLUDE",
+        "DEFAULT_MAX_FILE_BYTES",
+        "MAX_DOC_BYTES",
+        "_DRIVE_RE",
+        "_ELLIPSIS",
+        "_FENCE_RE",
+        "_HEADING_RE",
+        "_NUL_CHUNK"
+      ],
+      "functions": {
+        "read_snippet": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "root"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "rel_path"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "line"
+            },
+            {
+              "default": "3",
+              "kind": "kwonly",
+              "name": "before"
+            },
+            {
+              "default": "3",
+              "kind": "kwonly",
+              "name": "after"
+            },
+            {
+              "default": "4096",
+              "kind": "kwonly",
+              "name": "max_chars"
+            }
+          ],
+          "returns": "Snippet"
+        },
+        "search_files": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "root"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "keyword"
+            },
+            {
+              "default": "DEFAULT_INCLUDE",
+              "kind": "kwonly",
+              "name": "include"
+            },
+            {
+              "default": "50",
+              "kind": "kwonly",
+              "name": "limit"
+            },
+            {
+              "default": "DEFAULT_MAX_FILE_BYTES",
+              "kind": "kwonly",
+              "name": "max_file_bytes"
+            }
+          ],
+          "returns": "list[Match]"
+        }
+      }
+    },
+    "loop_graph_core.debug.cdp": {
+      "all": [
+        "CDPClient",
+        "CDPError",
+        "CDPTransport",
+        "TransportFactory"
+      ],
+      "classes": {
+        "CDPClient": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "ws_url"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "transport_factory"
+                },
+                {
+                  "default": "10.0",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                },
+                {
+                  "default": "time.monotonic",
+                  "kind": "kwonly",
+                  "name": "clock"
+                }
+              ],
+              "returns": "None"
+            },
+            "close": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "2.0",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                }
+              ],
+              "returns": "None"
+            },
+            "pop_event": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "method"
+                }
+              ],
+              "returns": "dict[str, Any] | None"
+            },
+            "send": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "method"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "params"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "wait_event": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "method"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "CDPError": {
+          "methods": {}
+        },
+        "CDPTransport": {
+          "methods": {
+            "close": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "None"
+            },
+            "recv": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "str"
+            },
+            "send": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "payload"
+                }
+              ],
+              "returns": "None"
+            },
+            "settimeout": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "timeout"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        }
+      },
+      "constants": [
+        "MAX_EVENTS",
+        "MAX_MESSAGE_CHARS"
+      ],
+      "functions": {}
+    },
+    "loop_graph_core.debug.dap": {
+      "all": [
+        "DAPClient",
+        "DAPError",
+        "encode_message",
+        "read_message"
+      ],
+      "classes": {
+        "DAPClient": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "reader"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "writer"
+                },
+                {
+                  "default": "10.0",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                },
+                {
+                  "default": "'loop-graph-core'",
+                  "kind": "kwonly",
+                  "name": "client_id"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "process"
+                }
+              ],
+              "returns": "None"
+            },
+            "attach": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "arguments"
+                },
+                {
+                  "default": "True",
+                  "kind": "kwonly",
+                  "name": "wait"
+                }
+              ],
+              "returns": "dict[str, Any] | int"
+            },
+            "close": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "True",
+                  "kind": "kwonly",
+                  "name": "terminate_debuggee"
+                },
+                {
+                  "default": "2.0",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                }
+              ],
+              "returns": "None"
+            },
+            "configuration_done": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "continue_": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "thread_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "disconnect": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "True",
+                  "kind": "kwonly",
+                  "name": "terminate_debuggee"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "initialize": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "adapter_id"
+                },
+                {
+                  "default": null,
+                  "kind": "kwarg",
+                  "name": "capabilities"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "join": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "2.0",
+                  "kind": "pos",
+                  "name": "timeout"
+                }
+              ],
+              "returns": "bool"
+            },
+            "launch": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "arguments"
+                },
+                {
+                  "default": "True",
+                  "kind": "kwonly",
+                  "name": "wait"
+                }
+              ],
+              "returns": "dict[str, Any] | int"
+            },
+            "next_": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "thread_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "scopes": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "frame_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "send_request": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "command"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "arguments"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                },
+                {
+                  "default": "True",
+                  "kind": "kwonly",
+                  "name": "wait"
+                }
+              ],
+              "returns": "dict[str, Any] | int"
+            },
+            "set_breakpoints": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "source"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "breakpoints"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "set_exception_breakpoints": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "filters"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "stack_trace": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "thread_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "start": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "None"
+            },
+            "step_in": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "thread_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "step_out": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "thread_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "take_response": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "seq"
+                },
+                {
+                  "default": "0.0",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                }
+              ],
+              "returns": "dict[str, Any] | None"
+            },
+            "variables": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "variables_reference"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            },
+            "wait_event": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "event_name"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "DAPError": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "MAX_BODY_BYTES",
+        "MAX_HEADERS_BYTES",
+        "MAX_HEADER_LINE_BYTES"
+      ],
+      "functions": {
+        "encode_message": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "payload"
+            }
+          ],
+          "returns": "bytes"
+        },
+        "read_message": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "stream"
+            }
+          ],
+          "returns": "dict[str, Any] | None"
+        }
+      }
+    },
+    "loop_graph_core.decision": {
+      "all": null,
+      "classes": {
+        "Decision": {
+          "methods": {
+            "best": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "key"
+                }
+              ],
+              "returns": "tuple[str, float]"
+            }
+          }
+        },
+        "DecisionError": {
+          "methods": {}
+        },
+        "DecisionModel": {
+          "methods": {
+            "evaluate": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "state"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "questions"
+                }
+              ],
+              "returns": "Decision"
+            }
+          }
+        },
+        "HeuristicDecision": {
+          "methods": {
+            "evaluate": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "state"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "questions"
+                }
+              ],
+              "returns": "Decision"
+            }
+          }
+        },
+        "LLMDecision": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "llm"
+                },
+                {
+                  "default": "True",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "None"
+            },
+            "evaluate": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "state"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "questions"
+                }
+              ],
+              "returns": "Decision"
+            }
+          }
+        },
+        "Question": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "MAX_ERROR_SUMMARY",
+        "NOUL_OPTIONS",
+        "PROBABILITY_TOLERANCE",
+        "QUESTION_KINDS",
+        "_CJK_RE",
+        "_SMOOTHING",
+        "_SYSTEM_PROMPT",
+        "_WORD_RE"
+      ],
+      "functions": {
+        "evaluate": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "questions"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "model"
+            }
+          ],
+          "returns": "Decision"
+        }
+      }
+    },
+    "loop_graph_core.errors": {
+      "all": null,
+      "classes": {
+        "ConfigFailure": {
+          "methods": {}
+        },
+        "ExecutionFailure": {
+          "methods": {}
+        },
+        "ExternalServiceFailure": {
+          "methods": {}
+        },
+        "LoopGraphError": {
+          "methods": {}
+        },
+        "ProtocolFailure": {
+          "methods": {}
+        },
+        "StorageFailure": {
+          "methods": {}
+        }
+      },
+      "constants": [],
+      "functions": {}
+    },
+    "loop_graph_core.gate": {
+      "all": null,
+      "classes": {},
+      "constants": [
+        "DEFAULT_GATE_REASON",
+        "ENTRY_FILE",
+        "ENTRY_MODES",
+        "GATE_FILE"
+      ],
+      "functions": {
+        "entry_node": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "runtime"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "recover_phase"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "recoverable_phases"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "gate_node": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "runtime"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "gate_payload": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "clock"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "decision"
+            },
+            {
+              "default": "''",
+              "kind": "kwonly",
+              "name": "note"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "write_json": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "path"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "data"
+            }
+          ],
+          "returns": "None"
+        }
+      }
+    },
+    "loop_graph_core.graph.compiled": {
+      "all": null,
+      "classes": {
+        "CompiledGraph": {
+          "methods": {
+            "invoke": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "state"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "config"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        }
+      },
+      "constants": [],
+      "functions": {}
+    },
+    "loop_graph_core.graph.dag": {
+      "all": [
+        "DAG_SCHEMA_VERSION",
+        "DAG_STATE_KEY",
+        "DagError",
+        "DagNode",
+        "DagRoutingError",
+        "DagSpec",
+        "DagTransition",
+        "NodeFactory",
+        "NodeRegistry",
+        "NodeRegistrySnapshot",
+        "PredicateFn",
+        "PredicateRegistry",
+        "build_graph",
+        "dag_from_state",
+        "dag_to_state"
+      ],
+      "classes": {
+        "DagError": {
+          "methods": {}
+        },
+        "DagNode": {
+          "methods": {}
+        },
+        "DagRoutingError": {
+          "methods": {}
+        },
+        "DagSpec": {
+          "methods": {
+            "from_dict": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "cls"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "data"
+                }
+              ],
+              "returns": "DagSpec"
+            },
+            "to_dict": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "DagTransition": {
+          "methods": {
+            "has_equals": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "bool"
+            }
+          }
+        },
+        "NodeRegistry": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "None"
+            },
+            "register": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "type_name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "factory"
+                }
+              ],
+              "returns": "None"
+            },
+            "resolve": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "type_name"
+                }
+              ],
+              "returns": "NodeFactory"
+            },
+            "snapshot": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "NodeRegistrySnapshot"
+            },
+            "types": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "tuple[str, ...]"
+            }
+          }
+        },
+        "NodeRegistrySnapshot": {
+          "methods": {
+            "resolve": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "type_name"
+                }
+              ],
+              "returns": "NodeFactory"
+            },
+            "types": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "tuple[str, ...]"
+            }
+          }
+        },
+        "PredicateRegistry": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "None"
+            },
+            "names": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "tuple[str, ...]"
+            },
+            "register": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "fn"
+                }
+              ],
+              "returns": "None"
+            },
+            "resolve": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                }
+              ],
+              "returns": "PredicateFn"
+            }
+          }
+        }
+      },
+      "constants": [
+        "DAG_SCHEMA_VERSION",
+        "DAG_STATE_KEY",
+        "SPEC_KEYS",
+        "_SAFE_VALUE_LIMIT",
+        "_UNSET"
+      ],
+      "functions": {
+        "build_graph": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "dag"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "registry"
+            },
+            {
+              "default": "()",
+              "kind": "kwonly",
+              "name": "required"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "predicates"
+            }
+          ],
+          "returns": "GraphSpec"
+        },
+        "dag_from_state": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            }
+          ],
+          "returns": "DagSpec"
+        },
+        "dag_to_state": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "dag"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        }
+      }
+    },
+    "loop_graph_core.graph.engine": {
+      "all": null,
+      "classes": {},
+      "constants": [
+        "ENGINES",
+        "ENGINE_ENV",
+        "_INSTALL_HINT"
+      ],
+      "functions": {
+        "compile_graph": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "spec"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "max_steps"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "engine"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "limits"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "enums"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "allowed_keys"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "reducers"
+            }
+          ],
+          "returns": "CompiledGraph"
+        },
+        "resolve_engine": {
+          "args": [
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "env"
+            }
+          ],
+          "returns": "str"
+        }
+      }
+    },
+    "loop_graph_core.graph.langgraph_engine": {
+      "all": [
+        "HAS_LANGGRAPH",
+        "compile_langgraph"
+      ],
+      "classes": {},
+      "constants": [
+        "HAS_LANGGRAPH",
+        "_INSTALL_HINT"
+      ],
+      "functions": {
+        "compile_langgraph": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "spec"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "max_steps"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "limits"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "enums"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "allowed_keys"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "reducers"
+            }
+          ],
+          "returns": "CompiledGraph"
+        }
+      }
+    },
+    "loop_graph_core.graph.minigraph_engine": {
+      "all": [
+        "ENGINE_OWNED_KEYS",
+        "EVENTS_TAIL",
+        "RecursionLimitError",
+        "apply_superstep",
+        "next_frontier",
+        "run_graph",
+        "successors"
+      ],
+      "classes": {
+        "RecursionLimitError": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "ENGINE_OWNED_KEYS",
+        "EVENTS_TAIL"
+      ],
+      "functions": {
+        "apply_superstep": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "writes"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "reducers"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "limits"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "enums"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "allowed_keys"
+            },
+            {
+              "default": "EVENTS_TAIL",
+              "kind": "kwonly",
+              "name": "events_tail"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "next_frontier": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "spec"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "executed"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            }
+          ],
+          "returns": "tuple[str, ...]"
+        },
+        "run_graph": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "spec"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "max_steps"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "limits"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "enums"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "allowed_keys"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "reducers"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "successors": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "spec"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            }
+          ],
+          "returns": "tuple[str, ...]"
+        }
+      }
+    },
+    "loop_graph_core.graph.spec": {
+      "all": null,
+      "classes": {
+        "GraphSpec": {
+          "methods": {}
+        },
+        "GraphSpecError": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "END"
+      ],
+      "functions": {
+        "longest_path": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "n"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "g"
+            }
+          ],
+          "returns": "int"
+        },
+        "recursion_limit": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "n"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "g"
+            }
+          ],
+          "returns": "int"
+        }
+      }
+    },
+    "loop_graph_core.graph.state": {
+      "all": null,
+      "classes": {
+        "StateValidationError": {
+          "methods": {}
+        }
+      },
+      "constants": [],
+      "functions": {
+        "extract_reducers": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "schema"
+            }
+          ],
+          "returns": "dict[str, ReducerFn]"
+        },
+        "merge_state": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "partial"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "reducers"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "schema_keys": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "schema"
+            }
+          ],
+          "returns": "frozenset[str]"
+        },
+        "typed_dict": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "annotations"
+            }
+          ],
+          "returns": "type"
+        },
+        "validate_state": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "limits"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "enums"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "allowed_keys"
+            }
+          ],
+          "returns": "None"
+        }
+      }
+    },
+    "loop_graph_core.interaction": {
+      "all": null,
+      "classes": {
+        "ConsoleInteraction": {
+          "methods": {
+            "ask": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "prompt"
+                }
+              ],
+              "returns": "str"
+            },
+            "is_interactive": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "bool"
+            },
+            "notice": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "Interaction": {
+          "methods": {
+            "ask": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "prompt"
+                }
+              ],
+              "returns": "str"
+            },
+            "is_interactive": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "bool"
+            },
+            "notice": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "NonInteractiveInteraction": {
+          "methods": {
+            "ask": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "prompt"
+                }
+              ],
+              "returns": "str"
+            },
+            "is_interactive": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "bool"
+            },
+            "notice": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        }
+      },
+      "constants": [],
+      "functions": {}
+    },
+    "loop_graph_core.llm": {
+      "all": null,
+      "classes": {
+        "AnthropicLLM": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "api_key"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "model"
+                },
+                {
+                  "default": "DEFAULT_LLM_TIMEOUT",
+                  "kind": "pos",
+                  "name": "timeout"
+                },
+                {
+                  "default": "ANTHROPIC_BASE_URL",
+                  "kind": "pos",
+                  "name": "base_url"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "max_retries"
+                }
+              ],
+              "returns": "None"
+            },
+            "api_key": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "str"
+            },
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "str"
+            },
+            "stream": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "Iterator[str]"
+            }
+          }
+        },
+        "ChatLLM": {
+          "methods": {
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "str"
+            }
+          }
+        },
+        "DisabledChatLLM": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "DEFAULT_ENV_PREFIX",
+                  "kind": "pos",
+                  "name": "prefix"
+                }
+              ],
+              "returns": "None"
+            },
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "str"
+            },
+            "stream": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "Iterator[str]"
+            }
+          }
+        },
+        "DisabledLLM": {
+          "methods": {
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "node_name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "request"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "case_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "LLM": {
+          "methods": {
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "node_name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "request"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "case_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "LLMConfig": {
+          "methods": {}
+        },
+        "LLMConfigError": {
+          "methods": {}
+        },
+        "LLMError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "provider"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "status"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "attempts"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "LLMPermanentError": {
+          "methods": {}
+        },
+        "LLMResponseError": {
+          "methods": {}
+        },
+        "LLMTransientError": {
+          "methods": {}
+        },
+        "MockChatLLM": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "responses"
+                }
+              ],
+              "returns": "None"
+            },
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "str"
+            },
+            "stream": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "Iterator[str]"
+            }
+          }
+        },
+        "MockLLM": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "responses"
+                }
+              ],
+              "returns": "None"
+            },
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "node_name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "request"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "case_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "NodeOutputError": {
+          "methods": {}
+        },
+        "OpenAICompatLLM": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "base_url"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "api_key"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "model"
+                },
+                {
+                  "default": "DEFAULT_LLM_TIMEOUT",
+                  "kind": "pos",
+                  "name": "timeout"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "max_retries"
+                }
+              ],
+              "returns": "None"
+            },
+            "api_key": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "str"
+            },
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "str"
+            },
+            "stream": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "Iterator[str]"
+            }
+          }
+        },
+        "ProviderNotImplementedError": {
+          "methods": {}
+        },
+        "StreamingChatLLM": {
+          "methods": {
+            "stream": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "Iterator[str]"
+            }
+          }
+        },
+        "StructuredChatAdapter": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "chat"
+                }
+              ],
+              "returns": "None"
+            },
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "node_name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "request"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "case_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "UnimplementedLLM": {
+          "methods": {
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "node_name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "request"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "case_id"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        }
+      },
+      "constants": [
+        "ANTHROPIC_BASE_URL",
+        "DEFAULT_ENV_PREFIX",
+        "DEFAULT_LLM_MAX_RETRIES",
+        "DEFAULT_LLM_TIMEOUT",
+        "ENV_API_KEY",
+        "ENV_BASE_URL",
+        "ENV_MODEL",
+        "ENV_PROVIDER",
+        "MAX_RESPONSE_BYTES",
+        "MAX_SSE_EVENT_CHARS",
+        "MAX_SSE_LINE_BYTES",
+        "MAX_VALIDATION_ERROR",
+        "PROVIDERS",
+        "T",
+        "VALIDATION_ERROR_KEY",
+        "_PERMANENT_STATUSES",
+        "_SSE_CHUNK_BYTES",
+        "_TRANSIENT_STATUSES"
+      ],
+      "functions": {
+        "backoff_delay": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "attempt"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "retry_after"
+            }
+          ],
+          "returns": "float"
+        },
+        "build_llm": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "config"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "mock_responses"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "chat"
+            },
+            {
+              "default": "DEFAULT_ENV_PREFIX",
+              "kind": "kwonly",
+              "name": "prefix"
+            }
+          ],
+          "returns": "LLM"
+        },
+        "chat_from_env": {
+          "args": [
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "env"
+            },
+            {
+              "default": "DEFAULT_ENV_PREFIX",
+              "kind": "kwonly",
+              "name": "prefix"
+            }
+          ],
+          "returns": "ChatLLM"
+        },
+        "classify_status": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "status"
+            }
+          ],
+          "returns": "type[LLMError]"
+        },
+        "complete_structured": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "llm"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "node_name"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "request"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "validate"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "case_id"
+            },
+            {
+              "default": "1",
+              "kind": "kwonly",
+              "name": "max_retries"
+            }
+          ],
+          "returns": "T"
+        },
+        "env_names": {
+          "args": [
+            {
+              "default": "DEFAULT_ENV_PREFIX",
+              "kind": "pos",
+              "name": "prefix"
+            }
+          ],
+          "returns": "dict[str, str]"
+        },
+        "finite_timeout": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "value"
+            },
+            {
+              "default": "DEFAULT_LLM_TIMEOUT",
+              "kind": "pos",
+              "name": "default"
+            }
+          ],
+          "returns": "float"
+        },
+        "iter_sse": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "response"
+            }
+          ],
+          "returns": "Iterator[tuple[str | None, str]]"
+        },
+        "llm_max_retries": {
+          "args": [
+            {
+              "default": "DEFAULT_ENV_PREFIX",
+              "kind": "pos",
+              "name": "prefix"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "env"
+            }
+          ],
+          "returns": "int"
+        },
+        "llm_timeout": {
+          "args": [
+            {
+              "default": "DEFAULT_ENV_PREFIX",
+              "kind": "pos",
+              "name": "prefix"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "env"
+            }
+          ],
+          "returns": "float"
+        },
+        "load_config": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "env"
+            },
+            {
+              "default": "DEFAULT_ENV_PREFIX",
+              "kind": "kwonly",
+              "name": "prefix"
+            }
+          ],
+          "returns": "LLMConfig"
+        },
+        "load_env": {
+          "args": [
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "path"
+            }
+          ],
+          "returns": "None"
+        },
+        "parse_json_object": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "text"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "post_json_with_retry": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "request"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "timeout"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "provider"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "decoder"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "max_retries"
+            }
+          ],
+          "returns": "str"
+        },
+        "tag_of": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "system"
+            }
+          ],
+          "returns": "str"
+        }
+      }
+    },
+    "loop_graph_core.monitor": {
+      "all": null,
+      "classes": {
+        "MetricDelta": {
+          "methods": {
+            "to_dict": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "SamplingConfig": {
+          "methods": {}
+        },
+        "SamplingError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": null,
+                  "kind": "kwonly",
+                  "name": "index"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "metric"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "SamplingSession": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "sampler"
+                },
+                {
+                  "default": "SamplingConfig()",
+                  "kind": "kwonly",
+                  "name": "config"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "clock"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "sleeper"
+                }
+              ],
+              "returns": "None"
+            },
+            "run": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "list[Snapshot]"
+            },
+            "sample": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "Snapshot"
+            },
+            "snapshots": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "tuple[Snapshot, ...]"
+            },
+            "start": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "None"
+            },
+            "stop": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "list[Snapshot]"
+            }
+          }
+        },
+        "Snapshot": {
+          "methods": {
+            "to_dict": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        },
+        "ThresholdRule": {
+          "methods": {}
+        },
+        "Verdict": {
+          "methods": {
+            "to_dict": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, Any]"
+            }
+          }
+        }
+      },
+      "constants": [
+        "SNAPSHOT_NAME_TEMPLATE",
+        "_REPR_LIMIT"
+      ],
+      "functions": {
+        "diff_snapshots": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "before"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "after"
+            }
+          ],
+          "returns": "list[MetricDelta]"
+        },
+        "judge": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "snapshots"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "rules"
+            }
+          ],
+          "returns": "Verdict"
+        }
+      }
+    },
+    "loop_graph_core.observability": {
+      "all": [
+        "NoopObservability",
+        "Observability",
+        "Span",
+        "get_observability",
+        "safe_count",
+        "safe_log",
+        "safe_observe",
+        "set_observability",
+        "span"
+      ],
+      "classes": {
+        "NoopObservability": {
+          "methods": {
+            "count": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": "1",
+                  "kind": "pos",
+                  "name": "value"
+                },
+                {
+                  "default": null,
+                  "kind": "kwarg",
+                  "name": "tags"
+                }
+              ],
+              "returns": "None"
+            },
+            "log": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "level"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": null,
+                  "kind": "kwarg",
+                  "name": "fields"
+                }
+              ],
+              "returns": "None"
+            },
+            "observe": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "value"
+                },
+                {
+                  "default": null,
+                  "kind": "kwarg",
+                  "name": "tags"
+                }
+              ],
+              "returns": "None"
+            },
+            "span": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": null,
+                  "kind": "kwarg",
+                  "name": "attributes"
+                }
+              ],
+              "returns": "AbstractContextManager[Span]"
+            }
+          }
+        },
+        "Observability": {
+          "methods": {
+            "count": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": "1",
+                  "kind": "pos",
+                  "name": "value"
+                },
+                {
+                  "default": null,
+                  "kind": "kwarg",
+                  "name": "tags"
+                }
+              ],
+              "returns": "None"
+            },
+            "log": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "level"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": null,
+                  "kind": "kwarg",
+                  "name": "fields"
+                }
+              ],
+              "returns": "None"
+            },
+            "observe": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "value"
+                },
+                {
+                  "default": null,
+                  "kind": "kwarg",
+                  "name": "tags"
+                }
+              ],
+              "returns": "None"
+            },
+            "span": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": null,
+                  "kind": "kwarg",
+                  "name": "attributes"
+                }
+              ],
+              "returns": "AbstractContextManager[Span]"
+            }
+          }
+        },
+        "Span": {
+          "methods": {
+            "record_error": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "exc"
+                }
+              ],
+              "returns": "None"
+            },
+            "set_attribute": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "key"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "value"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        }
+      },
+      "constants": [
+        "ERROR_DETAIL_LIMIT",
+        "_NOOP",
+        "_NOOP_SPAN",
+        "_NOOP_SPAN_CONTEXT"
+      ],
+      "functions": {
+        "get_observability": {
+          "args": [],
+          "returns": "Observability"
+        },
+        "safe_count": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            },
+            {
+              "default": "1",
+              "kind": "pos",
+              "name": "value"
+            },
+            {
+              "default": null,
+              "kind": "kwarg",
+              "name": "tags"
+            }
+          ],
+          "returns": "None"
+        },
+        "safe_log": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "level"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "message"
+            },
+            {
+              "default": null,
+              "kind": "kwarg",
+              "name": "fields"
+            }
+          ],
+          "returns": "None"
+        },
+        "safe_observe": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "value"
+            },
+            {
+              "default": null,
+              "kind": "kwarg",
+              "name": "tags"
+            }
+          ],
+          "returns": "None"
+        },
+        "set_observability": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "obs"
+            }
+          ],
+          "returns": "Observability"
+        },
+        "span": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            },
+            {
+              "default": null,
+              "kind": "kwarg",
+              "name": "attributes"
+            }
+          ],
+          "returns": "Iterator[Span]"
+        }
+      }
+    },
+    "loop_graph_core.plugins.cli": {
+      "all": [
+        "ERROR_CODE_PRIORITY",
+        "build_parser",
+        "main"
+      ],
+      "classes": {},
+      "constants": [
+        "_ACTIVE_ARGV",
+        "_APP_DIR",
+        "_CLOCK",
+        "_EXIT_ERROR",
+        "_EXIT_OK",
+        "_HANDLERS",
+        "_HOST_NOTE",
+        "_MANIFEST_TEMPLATE",
+        "_MESSAGE_LIMIT",
+        "_NAME_COMMANDS",
+        "_PLUGIN_PATHS_ENV",
+        "_PLUGIN_SUBDIR",
+        "_SKELETON_TEMPLATE",
+        "_STABLE_ERROR_CODES",
+        "_TEST_MAX_STEPS",
+        "_VALUE_OPTIONS",
+        "_WATCH_DISK_CODES"
+      ],
+      "functions": {
+        "build_parser": {
+          "args": [],
+          "returns": "argparse.ArgumentParser"
+        },
+        "main": {
+          "args": [
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "argv"
+            }
+          ],
+          "returns": "int"
+        }
+      }
+    },
+    "loop_graph_core.plugins.errors": {
+      "all": [
+        "ERROR_CODES",
+        "ERROR_CODE_PRIORITY",
+        "PluginApiVersionError",
+        "PluginDisabledError",
+        "PluginError",
+        "PluginIntegrityError",
+        "PluginNotFoundError",
+        "PluginPathError",
+        "PluginReloadError",
+        "PluginSupersededError",
+        "PluginValidationError",
+        "resolve_error_code"
+      ],
+      "classes": {
+        "PluginApiVersionError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "code"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "details"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "PluginDisabledError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "code"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "details"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "PluginError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "code"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "details"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "PluginIntegrityError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "code"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "details"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "PluginNotFoundError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "code"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "details"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "PluginPathError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "code"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "details"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "PluginReloadError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "code"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "details"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "PluginSupersededError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "code"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "details"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "PluginValidationError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "code"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "details"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        }
+      },
+      "constants": [
+        "ERROR_CODES",
+        "ERROR_CODE_PRIORITY",
+        "_PRIORITY_INDEX"
+      ],
+      "functions": {
+        "resolve_error_code": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "codes"
+            }
+          ],
+          "returns": "str"
+        }
+      }
+    },
+    "loop_graph_core.plugins.manager": {
+      "all": [
+        "ALLOWLIST_FILE",
+        "ALLOWLIST_VERSION",
+        "PluginManager"
+      ],
+      "classes": {
+        "PluginManager": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "home"
+                },
+                {
+                  "default": "'.loop-graph-core'",
+                  "kind": "kwonly",
+                  "name": "app_dir"
+                }
+              ],
+              "returns": "None"
+            },
+            "allowlist_lock": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "AbstractContextManager[None]"
+            },
+            "compose_registry": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "pos",
+                  "name": "static"
+                }
+              ],
+              "returns": "NodeRegistrySnapshot"
+            },
+            "disable": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                }
+              ],
+              "returns": "PluginStatus"
+            },
+            "enable": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "path"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "refresh"
+                }
+              ],
+              "returns": "PluginStatus"
+            },
+            "inspect_path": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "path"
+                }
+              ],
+              "returns": "PluginInfo"
+            },
+            "reload": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "path"
+                }
+              ],
+              "returns": "PluginStatus"
+            },
+            "status": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                }
+              ],
+              "returns": "PluginStatus"
+            },
+            "sync_from_disk": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "SyncResult"
+            },
+            "validate_path": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "path"
+                }
+              ],
+              "returns": "PluginInfo"
+            },
+            "watch": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "1.0",
+                  "kind": "kwonly",
+                  "name": "interval"
+                },
+                {
+                  "default": "10.0",
+                  "kind": "kwonly",
+                  "name": "duration"
+                }
+              ],
+              "returns": "Iterator[WatchEvent]"
+            }
+          }
+        }
+      },
+      "constants": [
+        "ALLOWLIST_FILE",
+        "ALLOWLIST_VERSION",
+        "WATCH_DURATION_RANGE",
+        "WATCH_INTERVAL_RANGE",
+        "_ALLOWLIST_LOCK_TLS",
+        "_ERROR_MESSAGE_LIMIT",
+        "_GENERATION_COUNTER",
+        "_GENERATION_LOCK",
+        "_RECORD_MUTABLE_FIELDS"
+      ],
+      "functions": {}
+    },
+    "loop_graph_core.plugins.manifest": {
+      "all": [
+        "ENTRY_FILE",
+        "MANIFEST_FILE",
+        "PinnedPlugin",
+        "Plugin",
+        "PluginGeneration",
+        "PluginInfo",
+        "PluginStatus",
+        "SUPPORTED_API_VERSION",
+        "SUPPORTED_EXTENSION_POINTS",
+        "SyncFailure",
+        "SyncResult",
+        "WatchEvent",
+        "compute_plugin_sha256",
+        "inspect_pinned",
+        "parse_pinned_manifest",
+        "plugin_node",
+        "read_pinned_plugin",
+        "read_pinned_raw"
+      ],
+      "classes": {
+        "PinnedPlugin": {
+          "methods": {}
+        },
+        "Plugin": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "version"
+                },
+                {
+                  "default": "'1'",
+                  "kind": "kwonly",
+                  "name": "api_version"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "nodes"
+                },
+                {
+                  "default": "()",
+                  "kind": "kwonly",
+                  "name": "permissions"
+                }
+              ],
+              "returns": "None"
+            },
+            "api_version": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "str"
+            },
+            "name": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "str"
+            },
+            "nodes": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "Mapping[str, NodeFactory]"
+            },
+            "permissions": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "tuple[str, ...]"
+            },
+            "version": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "str"
+            }
+          }
+        },
+        "PluginGeneration": {
+          "methods": {}
+        },
+        "PluginInfo": {
+          "methods": {}
+        },
+        "PluginStatus": {
+          "methods": {}
+        },
+        "SyncFailure": {
+          "methods": {}
+        },
+        "SyncResult": {
+          "methods": {}
+        },
+        "WatchEvent": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "ENTRY_FILE",
+        "MANIFEST_FILE",
+        "SUPPORTED_API_VERSION",
+        "SUPPORTED_EXTENSION_POINTS",
+        "_MANIFEST_KEYS",
+        "_MESSAGE_LIMIT",
+        "_NODE_MARKER_ATTR",
+        "_SAFE_MODULE_RE",
+        "_SHA256_RE",
+        "_SYSTEM_CLOCK",
+        "_UNRESOLVED",
+        "_WINDOWS_DRIVE_RE"
+      ],
+      "functions": {
+        "analyze_plugin": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "pinned"
+            }
+          ],
+          "returns": "_PinnedPlugin"
+        },
+        "compute_plugin_sha256": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "files"
+            }
+          ],
+          "returns": "str"
+        },
+        "dynamic_plugin_info": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "generation"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "manifest"
+            },
+            {
+              "default": "()",
+              "kind": "kwonly",
+              "name": "permissions"
+            }
+          ],
+          "returns": "PluginInfo"
+        },
+        "execute_plugin": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "pinned"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "module_name"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "expected_name"
+            }
+          ],
+          "returns": "tuple[PluginGeneration, Plugin]"
+        },
+        "inspect_pinned": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "pinned"
+            }
+          ],
+          "returns": "PluginInfo"
+        },
+        "parse_pinned_manifest": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "pinned"
+            }
+          ],
+          "returns": "PinnedPlugin"
+        },
+        "plugin_node": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "type_name"
+            }
+          ],
+          "returns": "Callable[[NodeFactory], NodeFactory]"
+        },
+        "read_pinned_plugin": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "path"
+            }
+          ],
+          "returns": "PinnedPlugin"
+        },
+        "read_pinned_raw": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "path"
+            }
+          ],
+          "returns": "PinnedPlugin"
+        },
+        "sanitize_module_name": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            }
+          ],
+          "returns": "str"
+        },
+        "static_plugin_info": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "pinned"
+            }
+          ],
+          "returns": "PluginInfo"
+        }
+      }
+    },
+    "loop_graph_core.provider_login": {
+      "all": null,
+      "classes": {
+        "Integration": {
+          "methods": {
+            "normalized": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "str"
+            },
+            "to_dict": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, object]"
+            }
+          }
+        },
+        "LoginBackend": {
+          "methods": {
+            "list_integrations": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "env"
+                }
+              ],
+              "returns": "list[Integration]"
+            }
+          }
+        },
+        "LoginBackendError": {
+          "methods": {}
+        },
+        "OpenCodeAuthBackend": {
+          "methods": {
+            "list_integrations": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "env"
+                }
+              ],
+              "returns": "list[Integration]"
+            }
+          }
+        },
+        "ProviderLoginError": {
+          "methods": {}
+        },
+        "ProviderLoginStatus": {
+          "methods": {
+            "to_dict": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, object]"
+            }
+          }
+        }
+      },
+      "constants": [
+        "AVAILABLE_SOURCES",
+        "CAPTURE_LIMIT",
+        "DEFAULT_TIMEOUT_S",
+        "OPENCODE_BIN_ENV",
+        "STDERR_LIMIT",
+        "TIMEOUT_ENV",
+        "_COLUMN_SPLIT_RE",
+        "_DASH_RUN_RE",
+        "_DEFAULT_PATHEXT",
+        "_EXPLICIT_SUFFIXES",
+        "_MAX_TIMEOUT_S",
+        "_NAME_SPLIT_RE",
+        "_REGISTERED_BACKENDS",
+        "_SOURCE_PRIORITY"
+      ],
+      "functions": {
+        "default_backends": {
+          "args": [],
+          "returns": "list[LoginBackend]"
+        },
+        "list_integrations": {
+          "args": [
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "env"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "backends"
+            }
+          ],
+          "returns": "list[Integration]"
+        },
+        "normalize_provider": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            }
+          ],
+          "returns": "str"
+        },
+        "provider_login_status": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "provider"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "env"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "backends"
+            }
+          ],
+          "returns": "ProviderLoginStatus"
+        },
+        "register_backend": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "backend"
+            }
+          ],
+          "returns": "None"
+        },
+        "require_provider_login": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "provider"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "env"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "backends"
+            }
+          ],
+          "returns": "ProviderLoginStatus"
+        }
+      }
+    },
+    "loop_graph_core.redact": {
+      "all": null,
+      "classes": {},
+      "constants": [
+        "SECRET_PATTERNS",
+        "_KEYVALUE_RE",
+        "_KEY_NAMES",
+        "_OPAQUE_RE",
+        "_PREFIX_RE",
+        "_QUOTED_VALUE"
+      ],
+      "functions": {
+        "redact_secrets": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "text"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "limit"
+            }
+          ],
+          "returns": "str"
+        }
+      }
+    },
+    "loop_graph_core.runtime": {
+      "all": null,
+      "classes": {
+        "Runtime": {
+          "methods": {}
+        }
+      },
+      "constants": [],
+      "functions": {}
+    },
+    "loop_graph_core.session": {
+      "all": null,
+      "classes": {
+        "FailureInfo": {
+          "methods": {}
+        },
+        "RecoverRefusedError": {
+          "methods": {}
+        },
+        "SessionError": {
+          "methods": {}
+        },
+        "ThreadNotFoundError": {
+          "methods": {}
+        },
+        "ThreadStateError": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "DEFAULT_FAILURE_RULES",
+        "ERROR_SUMMARY_LIMIT",
+        "FAILURE_KEY",
+        "MAX_RECOVER_COUNT",
+        "MAX_TRACEBACK",
+        "RESULT_FIELDS"
+      ],
+      "functions": {
+        "classify_failure": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "exc"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "rules"
+            }
+          ],
+          "returns": "FailureInfo"
+        },
+        "failed_state": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "exc"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "phase"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "failure_meta": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "failure_record": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "exc"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "phase"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "clock"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "rules"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "meta"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "inspect_thread": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "home"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "thread_id"
+            },
+            {
+              "default": "DEFAULT_APP_DIR",
+              "kind": "kwonly",
+              "name": "app_dir"
+            },
+            {
+              "default": "RESULT_FIELDS",
+              "kind": "kwonly",
+              "name": "fields"
+            },
+            {
+              "default": "10",
+              "kind": "kwonly",
+              "name": "events_tail"
+            },
+            {
+              "default": "False",
+              "kind": "kwonly",
+              "name": "history"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "invoke_thread": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "compiled"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "clock"
+            },
+            {
+              "default": "()",
+              "kind": "kwonly",
+              "name": "business_errors"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "failure_rules"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "snapshot_meta"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "persistable_state": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "project": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": "RESULT_FIELDS",
+              "kind": "pos",
+              "name": "fields"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "redact_traceback": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "text"
+            },
+            {
+              "default": "MAX_TRACEBACK",
+              "kind": "kwonly",
+              "name": "limit"
+            }
+          ],
+          "returns": "str"
+        },
+        "resume_thread": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "spec"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "thread_id"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "home"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "clock"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "decision"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "max_steps"
+            },
+            {
+              "default": "''",
+              "kind": "kwonly",
+              "name": "note"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "engine"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "limits"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "enums"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "allowed_keys"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "reducers"
+            },
+            {
+              "default": "DEFAULT_APP_DIR",
+              "kind": "kwonly",
+              "name": "app_dir"
+            },
+            {
+              "default": "()",
+              "kind": "kwonly",
+              "name": "recoverable_phases"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "replay_sources"
+            },
+            {
+              "default": "MAX_RECOVER_COUNT",
+              "kind": "kwonly",
+              "name": "max_recover"
+            },
+            {
+              "default": "()",
+              "kind": "kwonly",
+              "name": "business_errors"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "failure_rules"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "snapshot_meta"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "run_thread": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "spec"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "initial"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "home"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "thread_id"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "clock"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "max_steps"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "engine"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "limits"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "enums"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "allowed_keys"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "reducers"
+            },
+            {
+              "default": "DEFAULT_APP_DIR",
+              "kind": "kwonly",
+              "name": "app_dir"
+            },
+            {
+              "default": "False",
+              "kind": "kwonly",
+              "name": "auto_approve"
+            },
+            {
+              "default": "4",
+              "kind": "kwonly",
+              "name": "auto_approve_cap"
+            },
+            {
+              "default": "()",
+              "kind": "kwonly",
+              "name": "business_errors"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "failure_rules"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "snapshot_meta"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "save_failure_best_effort": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "failure"
+            }
+          ],
+          "returns": "None"
+        },
+        "validate_failure_meta": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            }
+          ],
+          "returns": "dict[str, Any] | None"
+        }
+      }
+    },
+    "loop_graph_core.store": {
+      "all": null,
+      "classes": {
+        "ArtifactCommitError": {
+          "methods": {}
+        },
+        "LockTimeoutError": {
+          "methods": {}
+        },
+        "StateTooLargeError": {
+          "methods": {}
+        },
+        "StoreError": {
+          "methods": {}
+        },
+        "TenantIdError": {
+          "methods": {}
+        },
+        "ThreadConflictError": {
+          "methods": {}
+        },
+        "ThreadIdError": {
+          "methods": {}
+        },
+        "UnsafePathError": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "CURRENT_FILE",
+        "DEFAULT_APP_DIR",
+        "DEFAULT_LOCK_TIMEOUT_S",
+        "DEFAULT_THREAD_PREFIX",
+        "DIFF_FILE",
+        "EXPLICIT_ID_RE",
+        "FAILURE_FILE",
+        "HISTORY_FILE",
+        "ITERATIONS_SUBDIR",
+        "LOCKS_DIRNAME",
+        "LOCK_FILE",
+        "LOCK_TIMEOUT_ENV",
+        "MAX_STATE_BYTES",
+        "PENDING_FILE",
+        "PREFIX_RE",
+        "REPLACE_RETRY_S",
+        "RESERVED_DEVICE_NAMES",
+        "SCHEMA_VERSION",
+        "STAGING_PREFIX",
+        "STATE_FILE",
+        "TENANTS_DIRNAME",
+        "TENANT_ID_RE",
+        "THREADS_DIRNAME",
+        "TMP_SUBDIR",
+        "_ENVELOPE_BODY_KEYS",
+        "_ENVELOPE_KINDS",
+        "_KIND_CURRENT",
+        "_KIND_FAILURE",
+        "_KIND_HISTORY",
+        "_KIND_SNAPSHOT_DIFF",
+        "_KIND_SNAPSHOT_STATE",
+        "_KIND_STATE",
+        "_LOCK_POLL_INTERVAL_S",
+        "_MAX_MUTEX_WAIT_S",
+        "_MISSING",
+        "_PROCESS_LOCKS",
+        "_PROCESS_LOCKS_GUARD",
+        "_PROCESS_LOCKS_REFS",
+        "_REPLACE_RETRIES",
+        "_REPLACE_RETRY_INITIAL_S",
+        "_SNAPSHOT_SEQUENCE",
+        "_STAGING_SEQUENCE",
+        "_SUFFIX_ALPHABET",
+        "_TIMESTAMP_FORMAT"
+      ],
+      "functions": {
+        "check_portable_name": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "label"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "error"
+            }
+          ],
+          "returns": "None"
+        },
+        "compare_snapshots": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "from_n"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "to_n"
+            }
+          ],
+          "returns": "dict[str, dict[str, Any]]"
+        },
+        "current_snapshot": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            }
+          ],
+          "returns": "int | None"
+        },
+        "diff_states": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "before"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "after"
+            }
+          ],
+          "returns": "dict[str, dict[str, Any]]"
+        },
+        "finish_pending": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            }
+          ],
+          "returns": "None"
+        },
+        "generated_thread_id_re": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "prefix"
+            }
+          ],
+          "returns": "re.Pattern[str]"
+        },
+        "iterations_dir": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            }
+          ],
+          "returns": "Path"
+        },
+        "list_snapshots": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            }
+          ],
+          "returns": "list[int]"
+        },
+        "load_effective_state": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "load_failure": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            }
+          ],
+          "returns": "dict[str, Any] | None"
+        },
+        "load_history": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            }
+          ],
+          "returns": "list[dict[str, Any]]"
+        },
+        "load_snapshot": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "n"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "load_state": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "new_thread_id": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "clock"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "rng"
+            },
+            {
+              "default": "DEFAULT_THREAD_PREFIX",
+              "kind": "kwonly",
+              "name": "prefix"
+            }
+          ],
+          "returns": "str"
+        },
+        "repo_lock_dir": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "home"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "repo"
+            },
+            {
+              "default": "DEFAULT_APP_DIR",
+              "kind": "kwonly",
+              "name": "app_dir"
+            }
+          ],
+          "returns": "Path"
+        },
+        "restore_snapshot": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "n"
+            }
+          ],
+          "returns": "dict[str, Any]"
+        },
+        "safe_path": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "root"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "relative"
+            }
+          ],
+          "returns": "Path"
+        },
+        "save_failure": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "failure"
+            }
+          ],
+          "returns": "Path"
+        },
+        "save_json_atomic": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "name"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "data"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "version_guard"
+            }
+          ],
+          "returns": "Path"
+        },
+        "save_snapshot": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "clock"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "meta"
+            }
+          ],
+          "returns": "int"
+        },
+        "save_state": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "state"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "max_bytes"
+            }
+          ],
+          "returns": "None"
+        },
+        "staged_artifacts": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "node"
+            }
+          ],
+          "returns": "Iterator[Path]"
+        },
+        "tenant_app_dir": {
+          "args": [
+            {
+              "default": "DEFAULT_APP_DIR",
+              "kind": "pos",
+              "name": "app_dir"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "tenant_id"
+            }
+          ],
+          "returns": "str"
+        },
+        "thread_dir": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "home"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "thread_id"
+            },
+            {
+              "default": "DEFAULT_APP_DIR",
+              "kind": "pos",
+              "name": "app_dir"
+            }
+          ],
+          "returns": "Path"
+        },
+        "thread_lock": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "timeout_s"
+            },
+            {
+              "default": "False",
+              "kind": "kwonly",
+              "name": "cleanup_if_unused"
+            }
+          ],
+          "returns": "Iterator[None]"
+        },
+        "threads_root": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "home"
+            },
+            {
+              "default": "DEFAULT_APP_DIR",
+              "kind": "pos",
+              "name": "app_dir"
+            }
+          ],
+          "returns": "Path"
+        },
+        "trusted_root": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "directory"
+            }
+          ],
+          "returns": "Path"
+        },
+        "validate_tenant_id": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "tenant_id"
+            }
+          ],
+          "returns": "str"
+        },
+        "validate_thread_id": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "thread_id"
+            }
+          ],
+          "returns": "str"
+        }
+      }
+    },
+    "loop_graph_core.subscription": {
+      "all": null,
+      "classes": {
+        "ModelRef": {
+          "methods": {
+            "parse": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "cls"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "text"
+                }
+              ],
+              "returns": "ModelRef"
+            },
+            "to_payload": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "dict[str, str]"
+            }
+          }
+        },
+        "OpenCodeServerLLM": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "base_url"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "model"
+                },
+                {
+                  "default": "DEFAULT_TIMEOUT_S",
+                  "kind": "kwonly",
+                  "name": "timeout"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "headers"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "env"
+                },
+                {
+                  "default": "DEFAULT_LOGIN_PROVIDER",
+                  "kind": "kwonly",
+                  "name": "login_provider"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "backends"
+                },
+                {
+                  "default": "None",
+                  "kind": "kwonly",
+                  "name": "transport"
+                }
+              ],
+              "returns": "None"
+            },
+            "complete": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "system"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "user"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "json_mode"
+                }
+              ],
+              "returns": "str"
+            },
+            "endpoint": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "str | None"
+            }
+          }
+        }
+      },
+      "constants": [
+        "CLI_BODY_LIMIT",
+        "DEFAULT_LOGIN_PROVIDER",
+        "DEFAULT_TIMEOUT_S",
+        "ENV_MODEL",
+        "ENV_SERVER_URL",
+        "ENV_TIMEOUT",
+        "ERROR_EXCERPT_LIMIT",
+        "GENERATE_PATH",
+        "JSON_ONLY_SUFFIX",
+        "MAX_COMMAND_LINE_CHARS",
+        "MODEL_HINT_LIMIT",
+        "PROVIDER_NAME",
+        "VERSION_GUARD_HINT",
+        "_INTERPRETERS",
+        "_TRANSIENT_CLI_MARKERS",
+        "_WINDOWS_ONLY_INTERPRETERS"
+      ],
+      "functions": {}
+    },
+    "loop_graph_core.testing": {
+      "all": null,
+      "classes": {
+        "FakeInteraction": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": "False",
+                  "kind": "kwonly",
+                  "name": "interactive"
+                },
+                {
+                  "default": "()",
+                  "kind": "kwonly",
+                  "name": "answers"
+                }
+              ],
+              "returns": "None"
+            },
+            "ask": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "prompt"
+                }
+              ],
+              "returns": "str"
+            },
+            "is_interactive": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "bool"
+            },
+            "notice": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        }
+      },
+      "constants": [
+        "FORBIDDEN_EXACT",
+        "RANDOM_ALLOWED",
+        "RANDOM_MODULE"
+      ],
+      "functions": {
+        "find_nondeterminism_violations": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "source"
+            }
+          ],
+          "returns": "list[str]"
+        },
+        "scan_nondeterminism": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "root"
+            },
+            {
+              "default": "()",
+              "kind": "kwonly",
+              "name": "exempt"
+            }
+          ],
+          "returns": "list[str]"
+        }
+      }
+    },
+    "loop_graph_core.tool_loop": {
+      "all": null,
+      "classes": {
+        "Tool": {
+          "methods": {}
+        },
+        "ToolCallingLLM": {
+          "methods": {
+            "choose_tool": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "kwonly",
+                  "name": "messages"
+                },
+                {
+                  "default": null,
+                  "kind": "kwonly",
+                  "name": "tools"
+                }
+              ],
+              "returns": "ToolChoice"
+            }
+          }
+        },
+        "ToolChoice": {
+          "methods": {}
+        },
+        "ToolLoopConfig": {
+          "methods": {}
+        },
+        "ToolLoopError": {
+          "methods": {}
+        },
+        "ToolLoopLimitError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "message"
+                },
+                {
+                  "default": "()",
+                  "kind": "kwonly",
+                  "name": "records"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        },
+        "ToolRegistry": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "None"
+            },
+            "get": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                }
+              ],
+              "returns": "Tool | None"
+            },
+            "names": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "tuple[str, ...]"
+            },
+            "register": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "tool"
+                }
+              ],
+              "returns": "None"
+            },
+            "schemas": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                }
+              ],
+              "returns": "list[dict[str, Any]]"
+            }
+          }
+        },
+        "UnknownToolError": {
+          "methods": {
+            "__init__": {
+              "args": [
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "self"
+                },
+                {
+                  "default": null,
+                  "kind": "pos",
+                  "name": "name"
+                },
+                {
+                  "default": "()",
+                  "kind": "pos",
+                  "name": "available"
+                }
+              ],
+              "returns": "None"
+            }
+          }
+        }
+      },
+      "constants": [
+        "ERROR_SUMMARY_LIMIT",
+        "TOOL_HISTORY_KEY",
+        "TOOL_NAME_LIMIT"
+      ],
+      "functions": {
+        "tool_history_reducer": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "old"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "new"
+            }
+          ],
+          "returns": "list"
+        },
+        "tool_loop_node": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "registry"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "llm"
+            },
+            {
+              "default": "ToolLoopConfig()",
+              "kind": "kwonly",
+              "name": "config"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "clock"
+            },
+            {
+              "default": "'messages'",
+              "kind": "kwonly",
+              "name": "messages_key"
+            }
+          ],
+          "returns": "NodeFn"
+        }
+      }
+    },
+    "loop_graph_core.toolkit.apply": {
+      "all": null,
+      "classes": {
+        "PatchApplyError": {
+          "methods": {}
+        },
+        "PatchResult": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "MANIFEST_FILE",
+        "MODE_TO_CHMOD",
+        "UNSUPPORTED_KINDS",
+        "_APPLY_SEQUENCE"
+      ],
+      "functions": {
+        "apply_patch": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "patch"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "repo"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "backup_root"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "declared_files"
+            },
+            {
+              "default": "True",
+              "kind": "kwonly",
+              "name": "dry_run"
+            },
+            {
+              "default": "False",
+              "kind": "kwonly",
+              "name": "allow_write"
+            },
+            {
+              "default": "True",
+              "kind": "kwonly",
+              "name": "validate_copy"
+            }
+          ],
+          "returns": "PatchResult"
+        },
+        "revert_patch": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "repo"
+            },
+            {
+              "default": null,
+              "kind": "kwonly",
+              "name": "backup_root"
+            },
+            {
+              "default": "None",
+              "kind": "kwonly",
+              "name": "apply_id"
+            },
+            {
+              "default": "True",
+              "kind": "kwonly",
+              "name": "dry_run"
+            },
+            {
+              "default": "False",
+              "kind": "kwonly",
+              "name": "allow_write"
+            },
+            {
+              "default": "False",
+              "kind": "kwonly",
+              "name": "force"
+            }
+          ],
+          "returns": "PatchResult"
+        }
+      }
+    },
+    "loop_graph_core.toolkit.patch": {
+      "all": null,
+      "classes": {
+        "PatchEntry": {
+          "methods": {}
+        }
+      },
+      "constants": [
+        "_ABSENT",
+        "_DRIVE_RE",
+        "_HUNK_RE"
+      ],
+      "functions": {
+        "check_rel_path": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "rel"
+            }
+          ],
+          "returns": "str"
+        },
+        "find_patch": {
+          "args": [],
+          "returns": "str | None"
+        },
+        "parse_patch": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "patch"
+            }
+          ],
+          "returns": "list[PatchEntry]"
+        },
+        "patch_real_path": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "header"
+            }
+          ],
+          "returns": "str"
+        },
+        "patch_target_paths": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "patch"
+            }
+          ],
+          "returns": "list[str]"
+        },
+        "patch_unavailable_reason": {
+          "args": [],
+          "returns": "str | None"
+        }
+      }
+    },
+    "loop_graph_core.toolkit.process": {
+      "all": null,
+      "classes": {},
+      "constants": [
+        "DEFAULT_TIMEOUT",
+        "MAX_OUTPUT"
+      ],
+      "functions": {
+        "run_cmd": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "cmd"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "cwd"
+            },
+            {
+              "default": "DEFAULT_TIMEOUT",
+              "kind": "pos",
+              "name": "timeout"
+            },
+            {
+              "default": "None",
+              "kind": "pos",
+              "name": "input_text"
+            }
+          ],
+          "returns": "tuple[int, str]"
+        }
+      }
+    },
+    "loop_graph_core.toolkit.repo": {
+      "all": null,
+      "classes": {},
+      "constants": [
+        "MAX_GREP_BYTES",
+        "MAX_READ_BYTES",
+        "SKIP_DIRS",
+        "_BINARY_SUFFIXES"
+      ],
+      "functions": {
+        "extract_keywords": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "text"
+            },
+            {
+              "default": "6",
+              "kind": "pos",
+              "name": "limit"
+            }
+          ],
+          "returns": "list[str]"
+        },
+        "grep_repo": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "root"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "pattern"
+            },
+            {
+              "default": "40",
+              "kind": "pos",
+              "name": "limit"
+            },
+            {
+              "default": "SKIP_DIRS",
+              "kind": "kwonly",
+              "name": "skip_dirs"
+            }
+          ],
+          "returns": "list[dict]"
+        },
+        "read_text": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "path"
+            },
+            {
+              "default": "MAX_READ_BYTES",
+              "kind": "pos",
+              "name": "limit"
+            }
+          ],
+          "returns": "str"
+        },
+        "repo_sandbox": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "repo"
+            },
+            {
+              "default": "()",
+              "kind": "kwonly",
+              "name": "ignore"
+            }
+          ],
+          "returns": "Iterator[Path]"
+        },
+        "safe_repo_path": {
+          "args": [
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "root"
+            },
+            {
+              "default": null,
+              "kind": "pos",
+              "name": "rel"
+            }
+          ],
+          "returns": "Path"
+        }
+      }
+    }
+  },
+  "schema": 1
+}
