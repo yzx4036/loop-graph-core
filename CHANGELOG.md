@@ -3,6 +3,15 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.8.0 - 2026-12-26
+
+### Added
+
+- 插件系统 v1（#72）：`Plugin`/`PluginManager`/`NodeRegistry.snapshot()`，单扩展点 `node_factory`，默认禁用 + allowlist 权威哈希 + pinned bytes 校验；热插拔代际快照与 `state_version`/`SUPERSEDED` 仲裁，跨进程 `allowlist_lock`；CLI `python -m loop_graph_core.plugins`（init/inspect/validate/list/enable/disable/reload/status/test/watch，`--json` 与稳定 9 码）。
+- 兼容契约 ADR 20：自 v0.7.0 起禁止破坏性升级；`scripts/check-compatibility.py` 双基线门禁（`baseline-v0.7.0.json` + `baseline-v0.8.0.json`）接入 CI/release。
+- D16 demo 同步门禁（仅本框架仓）：`scripts/check-demo-sync.py` + `examples/full_demo/DEMO_COVERAGE.json` 精确模块覆盖与命令/selector 校验；`full_demo plugin demo`（热插拔演示）与总剧本同步。
+- Codex 对抗证据：ADR 21 多轮收敛与插件实现终检 PASS（`docs/.threeforge/tasks/20261226-iter35-plugin/`）。
+
 ## 0.7.0 - 2026-12-26
 
 ### Added
