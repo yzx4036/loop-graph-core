@@ -34,6 +34,17 @@ from loop_graph_core.llm import (
     ProviderNotImplementedError,
 )
 from loop_graph_core.monitor import SamplingError
+from loop_graph_core.plugins.errors import (
+    PluginApiVersionError,
+    PluginDisabledError,
+    PluginError,
+    PluginIntegrityError,
+    PluginNotFoundError,
+    PluginPathError,
+    PluginReloadError,
+    PluginSupersededError,
+    PluginValidationError,
+)
 from loop_graph_core.provider_login import LoginBackendError, ProviderLoginError
 from loop_graph_core.session import (
     RecoverRefusedError,
@@ -103,6 +114,16 @@ CASES: tuple[tuple[type[BaseException], type[BaseException], type[BaseException]
     (LLMResponseError, LLMError, ExternalServiceFailure),
     (ProviderLoginError, RuntimeError, ExternalServiceFailure),
     (LoginBackendError, RuntimeError, ExternalServiceFailure),
+    # --- 插件子系统（ADR 21 §8.1）：根 + 8 个固定错误码子类 ---
+    (PluginError, LoopGraphError, LoopGraphError),
+    (PluginValidationError, PluginError, ConfigFailure),
+    (PluginPathError, PluginError, ConfigFailure),
+    (PluginNotFoundError, PluginError, ConfigFailure),
+    (PluginDisabledError, PluginError, ConfigFailure),
+    (PluginIntegrityError, PluginError, ConfigFailure),
+    (PluginReloadError, PluginError, ExecutionFailure),
+    (PluginApiVersionError, PluginError, ConfigFailure),
+    (PluginSupersededError, PluginError, ConfigFailure),
 )
 
 #: 构造参数不是单条消息的异常。
@@ -110,6 +131,7 @@ FACTORIES: dict[type[BaseException], Callable[[], BaseException]] = {
     SamplingError: lambda: SamplingError("采样失败", index=0),
     ArtifactCommitError: lambda: ArtifactCommitError(("dirty.txt",)),
     UnknownToolError: lambda: UnknownToolError("missing-tool"),
+    PluginError: lambda: PluginError("VALIDATION", "boom"),
 }
 
 IDS = [cls.__name__ for cls, _, _ in CASES]
@@ -140,9 +162,16 @@ def test_exception_hangs_on_unified_hierarchy(
 def test_legacy_except_still_catches(
     cls: type[BaseException], old_base: type[BaseException], category: type[BaseException]
 ) -> None:
-    """旧式 except（原第一基类、以及最底层的 ValueError/RuntimeError）仍然生效。"""
-    builtin_base = ValueError if issubclass(cls, ValueError) else RuntimeError
-    for base in (old_base, builtin_base, LoopGraphError, category):
+    """旧式 except（原第一基类、以及最底层的 ValueError/RuntimeError/Exception）仍然生效。"""
+    bases: list[type[BaseException]] = [old_base, LoopGraphError, category]
+    if issubclass(cls, ValueError):
+        bases.append(ValueError)
+    elif issubclass(cls, RuntimeError):
+        bases.append(RuntimeError)
+    else:
+        # PluginError 直接挂 LoopGraphError（不继承内建 ValueError/RuntimeError）。
+        bases.append(Exception)
+    for base in dict.fromkeys(bases):
         with pytest.raises(base):
             raise _make(cls)
 

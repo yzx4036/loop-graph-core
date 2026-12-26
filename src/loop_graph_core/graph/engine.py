@@ -59,9 +59,17 @@ def compile_graph(
     `max_steps` 是缺省 recursion 预算，`invoke(config={"recursion_limit": n})` 可覆盖。
     """
     name = engine or resolve_engine()
+    # 编译时固定 callable 集合：复制一份冻结的 GraphSpec，后续源 spec / manager 变化不影响已编译图。
+    compiled_spec = GraphSpec(
+        entry=spec.entry,
+        nodes=dict(spec.nodes),
+        edges=dict(spec.edges),
+        conditional_edges=dict(spec.conditional_edges),
+        parallel_edges=dict(spec.parallel_edges),
+    )
     if name == "langgraph":
         return compile_langgraph(
-            spec,
+            compiled_spec,
             max_steps=max_steps,
             limits=limits,
             enums=enums,
@@ -75,7 +83,7 @@ def compile_graph(
         ) -> dict[str, Any]:
             limit = (config or {}).get("recursion_limit", max_steps)
             return run_graph(
-                spec,
+                compiled_spec,
                 state,
                 max_steps=int(limit),
                 limits=limits,
@@ -84,5 +92,5 @@ def compile_graph(
                 reducers=reducers,
             )
 
-        return CompiledGraph(engine="minigraph", _invoke=invoke, node_count=len(spec.nodes))
+        return CompiledGraph(engine="minigraph", _invoke=invoke, node_count=len(compiled_spec.nodes))
     raise ValueError(f"未知引擎：{name!r}（合法值：{', '.join(ENGINES)}）")

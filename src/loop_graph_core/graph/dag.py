@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 from ..redact import redact_secrets
@@ -465,6 +466,41 @@ NodeFactory = Callable[[DagNode], NodeFn]
 PredicateFn = Callable[[Mapping[str, Any]], bool]
 
 
+@dataclass(frozen=True)
+class NodeRegistrySnapshot:
+    """不可变节点注册表快照：与 `NodeRegistry` 同接口，供构图期一次性解析。
+
+    - 构造时复制 `factories` 为 `MappingProxyType` 只读视图，之后原注册表变化不影响快照；
+    - `resolve` 未知类型抛 `DagError`（与 `NodeRegistry.resolve` 同口径）；
+    - `_missing_factories` 是可选的错误工厂表（插件停用后按类型名抛领域错误），
+      不改变普通快照的 `types()` 结果。
+    """
+
+    _factories: Mapping[str, NodeFactory] = field(default_factory=dict)
+    _missing_factories: Mapping[str, Callable[[], Exception]] = field(
+        default_factory=dict, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_factories", MappingProxyType(dict(self._factories)))
+        object.__setattr__(self, "_missing_factories", MappingProxyType(dict(self._missing_factories)))
+
+    def resolve(self, type_name: str) -> NodeFactory:
+        """取工厂；未知类型先看禁用表（如有），否则抛 `DagError`。"""
+        try:
+            return self._factories[type_name]
+        except KeyError:
+            blocked = self._missing_factories.get(type_name)
+            if blocked is not None:
+                raise blocked()
+            registered = list(self.types())
+            raise DagError(f"未知节点类型：{type_name!r}，已注册类型 {registered}") from None
+
+    def types(self) -> tuple[str, ...]:
+        """快照内可用的类型名（排序）。"""
+        return tuple(sorted(self._factories))
+
+
 class NodeRegistry:
     """节点类型名 → 工厂的注册表；同一类型只允许注册一次（重复注册即报错）。"""
 
@@ -492,6 +528,10 @@ class NodeRegistry:
     def types(self) -> tuple[str, ...]:
         """已注册类型名（排序）。"""
         return tuple(sorted(self._factories))
+
+    def snapshot(self) -> NodeRegistrySnapshot:
+        """返回当前注册表的不可变快照（复制工厂映射，之后注册不影响快照）。"""
+        return NodeRegistrySnapshot(dict(self._factories))
 
 
 class PredicateRegistry:
@@ -684,6 +724,7 @@ __all__ = [
     "DagTransition",
     "NodeFactory",
     "NodeRegistry",
+    "NodeRegistrySnapshot",
     "PredicateFn",
     "PredicateRegistry",
     "build_graph",

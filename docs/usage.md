@@ -251,6 +251,41 @@ for chunk in llm.stream(system, user):
     ...
 ```
 
+### 3.7 插件 CLI（ADR 21 §7）
+
+入口 `python -m loop_graph_core.plugins <cmd>`，是**磁盘 allowlist 控制面**：只写
+`<home>/.loop-graph-core/plugins.json`，不替换运行中宿主的内存代际；宿主需调用
+`PluginManager.sync_from_disk()` 或 `manager.watch()` 后生效。
+
+```bash
+# 生成最小骨架（可加 --manifest 生成 plugin.toml）→ 静态检查（不执行代码）
+python -m loop_graph_core.plugins init echo-plugin --path ./echo-plugin
+python -m loop_graph_core.plugins inspect ./echo-plugin --json
+
+# 动态校验（执行插件顶层代码，不写 allowlist）→ 显式启用 → 只读状态
+python -m loop_graph_core.plugins validate ./echo-plugin --json
+python -m loop_graph_core.plugins enable echo-plugin --path ./echo-plugin --home /tmp/lgc --json
+python -m loop_graph_core.plugins status echo-plugin --home /tmp/lgc --json
+
+# 发现候选 + allowlist / 漂移标记（不执行代码）；停用 / 漂移后重新固化
+python -m loop_graph_core.plugins list --home /tmp/lgc --json
+python -m loop_graph_core.plugins disable echo-plugin --home /tmp/lgc --json
+python -m loop_graph_core.plugins reload echo-plugin --refresh --home /tmp/lgc --json
+
+# 临时隔离 home 下走 enable→compose_registry→build_graph→compile_graph→invoke
+python -m loop_graph_core.plugins test echo-plugin --home /tmp/lgc --state '{"text": "hello"}' --json
+
+# 磁盘观察（不执行插件代码）：输出 NDJSON 事件，正常 done(ok:true) 退出 0
+python -m loop_graph_core.plugins watch --interval 1 --duration 5 --home /tmp/lgc
+```
+
+`--json` 是全局参数（子命令前后均可）：单次命令成功/错误都在 stdout 输出恰好一个
+JSON 对象、stderr 为空；错误对象形状为
+`{"ok": false, "command": "...", "plugin": "...", "error": {"code", "message", "details"}}`，
+`code` 取 `USAGE / PATH_ESCAPE / INTEGRITY / API_VERSION / VALIDATION / NOT_FOUND /
+DISABLED / RELOAD_FAILED / SUPERSEDED`（根因优先）。退出码始终 0/1；唯一例外是
+`watch`，它无论是否 `--json` 都输出 NDJSON 事件流（参数越界仍按单次命令规则）。
+
 ## 4. 环境变量
 
 | 变量 | 缺省 | 作用 |
@@ -260,6 +295,7 @@ for chunk in llm.stream(system, user):
 | `LOOP_LLM_PROVIDER` | 有 key 时 openai-compatible，否则 mock | LLM provider |
 | `LOOP_LLM_BASE_URL` / `LOOP_LLM_API_KEY` / `LOOP_LLM_MODEL` | — | LLM 连接 |
 | `LOOP_LLM_TIMEOUT` / `LOOP_LLM_MAX_RETRIES` | `120` / `2` | 超时与瞬时错误重试 |
+| `LOOP_PLUGIN_PATHS` | — | 插件 CLI `list` / `watch` 的额外发现根（`os.pathsep` 分隔目录，只发现不启用） |
 
 ## 5. 开发自检
 

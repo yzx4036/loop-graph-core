@@ -106,6 +106,7 @@ PLUGIN = Plugin(name="echo-plugin", version="0.1.0", api_version="1")
 | `api_version` | 否 | 如有，静态必须为`"1"`；与`PLUGIN.api_version`不一致即`VALIDATION` |
 | `entry` | 否 | v1只允许省略或精确等于`"plugin.py"`；其他值（含绝对路径、反斜杠、`..`）按§5.3校验并拒绝，拒绝码`PATH_ESCAPE` |
 | `extension_points` | 否 | 缺省`["node_factory"]`；出现未支持的扩展点即`VALIDATION` |
+| `permissions` | 否 | 可选字符串列表；声明权限元数据（仅回显，不实施权限模型）；与`PLUGIN.permissions`同时声明时须一致 |
 
 - 其他未知键给告警（additive兼容）；**`sha256`不是允许字段**，出现在`plugin.toml`即按`VALIDATION`拒绝。manifest不参与自身哈希，权威哈希只由allowlist记录（§5.2、§5.3）。
 - 没有manifest时，框架以`PLUGIN`对象补齐等价元数据。动态validate检查：声明对象存在、`name`/`version`非空字符串、`api_version`精确为`"1"`、节点名非空且不重复、每个节点工厂可调用、装饰器与`nodes=`无冲突。静态validate只做AST/manifest解析，不执行代码，不保证`PLUGIN`运行期取值与工厂可调用性。
@@ -214,6 +215,7 @@ class PluginGeneration:
   - 已变化（期间发生`disable`、`enable`或其他reload提交）：丢弃新代际，返回`SUPERSEDED`错误，不改变状态。绝不把已停用插件重新置为`enabled`。
 - **优先级：最后提交者胜**。`disable`是短锁操作，先提交即自增版本，任何更早开始的在途reload提交时都会`SUPERSEDED`失效。
 - 同一插件同一时刻只允许一个在途reload（单飞）；并发reload请求要么等待要么因版本变化得到`SUPERSEDED`，不排队重放旧请求。
+- **跨进程allowlist锁**：`PluginManager.allowlist_lock()`基于`store.thread_lock`锁定`<home>/<app_dir>/plugins/.lock`，所有allowlist读-改-写与最终检查+内存提交在该锁内完成，独立CLI阻塞等待同一路径；锁序恒为`_plugin_lock -> allowlist_lock -> self._lock`，不在持`store.thread_lock`时调用插件控制面。
 - 插件节点执行在manager锁外；节点的长操作不阻塞指针切换，也不因reload/disable被中断。
 
 ### 6.5 不变量汇总
@@ -241,6 +243,7 @@ class PluginGeneration:
 - **唯一生效路径**：宿主进程内`PluginManager` API（`enable`/`disable`/`reload`/`sync_from_disk`/`watch`/`compose_registry`）。热插拔的代际切换只发生在这个进程内。
 - **CLI是磁盘控制面**：独立启动的`python -m loop_graph_core.plugins enable/disable/reload`只修改磁盘allowlist与pinned hash，不连接其他宿主进程，不替换任何运行中宿主的内存代际。其效果是"宿主下次同步生效"：宿主调用`manager.sync_from_disk()`后把磁盘变化应用到内存（disable提交版本、enable/reload按pinned字节加载切换）。
 - 宿主可选运行有界轮询`manager.watch(interval, duration)`周期调用`sync_from_disk()`，**会执行插件代码**（加载/切换新代际）；多个宿主进程各自poll各自的manager，互不共享内存状态；磁盘allowlist以最后写入为准，各宿主在下一次同步时收敛。单CLI进程无法直接替换另一个运行中宿主的内存代际，本ADR不承诺这种能力。
+- 跨进程allowlist锁：CLI与宿主`PluginManager`共用`<home>/<app_dir>/plugins/.lock`（`allowlist_lock()`）串行化allowlist读-改-写与最终检查+内存提交，阻塞等待同一锁路径，消除最终检查后被另一进程改写allowlist的窗口。
 - CLI`plugin watch`是**磁盘观察**，只轮询磁盘allowlist/元数据变化，绝不执行插件代码；与宿主`manager.watch()`不是同一个东西（§7.4）。
 
 ### 7.2 命令表
@@ -430,6 +433,7 @@ class Plugin:
     name: str
     version: str
     api_version: str            # 默认 "1"
+    permissions: tuple[str, ...]  # 只读声明元数据，默认 ()
     nodes: Mapping[str, NodeFactory]  # 只读视图
     def __init__(
         self,
@@ -438,6 +442,7 @@ class Plugin:
         *,
         api_version: str = "1",
         nodes: Mapping[str, NodeFactory] | None = None,
+        permissions: Sequence[str] = (),
     ) -> None: ...
 
 def plugin_node(type_name: str) -> Callable[[NodeFactory], NodeFactory]: ...

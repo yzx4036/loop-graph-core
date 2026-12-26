@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 from ..errors import ConfigFailure
@@ -50,6 +51,11 @@ class GraphSpec:
     parallel_edges: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        # 仅复制并冻结 nodes（ADR 20/21 兼容范围）：之后修改调用方传入的原 dict
+        # 不影响已构造的 GraphSpec；edges / conditional_edges / parallel_edges
+        # 保持原有可变映射语义，compile_graph() 编译时再复制全部映射。
+        object.__setattr__(self, "nodes", MappingProxyType(dict(self.nodes)))
+
         # END 是保留哨兵：只能出现在边的目标位，不能当节点名或入口。
         if END in self.nodes:
             raise GraphSpecError(f"节点名不得使用保留哨兵 {END!r}")
