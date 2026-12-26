@@ -1,7 +1,7 @@
 # design-freeze：定案、遗留项与门禁读数
 
 > 目标：冻结 0.1.0 的架构决策，记录未收口项与验证读数；后续变更必须先改本文件。
-> 版本状态：开发线 `0.4.0.dev0`（本文件描述开发线口径）；最近发布 `v0.3.5`。
+> 版本状态：`0.8.0.dev0`，最新发布标签为 `v0.7.0`。自 `v0.7.0` 起执行 [ADR 20](20-compatibility-contract.md) 兼容升级契约。
 > 统一版本状态表见 [README](./../README.md#版本状态)。
 
 ## 1. 定案
@@ -21,6 +21,7 @@
 | D11 | 包形态 | `src` layout；示例 CLI `full_demo` 是独立发行（`loop-graph-full-demo`），仅仓库内安装 | 现状 + #50 G17 |
 | D13 | 版本口径 | 开发线 `X.Y.Z.devN`（当前 `0.4.0.dev0`），tag 只打正式号；release 强制 tag / pyproject / `__version__` / 构建文件名一致 | #50 P01/P03：dev 与已发布 tag 同号会误导版本判断 |
 | D14 | 示例发行 | `full_demo` 独立发行 `loop-graph-full-demo`（`examples/full_demo/`），不进核心 wheel | #50 G17：示例包不塞给所有用户；CI 仍安装它做端到端测试 |
+| D15 | 兼容升级契约 | **自 v0.7.0 起禁止破坏性升级**：公共 API、持久化、配置仅向后兼容增量；不兼容需求改走新并行入口 | ADR 20 + `scripts/check-compatibility.py` 门禁 |
 | D12 | 并行分支执行 | **Go（ADR 15 取代 0.2 的 No-Go）**：BSP 超步执行（每超步计 1 步预算，frontier 全量跑完再合并）；同键并行写按节点名升序应用 reducer，无 reducer 的歧义写拒绝；`GraphSpec.parallel_edges` 表达 fan-out | 商业底座需要多路生成/验证；契约 `15-native-parallel-adr.md` §2，实现 #38/#37 |
 
 ## 2. 已知差异（不是缺陷，但必须记录）

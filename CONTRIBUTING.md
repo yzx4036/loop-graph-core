@@ -79,7 +79,7 @@ docs: 迁移指南与弃用流程（#40）
 4. **main 验收**：定向复审后合入。
 
 入口：大改先开 issue 对齐口径；三锻任务记录见 `docs/.threeforge/tasks/`（下一节）。
-0.x 阶段 API 可调整，但稳定层的破坏性变更需要一个 minor 版本的公告（design-freeze §3-C）。
+自 `v0.7.0` 起禁止破坏性升级（[ADR 20](docs/design/20-compatibility-contract.md)；所有改动必须通过 `python scripts/check-compatibility.py` 基准门禁。
 
 ## 5. 任务目录约定
 

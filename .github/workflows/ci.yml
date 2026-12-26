@@ -31,6 +31,8 @@ jobs:
       - run: mypy src
       # API 参考必须能生成（不设内容门禁）；生成物不入库。
       - run: python scripts/build-api-docs.py
+      # 自 v0.7.0 起的兼容升级契约（ADR 20）。
+      - run: python scripts/check-compatibility.py
 
   test:
     # 零依赖基线：不装 langgraph，parity 只跑 minigraph。

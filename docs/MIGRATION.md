@@ -11,6 +11,7 @@
 > - §3-C 未列出的模块（0.3 线新增：`context` / `provider_login` / `subscription` /
 >   `config` 等）不在稳定承诺清单内，升级时按实验层对待。
 > - 只记录真实发生过的变更：条目来源是 CHANGELOG 与合并的代码，不写计划。
+> **自 `v0.7.0` 起执行兼容升级契约（[ADR 20](design/20-compatibility-contract.md)）**：所有后续发布只允许向后兼容增量，禁止破坏性升级；公共 API 基准为 `docs/.compatibility/baseline-v0.7.0.json`，由 `scripts/check-compatibility.py` 在 CI/release 门禁。
 
 ## 0.1 → 0.2
 

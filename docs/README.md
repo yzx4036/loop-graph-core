@@ -37,6 +37,7 @@
 | [16-decision](design/16-decision.md) | 决策原语（题型、启发式 / LLM 判定） | 下游开发者 |
 | [17-managed-gateway-adr](design/17-managed-gateway-adr.md) | 免订阅托管网关 ADR（产品网关、信任边界、#43/#44 演进） | 维护者 |
 | [18-multi-tenant-adr](design/18-multi-tenant-adr.md) | 多租户与用户隔离 ADR（命名空间隔离原语、信任模型、#44） | 维护者 |
+| [20-compatibility-contract](design/20-compatibility-contract.md) | 自 v0.7.0 起兼容升级契约（禁止破坏性升级、API 基准与门禁） | 维护者 |
 | [19-persistence-side-effects-adr](design/19-persistence-side-effects-adr.md) | 持久化格式演进 + 外部副作用语义 ADR（兼容矩阵/故障演练，#54） | 维护者 |
 | [design-freeze](design/design-freeze.md) | 定案、已知差异、遗留项、门禁读数 | 所有人 |
 

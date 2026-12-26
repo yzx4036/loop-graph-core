@@ -44,6 +44,7 @@ jobs:
       - run: python scripts/check-coverage.py coverage.json
       - run: mypy src
       - run: ruff check .
+      - run: python scripts/check-compatibility.py
 
   build:
     name: build distributions

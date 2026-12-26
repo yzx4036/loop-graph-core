@@ -103,7 +103,7 @@ python -m pytest -q                                                      # 未�
 当前已发布 **v0.7.0**；`0.8` 是未发布的开发线。
 见 [MIGRATION](docs/MIGRATION.md)）。
 `0.2.0` 是历史上的 API 冻结里程碑（稳定 / 实验分层，见 [design-freeze](docs/design/design-freeze.md) §3-C）；
-`0.x` 阶段 API 仍可调整，下游迁移与 CI 矩阵见 [05-milestones](docs/design/05-milestones.md)。
+自 `v0.7.0` 起执行兼容升级契约（[ADR 20](docs/design/20-compatibility-contract.md)）：只做向后兼容升级，禁止破坏性变更；下游迁移与 CI 矩阵见 [05-milestones](docs/design/05-milestones.md)。
 
 ## 贡献
 
