@@ -1673,6 +1673,38 @@ def test_dag_invalid_extension_examples_fail_clearly(kind: str, message: str):
     assert proc.stdout == ""
     assert message in proc.stderr
 
+def test_ppt_demo_plugin_task_orchestration(tmp_path):
+    """ppt demo：插件编排产出 Markdown 产物，热插拔后旧图保留 v1、新图产出 v2。"""
+    proc = run_demo(tmp_path / "home", "ppt", "demo")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "ok"
+    assert payload["plugin"] == "ppt-builder"
+    assert payload["topic"] == "LoopGraph Plugin PPT"
+
+    v1 = payload["v1"]
+    v2 = payload["v2"]
+    v1_path = Path(v1["artifact_path"])
+    v2_path = Path(v2["artifact_path"])
+    assert v1_path.is_file()
+    assert v2_path.is_file()
+    assert v1["slide_count"] > 0
+    assert v2["slide_count"] > 0
+    assert v1["theme"] == "blue-v1"
+    assert v2["theme"] == "sunset-v2"
+    assert v1["theme"] != v2["theme"]
+    assert payload["old_graph_preserved"] is True
+    assert payload["hotplug_ok"] is True
+    assert payload["reload_state"] == "enabled"
+
+    # 产物可读且包含主题标记
+    v1_text = v1_path.read_text(encoding="utf-8")
+    v2_text = v2_path.read_text(encoding="utf-8")
+    assert "# LoopGraph Plugin PPT: Overview" in v1_text
+    assert "<!-- theme: blue-v1 -->" in v1_text
+    assert "<!-- theme: sunset-v2 -->" in v2_text
+    assert v1_text.count("\n---\n") == v1["slide_count"] - 1
+
 
 # --- demo 总剧本 -------------------------------------------------------------
 
@@ -1728,6 +1760,7 @@ DEMO_STEPS = [
     "artifacts demo",
     "tenant demo",
     "plugin demo",
+    "ppt demo",
     "dag validate happy_path.json",
     "dag validate fix_path.json",
     "dag validate predicate_path.json",
@@ -1759,7 +1792,7 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert payload["ok"] is True
     assert "failed_step" not in payload
     assert [step["step"] for step in payload["steps"]] == DEMO_STEPS
-    assert len(payload["steps"]) == len(DEMO_STEPS) == 69
+    assert len(payload["steps"]) == len(DEMO_STEPS) == 70
 
     readings = {step["step"]: step for step in payload["steps"]}
     assert readings["graph engine"]["engine"] in ("minigraph", "langgraph")
@@ -1852,6 +1885,14 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     }
     assert readings["plugin demo"]["integrity_gate"] == "INTEGRITY"
     assert readings["plugin demo"]["disabled_error_code"] == "DISABLED"
+    assert readings["ppt demo"]["plugin"] == "ppt-builder"
+    assert readings["ppt demo"]["topic"] == "LoopGraph Plugin PPT"
+    assert readings["ppt demo"]["v1_theme"] == "blue-v1"
+    assert readings["ppt demo"]["v2_theme"] == "sunset-v2"
+    assert readings["ppt demo"]["slide_count"] > 0
+    assert readings["ppt demo"]["old_graph_preserved"] is True
+    assert readings["ppt demo"]["hotplug_ok"] is True
+    assert readings["ppt demo"]["artifact_exists"] is True
     assert readings["store seed"]["state"] == "awaiting_approval"
     assert readings["store snapshot"]["snapshot"] == 2
     assert readings["store mutate"]["work_runs"] == 2
@@ -2017,6 +2058,7 @@ GROUP_COVERAGE = {
     "artifacts": "test_artifacts_cli_collects_writes_manifest_and_exports",
     "tenant": "test_tenant_demo_shows_two_tenant_isolation",
     "plugin": "test_plugin_demo_hot_swap_and_disable",
+    "ppt": "test_ppt_demo_plugin_task_orchestration",
 }
 
 
@@ -2082,6 +2124,7 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
         ("artifacts", "demo"): ("test_artifacts_cli_collects_writes_manifest_and_exports",),
         ("tenant", "demo"): ("test_tenant_demo_shows_two_tenant_isolation",),
         ("plugin", "demo"): ("test_plugin_demo_hot_swap_and_disable",),
+        ("ppt", "demo"): ("test_ppt_demo_plugin_task_orchestration",),
         ("store", "snapshot"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "history"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "diff"): ("test_store_snapshot_diff_rollback_history",),

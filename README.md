@@ -94,7 +94,11 @@ python -m pytest -q                                                      # 未�
 | [MIGRATION](docs/MIGRATION.md) | 版本迁移指南与弃用流程 |
 | [design/04-architecture](docs/design/04-architecture.md) | 分层、模块、依赖、测试 |
 | [design/06-scaffold-guide](docs/design/06-scaffold-guide.md) | 下游从零启动 |
+| [quickstart](docs/quickstart.md) | 快速上手 |
 | [usage](docs/usage.md) | 使用手册 |
+| [modules](docs/modules.md) | 模块地图 |
+| [development](docs/development.md) | 开发指南 |
+| [plugins](docs/plugins.md) | 插件开发 |
 | [audit/upstream-audit](docs/audit/upstream-audit.md) | 两仓审计与反哺矩阵 |
 | [design-freeze](docs/design/design-freeze.md) | 定案、差异、遗留项、读数 |
 

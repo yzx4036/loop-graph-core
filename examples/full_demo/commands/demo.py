@@ -7,7 +7,7 @@
 - `debug dap` / `debug cdp`（fake adapter / transport 会话及错误路径）；
 - `context search` / `snippet` / `docs` / `escape`（检索与路径安全）；
 - `monitor run` / `diff` / `judge`（注入时钟的采样监控）；
-- `llm mock` / `stream` / `error` / `none`、`patch run`、`artifacts demo`、`tenant demo`、`plugin demo`；
+- `llm mock` / `stream` / `error` / `none`、`patch run`、`artifacts demo`、`tenant demo`、`plugin demo / ppt demo`；
 - `store snapshot` / `history` / `diff` / `rollback` / `lock` / `size`；
 - `session run` → `resume --approve` → `inspect`；
 - `session gate` / `project`；独立的 `resume --reject` 与 `auto-approve`；
@@ -853,6 +853,36 @@ def _step_plugin_demo(context: _Context) -> dict[str, Any]:
         "disabled_error_code": disabled["new_compose_error_code"],
     }
 
+def _step_ppt_demo(context: _Context) -> dict[str, Any]:
+    """验证 PPT 插件编排：产物存在、v1/v2 主题不同、旧图保留。"""
+    payload = _ok(_invoke(context.argv("ppt", "demo")))
+    v1 = payload["v1"]
+    v2 = payload["v2"]
+    v1_path = Path(v1["artifact_path"])
+    v2_path = Path(v2["artifact_path"])
+    if (
+        not v1_path.is_file()
+        or not v2_path.is_file()
+        or v1["slide_count"] <= 0
+        or v2["slide_count"] <= 0
+        or v1["theme"] == v2["theme"]
+        or payload["old_graph_preserved"] is not True
+        or payload["hotplug_ok"] is not True
+    ):
+        raise RuntimeError(f"ppt 插件编排示例断言失败：{payload}")
+    return {
+        "status": "ok",
+        "plugin": payload["plugin"],
+        "topic": payload["topic"],
+        "v1_theme": v1["theme"],
+        "v2_theme": v2["theme"],
+        "slide_count": v2["slide_count"],
+        "old_graph_preserved": payload["old_graph_preserved"],
+        "hotplug_ok": payload["hotplug_ok"],
+        "artifact_exists": v2_path.is_file(),
+    }
+
+
 
 def _step_review_run(context: _Context) -> dict[str, Any]:
     payload = _ok(
@@ -990,6 +1020,7 @@ def steps() -> list[Step]:
         Step("artifacts demo", ("artifacts", "demo"), _step_artifacts),
         Step("tenant demo", ("tenant", "demo"), _step_tenant_demo),
         Step("plugin demo", ("plugin", "demo"), _step_plugin_demo),
+        Step("ppt demo", ("ppt", "demo"), _step_ppt_demo),
     ]
     for name in SPECS:
         entries.append(Step(f"dag validate {name}", ("dag", "validate"), _step_dag_validate(name)))

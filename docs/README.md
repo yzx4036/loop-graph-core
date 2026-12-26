@@ -46,16 +46,20 @@
 
 | 文档 | 内容 |
 |---|---|
-| [usage](usage.md) | 安装、demo、库用法、环境变量、排障 |
-| [MIGRATION](MIGRATION.md) | 版本迁移指南、弃用流程、发布检查表入口 |
-| [api/](api/) | pdoc 生成的 API 参考（`scripts/build-api-docs.py`，不入库） |
-| [audit/upstream-audit](audit/upstream-audit.md) | bugfix-loop 与 game-design-workbench 全面审计与反哺矩阵 |
-| [extraction-notes](extraction-notes.md) | 逐文件提取 / 适配记录（两轮） |
-| [coding-result](coding-result.md) | 交付记录与真实验收读数 |
-| [archive/](archive/README.md) | 0.0.1 的历史文档（已被本套取代） |
+| [quickstart](quickstart.md) | 从 0 到跑通（安装、最小 run/resume、双引擎、full_demo 常用命令） |
+| [usage](usage.md) | 安装、demo、调用方式、已知限制 |
+| [modules](modules.md) | 模块地图（职责、关键 API/入口、示例、相关测试/ADR） |
+| [development](development.md) | 开发流程、门禁命令、D16 规则、ADR 20 兼容契约 |
+| [plugins](plugins.md) | 插件开发与热插拔（声明、allowlist/hash、CLI、错误码） |
+| [MIGRATION](MIGRATION.md) | 版本迁移指引、发布流程、兼容承诺 |
+| [api/](api/) | pdoc 生成的 API 参考（`scripts/build-api-docs.py`，目录未入库） |
+| [audit/upstream-audit](audit/upstream-audit.md) | bugfix-loop 与 game-design-workbench 全量源码审阅与反哺清单 |
+| [extraction-notes](extraction-notes.md) | 零件提取 / 完成记录（履历） |
+| [coding-result](coding-result.md) | 编码记录（首实现里程碑） |
+| [archive/](archive/README.md) | 0.0.1 起的历史文档（已被上列提取替代） |
 
 ## 推荐阅读路径
 
-- **第一次接触**：00-product → usage → demo。
+- **第一次接触**：00-product → quickstart → usage → demo。
 - **要接下游**：00-product → 02-graph → 03-interfaces → 06-scaffold-guide。
 - **要验收/审计**：01-requirements → design-freeze → coding-result → audit。

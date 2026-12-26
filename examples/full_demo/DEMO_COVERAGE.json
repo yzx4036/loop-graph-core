@@ -35,7 +35,9 @@
       "demo": "python -m full_demo session run",
       "test": "tests/test_session.py",
       "test_selector": "tests/test_session.py::test_run_persists_state_and_snapshot",
-      "demo_files": ["examples/full_demo/commands/session.py"]
+      "demo_files": [
+        "examples/full_demo/commands/session.py"
+      ]
     },
     {
       "area": "store-persistence",
@@ -53,11 +55,15 @@
     },
     {
       "area": "agent-tool-loop",
-      "modules": ["src/loop_graph_core/tool_loop.py"],
+      "modules": [
+        "src/loop_graph_core/tool_loop.py"
+      ],
       "demo": "python -m full_demo agent run",
       "test": "tests/test_tool_loop.py",
       "test_selector": "tests/test_tool_loop.py::test_two_tools_then_converge",
-      "demo_files": ["examples/full_demo/commands/agent.py"]
+      "demo_files": [
+        "examples/full_demo/commands/agent.py"
+      ]
     },
     {
       "area": "llm-provider",
@@ -77,19 +83,27 @@
     },
     {
       "area": "subscription",
-      "modules": ["src/loop_graph_core/subscription.py"],
+      "modules": [
+        "src/loop_graph_core/subscription.py"
+      ],
       "demo": "python -m full_demo subscription status",
       "test": "tests/test_subscription.py",
       "test_selector": "tests/test_subscription.py::test_http_success_posts_prompt_and_model",
-      "demo_files": ["examples/full_demo/commands/subscription.py"]
+      "demo_files": [
+        "examples/full_demo/commands/subscription.py"
+      ]
     },
     {
       "area": "context-search",
-      "modules": ["src/loop_graph_core/context.py"],
+      "modules": [
+        "src/loop_graph_core/context.py"
+      ],
       "demo": "python -m full_demo context search",
       "test": "tests/test_context.py",
       "test_selector": "tests/test_context.py::test_search_files_cross_file_and_line_numbers",
-      "demo_files": ["examples/full_demo/commands/context.py"]
+      "demo_files": [
+        "examples/full_demo/commands/context.py"
+      ]
     },
     {
       "area": "monitor-observability",
@@ -100,7 +114,9 @@
       "demo": "python -m full_demo monitor run",
       "test": "tests/test_monitor.py",
       "test_selector": "tests/test_monitor.py::test_growth_fake_judged_as_leak",
-      "demo_files": ["examples/full_demo/commands/monitor.py"]
+      "demo_files": [
+        "examples/full_demo/commands/monitor.py"
+      ]
     },
     {
       "area": "debug-protocols",
@@ -112,7 +128,9 @@
       "demo": "python -m full_demo debug dap",
       "test": "tests/test_dap.py",
       "test_selector": "tests/test_dap.py::test_watchdog_fails_hanging_operation",
-      "demo_files": ["examples/full_demo/commands/debug.py"]
+      "demo_files": [
+        "examples/full_demo/commands/debug.py"
+      ]
     },
     {
       "area": "toolkit-patch",
@@ -126,7 +144,9 @@
       "demo": "python -m full_demo patch run",
       "test": "tests/test_toolkit_patch.py",
       "test_selector": "tests/test_toolkit_patch.py::test_parse_plain_modify",
-      "demo_files": ["examples/full_demo/commands/patch.py"]
+      "demo_files": [
+        "examples/full_demo/commands/patch.py"
+      ]
     },
     {
       "area": "plugins",
@@ -139,15 +159,37 @@
       "demo": "python -m full_demo plugin demo",
       "test": "tests/test_full_demo.py",
       "test_selector": "tests/test_full_demo.py::test_plugin_demo_hot_swap_and_disable",
-      "demo_files": ["examples/full_demo/commands/plugin.py"]
+      "demo_files": [
+        "examples/full_demo/commands/plugin.py",
+        "examples/full_demo/commands/ppt.py"
+      ]
+    },
+    {
+      "area": "plugins-task-orchestration",
+      "modules": [
+        "src/loop_graph_core/plugins/__init__.py",
+        "src/loop_graph_core/plugins/errors.py",
+        "src/loop_graph_core/plugins/manager.py",
+        "src/loop_graph_core/plugins/manifest.py"
+      ],
+      "demo": "python -m full_demo ppt demo",
+      "test": "tests/test_full_demo.py",
+      "test_selector": "tests/test_full_demo.py::test_ppt_demo_plugin_task_orchestration",
+      "demo_files": [
+        "examples/full_demo/commands/ppt.py"
+      ]
     },
     {
       "area": "plugins-cli",
-      "modules": ["src/loop_graph_core/plugins/cli.py"],
+      "modules": [
+        "src/loop_graph_core/plugins/cli.py"
+      ],
       "demo": "python -m loop_graph_core.plugins list",
       "test": "tests/test_plugins_cli.py",
       "test_selector": "tests/test_plugins_cli.py::test_init_inspect_validate_enable_status_list_test_chain",
-      "demo_files": ["src/loop_graph_core/plugins/__main__.py"]
+      "demo_files": [
+        "src/loop_graph_core/plugins/__main__.py"
+      ]
     },
     {
       "area": "cli-errors",
@@ -166,11 +208,15 @@
     },
     {
       "area": "testing-kit",
-      "modules": ["src/loop_graph_core/testing.py"],
+      "modules": [
+        "src/loop_graph_core/testing.py"
+      ],
       "demo": "python -m full_demo demo",
       "test": "tests/test_testing_kit.py",
       "test_selector": "tests/test_testing_kit.py::test_framework_src_is_deterministic",
-      "demo_files": ["examples/full_demo/commands/demo.py"]
+      "demo_files": [
+        "examples/full_demo/commands/demo.py"
+      ]
     },
     {
       "area": "managed-gateway",

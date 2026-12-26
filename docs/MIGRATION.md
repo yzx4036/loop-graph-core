@@ -830,3 +830,18 @@ ADR 落地）。v1只开一个扩展点`node_factory`：插件在`plugin.py`里�
 按需自行决定，不受本门禁约束（CI/release 只在本仓执行，不修改任何下游仓）。
 
 **兼容性**：纯治理新增 + 示例/工具/测试新增，**无破坏性变更**；公共 API、存储格式、CLI 既有契约不变。
+
+## M34（0.9.0.dev0）插件任务编排 PPT 示例（#75）
+
+### M34 新增：`ppt demo`（插件定制任务编排）
+
+**改了什么**：在 `examples/full_demo` 新增 `ppt demo`（`commands/ppt.py`），演示用 `loop_graph_core.plugins` 的 `node_factory` 扩展点做“任务编排”定制：
+- 单文件插件注册 `ppt_outline / ppt_slides / ppt_export` 三个节点；DAG 形状 `entry(outline) -> slides -> export(terminal)`，`export` 通过 `node.params` 读取 `theme/output_name`。
+- `PluginManager.enable(...) -> compose_registry() -> build_graph() -> compile_graph(...).invoke(...)` 产出结构化 JSON 与可读 Markdown 幻灯片产物（`artifact_path` / `slide_count` / `theme`）。
+- 热插拔演示：改写插件主题策略（v1 `blue-v1` -> v2 `sunset-v2`），第二个 manager `enable(..., refresh=True)` 刷新 allowlist pinned hash 后，原 manager `reload()` 切换活动代际；断言旧已编译图仍产出 v1、新构图产出 v2（`old_graph_preserved=true`，`hotplug_ok=true`）。
+- 总剧本 `demo` 纳入 `ppt demo` 步骤；`DEMO_COVERAGE.json` 新增 `plugins-task-orchestration` 映射（同插件模块集，精确登记 `ppt` 命令/测试/示例文件）。
+- `tests/test_full_demo.py` 新增 `test_ppt_demo_plugin_task_orchestration`，并把 `ppt demo` 纳入 `DEMO_STEPS` / 总剧本断言。
+
+**影响范围**：仅本框架仓（examples/tests/docs）；不改 `src/loop_graph_core` 公共 API、不改存储格式、不改 CLI 全局约束。
+
+**兼容性**：纯新增示例与测试，**不破坏兼容**。

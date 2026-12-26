@@ -76,6 +76,29 @@ manager 的新构图仍输出 `hi:v1`；随后演示 manager 自己调用 `reloa
 `after_reload_output` / `old_graph_preserved` / `reload.integrity_gate` /
 `disabled.new_compose_error_code` 等读数。
 
+
+## 插件定制任务编排示例（PPT）
+
+`ppt demo` 展示如何用插件把“任务编排”做成可热插拔节点：注册 `ppt_outline / ppt_slides / ppt_export` 三个节点，用 DAG 编排 `outline -> slides -> export`，输出结构化 JSON 与可读 Markdown 幻灯片产物。
+
+```bash
+python -m full_demo ppt demo
+# 可选：指定产物输出目录（插件仍写在 --home 下）
+python -m full_demo --home /tmp/lgc-ppt ppt demo --out /tmp/lgc-ppt/out
+```
+
+流程：写入单文件 `ppt_plugin.py`（`@plugin_node("ppt_outline")` / `ppt_slides` / `ppt_export`），
+`PluginManager(home).enable(...)` 后 `compose_registry() -> build_graph() -> compile_graph() -> invoke()` 得到 v1 产物；
+再改写插件主题策略（如 `blue-v1` -> `sunset-v2`），用第二个 manager `enable(..., refresh=True)` 刷新 allowlist pinned hash，
+由原 manager `reload()` 热插拔。断言：旧已编译图仍产出 v1，新构图产出 v2（`old_graph_preserved=true`，`hotplug_ok=true`）。
+
+按同样方式定制自己的任务编排插件：
+
+1. 定义节点函数并用 `@plugin_node("your_type")` 注册（从 `node.params` 读取可配置参数，如主题/输出名）。
+2. 写一个 DAG（`DagSpec.from_dict`）把节点按依赖连成 `entry -> ... -> terminal`。
+3. `PluginManager(home).enable(name, plugin_dir)` 加载插件，`compose_registry()` 作为注册表传给 `build_graph()`。
+4. `compile_graph(...).invoke(initial_state)` 执行；需要热更新时改写插件后 `enable(..., refresh=True)` + `manager.reload(name)`，旧已编译图保持旧行为。
+
 ## demo 同步规则（D16）
 
 修改或新增框架公开能力必须同步更新本示例（或对应 demo）与测试，并在
