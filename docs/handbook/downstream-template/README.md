@@ -27,3 +27,9 @@ tests/
 ```
 
 下一步：按第 3 册把 state、gate、session、插件接进来。
+
+
+## 说明
+
+- 本模板默认不依赖系统 `patch`。
+- 如果你后续接入 `loop_graph_core.toolkit` 的补丁能力，请确保系统已安装 `patch`（Windows 推荐 Git for Windows）。

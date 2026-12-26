@@ -3,6 +3,15 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.9.0 - 2026-12-26
+
+### Added
+
+- 文档手册：简化 README，新增 `docs/handbook/` 四册（用模块、开发插件、开发下游产品、下游产品插件）与下游产品最小模板 `docs/handbook/downstream-template/`。
+- 文档完善（#74）：`docs/quickstart.md`、`docs/modules.md`、`docs/development.md`、`docs/plugins.md` 与索引补链。
+- PPT 插件编排 demo（#75）：`full_demo ppt demo`（outline/slides/export 插件节点 + DAG + Markdown 产物 + 热插拔主题切换）。
+- 测试矩阵（#73）：`docs/test-matrix.md` + 下游模板 smoke 测试；补充 `patch` 系统依赖与环境说明。
+
 ## 0.8.0 - 2026-12-26
 
 ### Added

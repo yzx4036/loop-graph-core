@@ -42,6 +42,8 @@ pip install -e ".[dev]" -e examples/full_demo
 
 说明：未安装 `langgraph` 时，minigraph 仍可工作，LangGraph parity 测试会按依赖跳过；`full_demo` 为可选示例包，开发/CI 需要时一起安装。
 
+系统依赖说明：`toolkit` 补丁能力依赖系统 `patch` 命令（Linux/macOS 通常自带；Windows 需 Git for Windows/MSYS2 并加入 PATH）。本机缺少 `patch` 时，补丁相关测试会失败或按条件跳过，属环境问题而非代码回归；CI 环境已提供该依赖。
+
 ## 3. 本地门禁（与 CI 对齐）
 
 提交前至少在本地跑通与改动相关的门禁；PR/发布前按 CI 同款命令全跑。

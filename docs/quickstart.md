@@ -122,7 +122,7 @@ python -m full_demo plugin demo
 | `ThreadConflictError` / 线程目录已存在且非空 | 换一个 `--thread-id`，或对已有线程使用 `session resume` / `session inspect`。 |
 | `RecoverRefusedError` | 失败不可恢复、recover 次数超限或目标 phase 不在允许集合；先 `session inspect` / 查看 `failure.json`。 |
 | `StateTooLargeError` | state 超过 256 KB；把大内容落盘为 artifact，state 只保留路径/摘要。 |
-| `cannot apply patch` / 缺系统 `patch` | 安装系统 `patch` 工具（Windows 可通过 Git for Windows / MSYS2 提供）；或仅使用 demo 中的预演流程排查。 |
+| `cannot apply patch` / 缺系统 `patch` | 安装系统 `patch` 工具：Linux `apt/yum install patch`；macOS 通常自带；Windows 推荐安装 Git for Windows（自带 `patch.exe`，确保在 PATH）。本机缺 `patch` 时，补丁相关测试会失败/skip，不代表框架逻辑错误。 |
 | `python -m full_demo` 找不到 | 未安装示例包；执行 `pip install -e examples/full_demo`（或仓库内设置 `PYTHONPATH=src;examples` 临时运行）。 |
 | stdout 不是 JSON / 看到编码异常 | 框架 CLI 成功时 stdout 只输出一条 JSON；错误原因在 stderr。Windows 终端请使用 UTF-8（PowerShell 可先执行 `chcp 65001`）。 |
 
