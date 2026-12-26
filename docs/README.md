@@ -46,6 +46,7 @@
 
 | 文档 | 内容 |
 |---|---|
+| [handbook](handbook/README.md) | 通俗手册（分 4 册：用模块/写插件/做下游产品/下游产品插件） |
 | [quickstart](quickstart.md) | 从 0 到跑通（安装、最小 run/resume、双引擎、full_demo 常用命令） |
 | [usage](usage.md) | 安装、demo、调用方式、已知限制 |
 | [modules](modules.md) | 模块地图（职责、关键 API/入口、示例、相关测试/ADR） |
