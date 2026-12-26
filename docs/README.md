@@ -51,6 +51,7 @@
 | [modules](modules.md) | 模块地图（职责、关键 API/入口、示例、相关测试/ADR） |
 | [development](development.md) | 开发流程、门禁命令、D16 规则、ADR 20 兼容契约 |
 | [plugins](plugins.md) | 插件开发与热插拔（声明、allowlist/hash、CLI、错误码） |
+| [test-matrix](test-matrix.md) | 测试矩阵、门禁命令与关键回归证据（#73） |
 | [MIGRATION](MIGRATION.md) | 版本迁移指引、发布流程、兼容承诺 |
 | [api/](api/) | pdoc 生成的 API 参考（`scripts/build-api-docs.py`，目录未入库） |
 | [audit/upstream-audit](audit/upstream-audit.md) | bugfix-loop 与 game-design-workbench 全量源码审阅与反哺清单 |
