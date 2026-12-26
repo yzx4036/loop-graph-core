@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from .graph import build_graph
+from .graph import run
 
 
 def main(argv=None) -> int:
@@ -14,7 +14,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "run":
-        result = build_graph().invoke({"topic": args.topic})
+        result = run(args.topic)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     return 1

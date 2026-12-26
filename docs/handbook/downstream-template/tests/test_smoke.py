@@ -1,7 +1,7 @@
-from my_product.graph import build_graph
+from my_product.graph import run
 
 
-def test_build_graph_runs():
-    result = build_graph().invoke({"topic": "demo"})
+def test_run_returns_outline():
+    result = run("demo")
     assert result["status"] == "done"
     assert result["outline"][0] == "demo - 背景"

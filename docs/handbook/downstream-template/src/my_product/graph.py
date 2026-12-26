@@ -11,10 +11,15 @@ def build_outline(state):
     }
 
 
-def build_graph():
-    spec = GraphSpec(
+def build_spec() -> GraphSpec:
+    """返回图定义（不编译）。"""
+    return GraphSpec(
         entry="outline",
         nodes={"outline": build_outline},
         edges={"outline": "END"},
     )
-    return compile_graph(spec, max_steps=10)
+
+
+def run(topic: str) -> dict:
+    """最小产品的一次运行：编译 + 执行。"""
+    return compile_graph(build_spec(), max_steps=10).invoke({"topic": topic})

@@ -1,129 +1,111 @@
 # 开发指南
 
-> 面向本仓库贡献者。用户向使用说明见 [usage.md](usage.md) / [quickstart.md](quickstart.md)。
+> 写给想改这个仓库的人。第一次贡献不用全懂，跟着下面 5 步做即可。
+> 只想用框架？看 [handbook/README.md](handbook/README.md) 或 [quickstart.md](quickstart.md)。
 
-## 1. 目录结构
+## 你要先知道的 3 件事
 
-```text
-loop-graph-core/
-  src/loop_graph_core/      # 框架源码（发布包）
-    graph/                  # 图规格/编译/双引擎/DAG
-    plugins/                # 插件系统与 CLI
-    toolkit/                # 进程/仓库/补丁工具
-    debug/                  # DAP/CDP 客户端
-    ...                     # session/store/llm/context/monitor 等模块
-  tests/                    # pytest 测试
-  examples/
-    full_demo/              # 独立示例 CLI（loop-graph-full-demo，不进 core wheel）
-    managed_gateway/        # 托管网关示例
-  docs/                     # 设计、审计、使用、迁移文档
-  scripts/                  # CI/发布/校验脚本
-  .github/workflows/        # ci / release
-```
+1. **这是一个 Python 库**：核心代码在 `src/loop_graph_core/`，示例 CLI 在 `examples/full_demo/`。
+2. **改完要跑门禁**：测试、类型、lint、兼容性、demo 同步都要过。
+3. **从 v0.7.0 起不允许破坏性升级**（ADR 20）：只能加新东西，不能删旧接口或改旧行为。
 
-## 2. 环境准备
+## 第一次开发：跟着做 5 步
 
-要求 Python >= 3.10（CI 覆盖 Ubuntu/Windows 的 3.10/3.12/3.14，macOS 3.12）。LangGraph 执行器需要 Python >= 3.11。
+### 第 1 步：准备环境
 
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -e ".[dev]" -e examples/full_demo
-# 可选：LangGraph parity / 执行器
-pip install -e ".[dev,langgraph]" -e examples/full_demo
-```
+要求 Python >= 3.10（LangGraph 执行器需要 Python >= 3.11）。
 
 ```bash
-# macOS / Linux
-python3 -m venv .venv
-source .venv/bin/activate
+python -m venv .venv
+# Windows: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]" -e examples/full_demo
 ```
 
-说明：未安装 `langgraph` 时，minigraph 仍可工作，LangGraph parity 测试会按依赖跳过；`full_demo` 为可选示例包，开发/CI 需要时一起安装。
+缺少系统 `patch` 命令时，补丁相关测试可能失败或跳过（Linux/macOS 通常自带，Windows 可装 Git for Windows）。这是环境问题，不是代码回归。
 
-系统依赖说明：`toolkit` 补丁能力依赖系统 `patch` 命令（Linux/macOS 通常自带；Windows 需 Git for Windows/MSYS2 并加入 PATH）。本机缺少 `patch` 时，补丁相关测试会失败或按条件跳过，属环境问题而非代码回归；CI 环境已提供该依赖。
+### 第 2 步：先跑一次 demo
 
-## 3. 本地门禁（与 CI 对齐）
+```bash
+python -m full_demo --home /tmp/lgc session run --thread-id demo-1 --seed 42
+python -m full_demo --home /tmp/lgc session resume demo-1 --approve
+python -m full_demo plugin demo
+python -m full_demo ppt demo
+```
 
-提交前至少在本地跑通与改动相关的门禁；PR/发布前按 CI 同款命令全跑。
+Windows PowerShell 把 `/tmp/lgc` 换成 `$env:TEMP\lgc`。
 
-```powershell
-# 测试
+### 第 3 步：改代码前先跑门禁
+
+```bash
 python -m pytest -q
-
-# Lint
-ruff check .
-
-# 类型检查（只查 src，配置见 [tool.mypy]）
-mypy src
-
-# API 文档生成检查（输出到 docs/api/，目录已 gitignore）
-python scripts/build-api-docs.py
-
-# demo 同步门禁（D16）
-python scripts/check-demo-sync.py
-
-# 兼容契约门禁（ADR 20）
+python -m ruff check .
+python -m mypy src
 python scripts/check-compatibility.py
-
-# 覆盖率（CI 下限见 pyproject [tool.coverage.report]，当前 fail_under=70）
-python -m pytest -q --cov=loop_graph_core --cov-report=term-missing
+python scripts/check-demo-sync.py
 ```
 
-LangGraph parity（与 `test-langgraph` job 对齐，Python >= 3.11）：
+| 命令 | 它检查什么 |
+|---|---|
+| `pytest -q` | 全部测试是否通过 |
+| `ruff check .` | 代码风格/常见错误 |
+| `mypy src` | 类型检查（只查 `src/`） |
+| `check-compatibility.py` | 有没有破坏 v0.7.0/v0.8.0 的公共 API |
+| `check-demo-sync.py` | 新增/修改的功能有没有同步到 demo 与测试清单（只约束本仓） |
 
-```powershell
-pip install -e ".[dev,langgraph]" -e examples/full_demo
-python -c "from loop_graph_core.graph import HAS_LANGGRAPH; assert HAS_LANGGRAPH, 'langgraph extra did not install'"
-python -m pytest -q
-python -m full_demo --home $env:TEMP\lgc-demo --engine langgraph session run --thread-id ci-lg --seed 42
-python -m full_demo --home $env:TEMP\lgc-demo --engine minigraph session run --thread-id ci-mini --seed 42
+### 第 4 步：找到要改的地方
+
+| 你想改什么 | 去哪里 |
+|---|---|
+| 图执行、state、节点 | `src/loop_graph_core/graph/` |
+| 保存、恢复、线程 | `src/loop_graph_core/store.py`、`session.py` |
+| 人工门禁 | `src/loop_graph_core/gate.py` |
+| LLM 接入 | `src/loop_graph_core/llm.py` |
+| 插件 | `src/loop_graph_core/plugins/` |
+| 示例 CLI | `examples/full_demo/commands/` |
+| 测试 | `tests/` |
+
+改完代码后：
+1. 补测试（放 `tests/`，尽量写反例）
+2. 如果改了框架公开能力，同步更新 `examples/full_demo` 和 `examples/full_demo/DEMO_COVERAGE.json`
+3. 再跑一遍第 3 步的门禁
+
+### 第 5 步：提交
+
+```bash
+git switch -c feature/your-change
+git add <你的文件>
+git commit -m "feat: 你的改动（#issue号）"
 ```
 
-## 4. D16 demo 同步规则（范围说明）
+提交信息格式：`<type>: <中文说明>`，type 用 `feat` / `fix` / `docs` / `test` / `chore` / `refactor`。
 
-D16 规则：**仅约束本框架仓 `loop-graph-core`，不影响下游仓。**
+## 两条硬规则
 
-含义与执行方式：
+### 规则 1：兼容升级（ADR 20）
 
-- 当修改本仓库的框架能力/公共行为时，需要同步更新 `examples/full_demo` 对应演示与测试，并维护 `examples/full_demo/DEMO_COVERAGE.json` 覆盖清单。
-- `python scripts/check-demo-sync.py` 会静态校验：`src/loop_graph_core` 顶层模块覆盖登记、demo 命令与 handler 存在、测试选择器存在等。
-- 该门禁在 CI `lint` 与 release `verify` 中执行。
-- 该规则只约束本仓库的源码/示例/文档协同，不要求任何下游业务仓库采用同样的 demo 或目录结构。
+- 不删公共 API、不改函数签名里的必填/默认值、不改 JSON 字段含义。
+- 要加不兼容的新语义？新增并行入口，旧入口继续可用。
+- 改了公共 API 就同步跑 `python scripts/check-compatibility.py`；需要时更新 `docs/MIGRATION.md`。
 
-## 5. ADR 20 兼容契约
+### 规则 2：功能改动同步 demo（D16）
 
-`v0.7.0` 起执行兼容契约（见 [design/20-compatibility-contract.md](design/20-compatibility-contract.md)）：
+- 修改或新增框架公开能力时，同步更新 `examples/full_demo` 与测试，并在 `DEMO_COVERAGE.json` 登记。
+- `python scripts/check-demo-sync.py` 会在 CI 与 release 验证。
+- **这条规则只约束本框架仓 `loop-graph-core`，不影响下游业务仓。**
 
-- 禁止破坏性改名/删公开 API；已有 JSON 字段只增不删不改语义。
-- CLI 退出码保持 `0/1` 契约；新增字段必须向后兼容。
-- 变更前后运行 `python scripts/check-compatibility.py`；涉及迁移说明时同步更新 [MIGRATION.md](MIGRATION.md)。
+## 三锻协作
 
-## 6. 提交流程
+仓库默认的协作方式：
 
-分支与提交：
+1. **main 规划/验收**：明确需求、边界、验收标准
+2. **coder 实现**：写代码和测试
+3. **Codex 对抗审查**：找漏洞/边界，main 裁决并让它闭环
 
-- 从 `main` 拉分支（如 `feature/<slug>`），完成后合回 `main`。
-- 提交格式：`<type>: <中文描述>`，type 取 `feat` / `fix` / `docs` / `test` / `chore` / `refactor`。
-- 一个提交一个主题；行为/契约变化要补测试与文档。
+小改动可以简化，但公共 API、安全、持久化和插件相关改动必须过对抗审查。
 
-PR/验收前检查：
+## 发版（维护者）
 
-- 本地门禁通过（至少 pytest/ruff/mypy/compat/demo-sync）。
-- 改了公共行为时同步 `docs/`、`examples/full_demo/`、测试与 `DEMO_COVERAGE.json`。
-- 如涉及发布/破坏性风险，补充 `CHANGELOG.md` / `MIGRATION.md`。
-
-## 7. 三锻流程（简述）
-
-本仓库默认协作方式可概括为“三锻”：
-
-1. **main 规划/验收**：明确需求、边界、验收命令与提交。
-2. **coder 编码**：按任务落地实现与测试，不扩散范围。
-3. **Codex 对抗审查/补强**：挑战假设、补边界测试、审查风险；main 汇总并收口。
-
-涉及框架行为变更时，demo/测试同步不能只靠静态清单；需要 main 判定 + 对抗审查 + `tests/test_full_demo.py` / 相关测试共同验证（仍受 D16 规则约束，且 D16 仅约束本框架仓 `loop-graph-core`）。
-
-## 8. 发布相关（维护者）
-
-发布前后清单以 [CONTRIBUTING.md](../CONTRIBUTING.md) 为准；关键点包括版本号一致（tag / `pyproject.toml` / `loop_graph_core.__version__` / CHANGELOG）、release workflow 验证、PyPI trusted publisher 条件满足。
+- 版本号在 `pyproject.toml` 与 `src/loop_graph_core/__init__.py` 保持一致。
+- 版本号更新 + `CHANGELOG.md` 写段 -> 提交 -> 打 tag -> push -> 建 Release。
+- `release.yml` 会重跑测试与 lint；PyPI 自动发布需要先配好 trusted publisher（#31）。

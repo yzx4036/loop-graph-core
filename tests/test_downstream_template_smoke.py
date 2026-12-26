@@ -28,9 +28,9 @@ def test_template_graph_runs():
     src = TEMPLATE / "src"
     sys.path.insert(0, str(src))
     try:
-        from my_product.graph import build_graph  # type: ignore
+        from my_product.graph import run  # type: ignore
 
-        result = build_graph().invoke({"topic": "demo"})
+        result = run("demo")
     finally:
         sys.path = [p for p in sys.path if p != str(src)]
         sys.modules.pop("my_product", None)
