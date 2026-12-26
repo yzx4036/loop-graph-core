@@ -226,7 +226,17 @@ def test_help_lists_subcommand_groups():
     """`--help` 列出已注册组与设计 12 全部计划入口，并标注未实现状态。"""
     proc = run_cli("--help")
     assert proc.returncode == 0, proc.stderr
-    for name in ("graph", "session", "dag", "review", "provider", "subscription", "tenant", "demo"):
+    for name in (
+        "graph",
+        "session",
+        "dag",
+        "review",
+        "provider",
+        "subscription",
+        "tenant",
+        "plugin",
+        "demo",
+    ):
         assert name in proc.stdout
     llm_help = run_cli("llm", "--help").stdout
     assert all(name in llm_help for name in ("mock", "stream", "error", "none"))
@@ -1111,6 +1121,42 @@ def test_tenant_demo_shows_two_tenant_isolation(tmp_path):
     assert payload["rejected"]["error_type"] == "TenantIdError"
 
 
+def test_plugin_demo_hot_swap_and_disable(tmp_path):
+    """plugin demo：v1 构图 → 漂移被 pinned 哈希拒绝 → reload v2 旧图保留 v1 → disable 后新构图 DISABLED。"""
+    proc = run_demo(tmp_path / "home", "plugin", "demo")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "ok"
+    assert payload["plugin"] == "demo-echo"
+    assert payload["node_type"] == "demo_echo"
+    assert payload["v1_output"] == "hi:v1"
+    # 磁盘 pinned 哈希刷新后、演示 manager 自己 reload 前，新构图仍停在 v1（切换必须由 reload 完成）。
+    assert payload["before_reload_output"] == "hi:v1"
+    assert payload["after_reload_output"] == "hi:v2"
+    assert payload["old_graph_preserved"]["after_reload"] == "hi:v1"
+    assert payload["old_graph_preserved"]["after_disable"] == "hi:v1"
+    assert payload["reload"]["integrity_gate"] == {
+        "error_type": "PluginIntegrityError",
+        "code": "INTEGRITY",
+    }
+    assert payload["reload"]["state"] == "enabled"
+    assert payload["disabled"]["status"] == "disabled"
+    assert payload["disabled"]["new_compose_error_type"] == "PluginDisabledError"
+    assert payload["disabled"]["new_compose_error_code"] == "DISABLED"
+    # 自包含：只在临时 home 内写插件与 allowlist，结束后不残留外部依赖。
+    assert Path(payload["home"]).is_dir()
+
+
+def test_plugin_demo_explicit_home_is_reusable(tmp_path):
+    """显式 --home 重跑 plugin demo 仍成功（结束时插件已停用，allowlist 不残留）。"""
+    home = tmp_path / "home"
+    first = run_demo(home, "plugin", "demo")
+    second = run_demo(home, "plugin", "demo")
+    assert first.returncode == 0, first.stderr
+    assert second.returncode == 0, second.stderr
+    assert json.loads(second.stdout)["after_reload_output"] == "hi:v2"
+
+
 def test_llm_none_from_env_is_recognized_in_process(monkeypatch):
     """真实环境变量 LOOP_LLM_PROVIDER=none 也走 DisabledChatLLM（不是 mock）。"""
     from full_demo.commands.llm import _cmd_none
@@ -1681,6 +1727,7 @@ DEMO_STEPS = [
     "patch run",
     "artifacts demo",
     "tenant demo",
+    "plugin demo",
     "dag validate happy_path.json",
     "dag validate fix_path.json",
     "dag validate predicate_path.json",
@@ -1712,7 +1759,7 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert payload["ok"] is True
     assert "failed_step" not in payload
     assert [step["step"] for step in payload["steps"]] == DEMO_STEPS
-    assert len(payload["steps"]) == len(DEMO_STEPS) == 68
+    assert len(payload["steps"]) == len(DEMO_STEPS) == 69
 
     readings = {step["step"]: step for step in payload["steps"]}
     assert readings["graph engine"]["engine"] in ("minigraph", "langgraph")
@@ -1795,6 +1842,16 @@ def test_demo_script_covers_all_subcommands(tmp_path):
     assert readings["tenant demo"]["isolated_before_write"] is True
     assert readings["tenant demo"]["owners"] == {"tenant-a": "tenant-a", "tenant-b": "tenant-b"}
     assert readings["tenant demo"]["rejected_error_type"] == "TenantIdError"
+    assert readings["plugin demo"]["plugin"] == "demo-echo"
+    assert readings["plugin demo"]["v1_output"] == "hi:v1"
+    assert readings["plugin demo"]["before_reload_output"] == "hi:v1"
+    assert readings["plugin demo"]["after_reload_output"] == "hi:v2"
+    assert readings["plugin demo"]["old_graph_preserved"] == {
+        "after_reload": "hi:v1",
+        "after_disable": "hi:v1",
+    }
+    assert readings["plugin demo"]["integrity_gate"] == "INTEGRITY"
+    assert readings["plugin demo"]["disabled_error_code"] == "DISABLED"
     assert readings["store seed"]["state"] == "awaiting_approval"
     assert readings["store snapshot"]["snapshot"] == 2
     assert readings["store mutate"]["work_runs"] == 2
@@ -1959,6 +2016,7 @@ GROUP_COVERAGE = {
     "patch": "test_patch_cli_parses_previews_applies_and_reverts",
     "artifacts": "test_artifacts_cli_collects_writes_manifest_and_exports",
     "tenant": "test_tenant_demo_shows_two_tenant_isolation",
+    "plugin": "test_plugin_demo_hot_swap_and_disable",
 }
 
 
@@ -2023,6 +2081,7 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
         ("patch", "run"): ("test_patch_cli_parses_previews_applies_and_reverts",),
         ("artifacts", "demo"): ("test_artifacts_cli_collects_writes_manifest_and_exports",),
         ("tenant", "demo"): ("test_tenant_demo_shows_two_tenant_isolation",),
+        ("plugin", "demo"): ("test_plugin_demo_hot_swap_and_disable",),
         ("store", "snapshot"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "history"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "diff"): ("test_store_snapshot_diff_rollback_history",),

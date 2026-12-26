@@ -804,3 +804,29 @@ ADR 落地）。v1只开一个扩展点`node_factory`：插件在`plugin.py`里�
   CLI`plugin watch`只观察磁盘不执行插件代码，宿主`manager.watch()`才会执行同步。
 
 **受影响 API 层**：新增（`plugins`模块与`PluginError`为新增；现有稳定/实验API无变更）。
+
+## M33（0.8.0.dev0，治理新增）
+
+### M33 — 功能/demo 同步规则（D16）与首个兑现：`plugin demo`
+
+**变更什么**：落地新项目规则「修改、新增框架功能后同步更新 demo，当作测试验证」（design-freeze D16）。
+- 新增 `examples/full_demo` 子命令 `plugin demo`：在临时 home 内自包含演示最小单文件插件
+  （`demo_echo`，v1 输出 `hi:v1`）→ `PluginManager.enable` 构图 → 改写 v2 时 pinned 哈希门禁
+  拒绝（`PluginIntegrityError`/`INTEGRITY`）→ 显式 refresh 后 `reload` 热插拔（旧已编译图仍输出
+  `hi:v1`，新构图输出 `hi:v2`）→ `disable`（旧图仍可用，新构图 `resolve` 抛
+  `PluginDisabledError`/`DISABLED`）。总剧本 `demo` 增加 `plugin demo` 步骤。
+- 新增 `examples/full_demo/DEMO_COVERAGE.json` 覆盖清单与 `scripts/check-demo-sync.py` 纯静态门禁：
+  精确文件路径覆盖 `src/loop_graph_core` 全部公开 `.py`（含包 `__init__.py`，发现集合 == 登记集合），
+  校验 demo 完整命令路径（full_demo / 插件 CLI / 脚本开关）与 `test_selector` 指向的测试函数存在；
+  修改已有公开能力的 demo/测试同步由 main 验收 + Codex 对抗 + 总剧本覆盖元测试保证；
+  CI `lint` 与 release `verify` 均执行。
+- 新增 `tests/test_demo_sync.py`（含未覆盖假模块反例）与 `tests/test_full_demo.py` 中的 `plugin demo` 断言。
+
+**为什么**：框架公开能力改动若没有同步 demo 与测试，下游只能读源码猜测行为；把 demo 当验收证据
+并门禁化，避免「代码改了、示例漂移、文档过期」。同时 `plugin demo` 作为插件系统（M32）的首个
+可执行验收样例，覆盖热插拔与停用的关键契约。
+
+**影响范围**：**仅约束本框架仓 `loop-graph-core` 内对框架源码/示例的改动**；下游业务仓或独立新工程
+按需自行决定，不受本门禁约束（CI/release 只在本仓执行，不修改任何下游仓）。
+
+**兼容性**：纯治理新增 + 示例/工具/测试新增，**无破坏性变更**；公共 API、存储格式、CLI 既有契约不变。

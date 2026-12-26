@@ -45,6 +45,8 @@ jobs:
       - run: mypy src
       - run: ruff check .
       - run: python scripts/check-compatibility.py
+      # D16：功能改动必须同步 demo 与测试（仅约束本框架仓，不在下游仓执行）。
+      - run: python scripts/check-demo-sync.py
 
   build:
     name: build distributions

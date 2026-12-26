@@ -33,6 +33,8 @@ jobs:
       - run: python scripts/build-api-docs.py
       # 自 v0.7.0 起的兼容升级契约（ADR 20）。
       - run: python scripts/check-compatibility.py
+      # D16：功能改动必须同步 demo 与测试（仅约束本框架仓 loop-graph-core）。
+      - run: python scripts/check-demo-sync.py
 
   test:
     # 零依赖基线：不装 langgraph，parity 只跑 minigraph。

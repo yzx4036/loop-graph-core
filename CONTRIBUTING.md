@@ -30,6 +30,7 @@ pip install -e ".[dev,cdp]" -e examples/full_demo        # CDP 调试客户端�
 | Lint | `ruff check .` | `lint` |
 | 类型 | `mypy src`（只查框架源码，配置见 `[tool.mypy]`） | `lint` |
 | API 文档可生成 | `python scripts/build-api-docs.py`（产物 `docs/api/` 不入库） | `lint` |
+| demo 同步（D16） | `python scripts/check-demo-sync.py`（仅约束本框架仓） | `lint` |
 | 覆盖率 | `python -m pytest -q --cov=loop_graph_core --cov-report=term-missing`（阈值 70，见 `[tool.coverage.report]`） | `coverage` |
 | LangGraph parity | 见下方可复制命令 | `test-langgraph` |
 
@@ -68,6 +69,17 @@ docs: 迁移指南与弃用流程（#40）
 
 一个提交一件事。语义变更（合并、校验、异常、退出码、JSON 字段、环境变量）必须带 parity 测试
 与迁移说明（[MIGRATION](docs/MIGRATION.md)），并按 [design-freeze](docs/design/design-freeze.md) §5 先更新设计文档。
+
+**demo 同步硬要求（D16）**：修改或新增框架公开能力时，必须同步更新 `examples/full_demo`
+（或对应 demo）、补测试，并在 `examples/full_demo/DEMO_COVERAGE.json` 登记覆盖映射；
+提交说明/验收汇报里附上 `python -m full_demo ...` 与测试的运行读数，作为验收证据。
+`python scripts/check-demo-sync.py` 是同一门禁（CI `lint` 与发布 `verify` 均执行），缺 demo/测试
+判 adjust/no-go。**门禁边界**：静态门禁自动拦截「新增公开模块未登记（精确文件路径集合比较，含包
+`__init__.py`）」「demo 完整命令路径未注册」「`test_selector` 指向的 `def test_...` 不存在」；
+**修改已有公开能力时的 demo/测试同步无法由静态清单自动检测 diff，由 main 验收 + Codex 对抗 +
+`tests/test_full_demo.py` 总剧本覆盖元测试共同保证**，不要误以为门禁绿就等于已有能力已同步。
+**该规则仅约束本仓库 `loop-graph-core` 的框架源码/示例改动；下游业务仓或独立新工程按需自行
+决定，不受此门禁约束。**
 
 ## 4. 分支与三锻流程
 

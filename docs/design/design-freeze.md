@@ -22,6 +22,7 @@
 | D13 | 版本口径 | 开发线 `X.Y.Z.devN`（当前 `0.4.0.dev0`），tag 只打正式号；release 强制 tag / pyproject / `__version__` / 构建文件名一致 | #50 P01/P03：dev 与已发布 tag 同号会误导版本判断 |
 | D14 | 示例发行 | `full_demo` 独立发行 `loop-graph-full-demo`（`examples/full_demo/`），不进核心 wheel | #50 G17：示例包不塞给所有用户；CI 仍安装它做端到端测试 |
 | D15 | 兼容升级契约 | **自 v0.7.0 起禁止破坏性升级**：公共 API、持久化、配置仅向后兼容增量；不兼容需求改走新并行入口 | ADR 20 + `scripts/check-compatibility.py` 门禁 |
+| D16 | 功能/demo 同步 | **修改或新增框架公开能力必须同步更新 `examples/full_demo`（或对应 demo）与测试，作为验收证据**；`scripts/check-demo-sync.py` 门禁读 `examples/full_demo/DEMO_COVERAGE.json`，缺 demo/测试判 adjust/no-go。**门禁边界**：可自动拦截「新增公开模块未登记（精确文件路径集合比较，含包 `__init__.py`）」「demo 完整命令路径未注册」「测试选择器指向的 `def test_...` 不存在」；**修改已有公开能力的 demo/测试同步不能靠静态清单检测 diff，由 main 验收 + Codex 对抗 + `tests/test_full_demo.py` 总剧本覆盖元测试共同保证**。**适用范围仅限本框架仓 `loop-graph-core`**（框架源码/示例改动）；下游业务仓或独立新工程按需自行决定，不受本门禁约束 | 规则来源：小贤哥确认「修改、新增框架功能后同步更新 demo，当作测试验证」；CI/release 只在本仓执行 |
 | D12 | 并行分支执行 | **Go（ADR 15 取代 0.2 的 No-Go）**：BSP 超步执行（每超步计 1 步预算，frontier 全量跑完再合并）；同键并行写按节点名升序应用 reducer，无 reducer 的歧义写拒绝；`GraphSpec.parallel_edges` 表达 fan-out | 商业底座需要多路生成/验证；契约 `15-native-parallel-adr.md` §2，实现 #38/#37 |
 
 ## 2. 已知差异（不是缺陷，但必须记录）

@@ -7,7 +7,7 @@
 - `debug dap` / `debug cdp`（fake adapter / transport 会话及错误路径）；
 - `context search` / `snippet` / `docs` / `escape`（检索与路径安全）；
 - `monitor run` / `diff` / `judge`（注入时钟的采样监控）；
-- `llm mock` / `stream` / `error` / `none`、`patch run`、`artifacts demo`、`tenant demo`；
+- `llm mock` / `stream` / `error` / `none`、`patch run`、`artifacts demo`、`tenant demo`、`plugin demo`；
 - `store snapshot` / `history` / `diff` / `rollback` / `lock` / `size`；
 - `session run` → `resume --approve` → `inspect`；
 - `session gate` / `project`；独立的 `resume --reject` 与 `auto-approve`；
@@ -826,6 +826,34 @@ def _step_tenant_demo(context: _Context) -> dict[str, Any]:
     }
 
 
+def _step_plugin_demo(context: _Context) -> dict[str, Any]:
+    """验证最小插件 v1 → 热插拔 v2 → 停用的完整生命周期读数。"""
+    payload = _ok(_invoke(context.argv("plugin", "demo")))
+    preserved = payload["old_graph_preserved"]
+    disabled = payload["disabled"]
+    if (
+        payload["v1_output"] != "hi:v1"
+        or payload["before_reload_output"] != "hi:v1"
+        or payload["after_reload_output"] != "hi:v2"
+        or preserved["after_reload"] != "hi:v1"
+        or preserved["after_disable"] != "hi:v1"
+        or payload["reload"]["integrity_gate"]["code"] != "INTEGRITY"
+        or disabled["status"] != "disabled"
+        or disabled["new_compose_error_code"] != "DISABLED"
+    ):
+        raise RuntimeError(f"plugin 生命周期演示读数异常：{payload}")
+    return {
+        "status": "ok",
+        "plugin": payload["plugin"],
+        "v1_output": payload["v1_output"],
+        "before_reload_output": payload["before_reload_output"],
+        "after_reload_output": payload["after_reload_output"],
+        "old_graph_preserved": preserved,
+        "integrity_gate": payload["reload"]["integrity_gate"]["code"],
+        "disabled_error_code": disabled["new_compose_error_code"],
+    }
+
+
 def _step_review_run(context: _Context) -> dict[str, Any]:
     payload = _ok(
         _invoke(context.argv("review", "run", "--thread-id", REVIEW_THREAD, "--topic", "总剧本评审"))
@@ -961,6 +989,7 @@ def steps() -> list[Step]:
         Step("patch run", ("patch", "run"), _step_patch),
         Step("artifacts demo", ("artifacts", "demo"), _step_artifacts),
         Step("tenant demo", ("tenant", "demo"), _step_tenant_demo),
+        Step("plugin demo", ("plugin", "demo"), _step_plugin_demo),
     ]
     for name in SPECS:
         entries.append(Step(f"dag validate {name}", ("dag", "validate"), _step_dag_validate(name)))

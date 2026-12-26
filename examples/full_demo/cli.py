@@ -28,6 +28,7 @@ from .commands import (
     llm,
     monitor,
     patch,
+    plugin,
     provider,
     review,
     session,
@@ -54,6 +55,7 @@ COMMANDS = (
     patch,
     artifacts,
     tenant,
+    plugin,
     demo,
 )
 

@@ -2,7 +2,7 @@
 
 `loop-graph-core` 的可运行示例 CLI（独立发行 `loop-graph-full-demo`，仅仓库内安装，不发布 PyPI）。
 分组子命令演示框架的 session / graph / store / dag / review / agent / debug / context / monitor /
-llm / patch / artifacts / provider / subscription / tenant 能力，并提供一个总剧本 `demo`。
+llm / patch / artifacts / provider / subscription / tenant / plugin 能力，并提供一个总剧本 `demo`。
 
 ## 安装与运行
 
@@ -57,6 +57,32 @@ python -m full_demo --home /tmp/lgc-tenant tenant demo
 的线程目录不同且互不嵌套、写入 `tenant-a` 后 `tenant-b` 不可见（`isolated_before_write=true`）、
 两个租户各自只读回自己写入的 owner，以及非法租户名 `../escape` 被 `TenantIdError` 拒绝。
 完整语义见 [`docs/design/18-multi-tenant-adr.md`](../../docs/design/18-multi-tenant-adr.md)。
+
+## 插件热插拔演示
+
+`plugin demo` 演示最小单文件插件 + 热插拔 + 停用（临时 home 内自包含，不触网）：
+
+```bash
+python -m full_demo plugin demo
+```
+
+流程：写入 `plugin.py`（节点类型 `demo_echo`，输出 `text + ":v1"`）→ `PluginManager(home).enable`
+→ `compose_registry → build_graph → compile_graph → invoke` 得到 `hi:v1`；改写插件为 `:v2` 后
+未 refresh 的 `reload` 被 pinned 哈希门禁拒绝（`PluginIntegrityError`/`INTEGRITY`）；再用第二个
+`PluginManager(home)` 只刷新磁盘 allowlist 的 pinned 哈希（`enable(refresh=True)`），此时演示
+manager 的新构图仍输出 `hi:v1`；随后演示 manager 自己调用 `reload()` 才切换到 v2 代际：旧已
+编译图仍输出 `hi:v1`，新构图输出 `hi:v2`；`disable` 后旧图仍可用，新构图 `resolve` 抛
+`PluginDisabledError`（`DISABLED`）。输出含 `v1_output` / `before_reload_output` /
+`after_reload_output` / `old_graph_preserved` / `reload.integrity_gate` /
+`disabled.new_compose_error_code` 等读数。
+
+## demo 同步规则（D16）
+
+修改或新增框架公开能力必须同步更新本示例（或对应 demo）与测试，并在
+[`DEMO_COVERAGE.json`](DEMO_COVERAGE.json) 登记覆盖映射；`python scripts/check-demo-sync.py` 门禁
+校验 `src/loop_graph_core` 全部公开模块、demo 命令目标与测试文件是否齐全（CI `lint` 与发布
+`verify` 均执行）。**该规则仅约束本框架仓 `loop-graph-core`**；下游业务仓或独立新工程按需自行决定，
+不受本门禁约束。
 
 ## 测试
 
