@@ -1068,25 +1068,29 @@ def _save_versioned_object(
     directory: Path, name: str, kind: str, payload: Mapping[str, Any]
 ) -> Path:
     """把对象包进 v1 信封后原子写（failure / 快照 state,diff / current）。"""
+
+    def _guard(target: Path) -> None:
+        _guard_versioned_write(target, kind=kind, expect=dict, label=name)
+
     return save_json_atomic(
         directory,
         name,
         _wrap_versioned(kind, dict(payload)),
-        version_guard=lambda target, k=kind, n=name: _guard_versioned_write(
-            target, kind=k, expect=dict, label=n
-        ),
+        version_guard=_guard,
     )
 
 
 def _save_history(root: Path, history: list[dict[str, Any]]) -> Path:
     """把 history 摘要列表包进 v1 信封后原子写（`items` 键）。"""
+
+    def _guard(target: Path) -> None:
+        _guard_versioned_write(target, kind=_KIND_HISTORY, expect=list, label=HISTORY_FILE)
+
     return save_json_atomic(
         root,
         HISTORY_FILE,
         _wrap_versioned(_KIND_HISTORY, list(history)),
-        version_guard=lambda target: _guard_versioned_write(
-            target, kind=_KIND_HISTORY, expect=list, label=HISTORY_FILE
-        ),
+        version_guard=_guard,
     )
 
 
