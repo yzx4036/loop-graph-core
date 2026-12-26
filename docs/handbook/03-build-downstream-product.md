@@ -29,6 +29,10 @@ my_product/
 
 原则：**业务逻辑放你的仓库**，框架只当底座。
 
+## 可复制模板
+
+仓库里放了一份最小模板：[`downstream-template/`](downstream-template/README.md)（含 `pyproject.toml`、`src/my_product/graph.py`、`cli.py`、`tests/test_smoke.py`）。复制后改包名即可开始。
+
 ## 第一步：定义 state
 
 ```python
