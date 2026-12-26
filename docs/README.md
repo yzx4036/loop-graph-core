@@ -8,8 +8,8 @@
 
 | 项 | 值 |
 |---|---|
-| 开发线版本 | `0.7.0.dev0`（`pyproject.toml` 与 `loop_graph_core.__version__`） |
-| 最近发布 | `v0.6.1`（git tag；PyPI 发布尚未启用） |
+| 开发线版本 | `0.8.0.dev0`（`pyproject.toml` 与 `loop_graph_core.__version__`） |
+| 最近发布 | `v0.7.0`（git tag；PyPI 发布尚未启用） |
 | 文档适用版本 | 各文档开头声明的版本为准；未声明时指开发线 |
 | 发布规则 | 开发线带 `.devN` 不发布；tag 只打正式号，release 强制 tag = pyproject = `__version__` = 构建文件名 |
 | 发布流程 | 见 [CONTRIBUTING](../CONTRIBUTING.md) 的「发布检查表」与 [MIGRATION](MIGRATION.md) |

@@ -30,8 +30,8 @@ LangGraph 优先、零依赖可降级的 **Python 迭代图框架**：
 **现在（PyPI 尚未启用）**：从 git tag 或 GitHub Release 附件安装：
 
 ```bash
-pip install "git+https://github.com/yzx4036/loop-graph-core@v0.6.1"  # 固定 tag；按需替换版本
-pip install "loop-graph-core[langgraph] @ git+https://github.com/yzx4036/loop-graph-core@v0.6.1"  # 可选：LangGraph 执行器
+pip install "git+https://github.com/yzx4036/loop-graph-core@v0.7.0"  # 固定 tag；按需替换版本
+pip install "loop-graph-core[langgraph] @ git+https://github.com/yzx4036/loop-graph-core@v0.7.0"  # 可选：LangGraph 执行器
 # 或：下载 Release 的 wheel / sdist 后 pip install <文件>
 ```
 
@@ -100,7 +100,7 @@ python -m pytest -q                                                      # 未�
 
 ## 状态
 
-当前已发布 **v0.6.1**；`0.7` 是未发布的开发线（持久化 schema_version 信封、线程租户隔离等，
+当前已发布 **v0.7.0**；`0.8` 是未发布的开发线。
 见 [MIGRATION](docs/MIGRATION.md)）。
 `0.2.0` 是历史上的 API 冻结里程碑（稳定 / 实验分层，见 [design-freeze](docs/design/design-freeze.md) §3-C）；
 `0.x` 阶段 API 仍可调整，下游迁移与 CI 矩阵见 [05-milestones](docs/design/05-milestones.md)。

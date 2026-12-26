@@ -10,8 +10,8 @@
 **现在（PyPI 尚未启用）**：从 git tag 或 GitHub Release 附件安装：
 
 ```bash
-pip install "git+https://github.com/yzx4036/loop-graph-core@v0.6.1"  # 固定 tag；按需替换版本
-pip install "loop-graph-core[langgraph] @ git+https://github.com/yzx4036/loop-graph-core@v0.6.1"  # 可选：LangGraph 执行器
+pip install "git+https://github.com/yzx4036/loop-graph-core@v0.7.0"  # 固定 tag；按需替换版本
+pip install "loop-graph-core[langgraph] @ git+https://github.com/yzx4036/loop-graph-core@v0.7.0"  # 可选：LangGraph 执行器
 # 或：下载 Release 的 wheel / sdist 后 pip install <文件>
 ```
 
