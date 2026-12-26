@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "loop-graph-core"
 # 开发线版本（独立于已发布 tag 的开发线号）：发布时先把 .devN 后缀去掉再打 tag。
-version = "0.8.0"
+version = "0.9.0.dev0"
 description = "LangGraph 优先、零依赖可降级的 Python 迭代图框架：可恢复、可人审、可版本化。"
 readme = "README.md"
 license = { text = "MIT" }
