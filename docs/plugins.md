@@ -1,6 +1,6 @@
 # 插件开发指南
 
-> 面向 `loop-graph-core` 插件作者与宿主集成方。契约以代码与 [design/21-plugin-system-adr.md](design/21-plugin-system-adr.md) 为准。
+> 面向 `loop-graph-core` 插件作者与宿主集成方。契约以代码与 [design/21-plugin-system-adr.md](design/21-plugin-system-adr.md)、[design/22-plugin-loader-declarative-adr.md](design/22-plugin-loader-declarative-adr.md) 为准。
 
 ## 1. 适用范围与安全边界
 
