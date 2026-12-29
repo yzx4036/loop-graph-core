@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-29",
+  "repo": "yzx4036/loop-graph-core",
+  "open_pure_issues": 2,
+  "orphan_open": [],
+  "open_by_milestone": {
+    "39": [
+      80
+    ],
+    "40": [
+      31
+    ]
+  },
+  "expected_mapping_ok": true,
+  "closed_milestones_with_open_issues": [],
+  "duplicate_iteration_titles": [],
+  "closed_issues_without_milestone": [],
+  "assertions": {
+    "zero_orphan_open": true,
+    "expected_mapping": true,
+    "no_closed_with_open": true,
+    "no_duplicate_iter_numbers": true
+  }
+}
