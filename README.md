@@ -59,7 +59,7 @@ python -m full_demo ppt demo
 
 ## 当前状态
 
-- 最新发布：**v0.8.0**（`0.9.0.dev0` 开发中）
+- 最新发布：**v0.10.0**（`0.11.0.dev0` 开发中）
 - 自 `v0.7.0` 起遵守兼容升级契约（[ADR 20](docs/design/20-compatibility-contract.md)）：只做向后兼容升级。
 
 ## 许可证

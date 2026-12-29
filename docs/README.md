@@ -8,8 +8,8 @@
 
 | 项 | 值 |
 |---|---|
-| 开发线版本 | `0.8.0.dev0`（`pyproject.toml` 与 `loop_graph_core.__version__`） |
-| 最近发布 | `v0.7.0`（git tag；PyPI 发布尚未启用） |
+| 开发线版本 | `0.11.0.dev0`（`pyproject.toml` 与 `loop_graph_core.__version__`） |
+| 最近发布 | `v0.10.0`（git tag；PyPI 发布尚未启用） |
 | 文档适用版本 | 各文档开头声明的版本为准；未声明时指开发线 |
 | 发布规则 | 开发线带 `.devN` 不发布；tag 只打正式号，release 强制 tag = pyproject = `__version__` = 构建文件名 |
 | 发布流程 | 见 [CONTRIBUTING](../CONTRIBUTING.md) 的「发布检查表」与 [MIGRATION](MIGRATION.md) |
@@ -40,6 +40,7 @@
 | [20-compatibility-contract](design/20-compatibility-contract.md) | 自 v0.7.0 起兼容升级契约（禁止破坏性升级、API 基准与门禁） | 维护者 |
 | [19-persistence-side-effects-adr](design/19-persistence-side-effects-adr.md) | 持久化格式演进 + 外部副作用语义 ADR（兼容矩阵/故障演练，#54） | 维护者 |
 | [21-plugin-system-adr](design/21-plugin-system-adr.md) | 插件系统与热插拔 ADR（`node_factory`扩展点、allowlist、代际快照、CLI错误码，#72） | 维护者 |
+| [22-plugin-loader-declarative-adr](design/22-plugin-loader-declarative-adr.md) | 通用插件加载与声明式插件 ADR（`PluginLoader` 注册表、唯一入口规则、资源上限、安全检查，#78/#77/#76） | 维护者、插件作者 |
 | [design-freeze](design/design-freeze.md) | 定案、已知差异、遗留项、门禁读数 | 所有人 |
 
 ## 其他
