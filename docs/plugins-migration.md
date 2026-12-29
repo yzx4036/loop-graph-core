@@ -1,7 +1,7 @@
 # 插件层兼容迁移与接入指南（面向下游 AI 会话）
 
 > 适用对象：基于 `loop-graph-core` 的下游产品作者，以及负责迁移的 AI 编码会话。
-> 当前状态：**规划中（#78/#77/#76）**。本指南先固定兼容契约，防止实现漂移。
+> 当前状态：**v0.10.0 已落地（#78/#77/#76 同迭代交付）**。兼容契约如下。
 
 ## 结论：这不是破坏性变更
 
@@ -62,6 +62,14 @@ python -m loop_graph_core.plugins enable hello-plugin --path ./plugin.py --home 
 ### 阶段 3：#76 声明式节点插件
 - 新增 YAML/JSON/Markdown 一等插件包。
 - Python 插件与声明式插件同级；都走 allowlist/hash/validate/enable/reload/watch/热插拔。
+
+## 落地结果（v0.10.0）
+
+- **#78 通用插件系统**：新增 `loop_graph_core.plugins.loader`（`PluginLoader` 协议、`LoadedPlugin`、`default_loaders()`、`detect_loader()` / `detect_plugin_format()`）；`PluginManager` 可按 loader 注册表分派格式；allowlist 增可选 `format` 字段且旧格式完全兼容。
+- **#77 node_factory 迁移**：`PythonPluginLoader` 承载既有 `Plugin` / `plugin_node` / `PluginManager` 逻辑，不再作为 Manager 内的硬编码特例；公共签名、CLI/JSON/0-1 退出码/错误码/allowlist/sha256/热插拔/旧图保留语义不变。
+- **#76 声明式节点插件**：新增 `loop_graph_core.plugins.declarative`，支持 `plugin.yaml` / `plugin.json` + 可选模板文件；节点 kind 白名单 `template` / `prompt` / `map` / `if`；不执行代码、不做动态 import/eval；哈希覆盖 manifest 与全部被引用模板文件；未知字段/kind/文件引用 -> `VALIDATION`，漂移 -> `INTEGRITY`。声明式插件与 Python 插件同级走全部 CLI 生命周期。
+
+声明式插件样例与字段约束见 [plugins.md](plugins.md) §3.1。
 
 ## 下游产品接入建议
 

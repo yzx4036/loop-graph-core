@@ -40,6 +40,7 @@ from ..cli import utf8_stream
 from ..clock import SystemClock
 from ..graph import HAS_LANGGRAPH, DagSpec, NodeRegistry, build_graph, compile_graph
 from ..redact import redact_secrets
+from .declarative import DECLARATIVE_MANIFEST_FILES
 from .errors import (
     ERROR_CODE_PRIORITY,
     PluginDisabledError,
@@ -252,6 +253,7 @@ def _info_fingerprint(info: PluginInfo) -> tuple[Any, ...]:
         info.extension_points,
         info.node_names,
         info.permissions,
+        info.format,
     )
 
 
@@ -289,7 +291,10 @@ def _iter_candidate_paths(home: Path) -> list[Path]:
             continue
         for child in children:
             try:
-                is_candidate = child.is_dir() or (child.is_file() and child.name == ENTRY_FILE)
+                is_candidate = child.is_dir() or (
+                    child.is_file()
+                    and child.name in (ENTRY_FILE, *DECLARATIVE_MANIFEST_FILES)
+                )
             except OSError:
                 is_candidate = False
             if not is_candidate:
@@ -654,9 +659,16 @@ def _cmd_test(ns: argparse.Namespace) -> dict[str, Any]:
             # 保证执行内容与刚校验的字节逐字节一致（不在校验后重读原路径）。
             staged = Path(tmp) / "pinned-plugin"
             staged.mkdir(parents=True, exist_ok=True)
-            (staged / ENTRY_FILE).write_bytes(raw.entry_bytes)
-            if raw.manifest_bytes is not None:
-                (staged / MANIFEST_FILE).write_bytes(raw.manifest_bytes)
+            files = raw.files if raw.files else None
+            if files:
+                for rel_path, content in files.items():
+                    destination = staged / rel_path
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_bytes(content)
+            else:
+                (staged / ENTRY_FILE).write_bytes(raw.entry_bytes)
+                if raw.manifest_bytes is not None:
+                    (staged / MANIFEST_FILE).write_bytes(raw.manifest_bytes)
             status = manager.enable(name, staged)
 
         snapshot = manager.compose_registry()
@@ -1093,10 +1105,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--manifest", action="store_true", help="同时生成可选 plugin.toml")
 
     p_validate = add("validate", "静态检查后从 pinned bytes 动态执行校验；不写 allowlist")
-    p_validate.add_argument("path", help="插件目录或 plugin.py 路径")
+    p_validate.add_argument("path", help="插件目录或入口文件（plugin.py / plugin.yaml / plugin.json）路径")
 
     p_inspect = add("inspect", "静态解析插件元数据（不执行代码，dynamic_validated=false）")
-    p_inspect.add_argument("path", help="插件目录或 plugin.py 路径")
+    p_inspect.add_argument("path", help="插件目录或入口文件（plugin.py / plugin.yaml / plugin.json）路径")
 
     add("list", "列出发现候选与 allowlist 状态（不执行代码）")
 

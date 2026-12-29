@@ -21,7 +21,7 @@ import sys
 import types
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PureWindowsPath
 from types import MappingProxyType, ModuleType
 from typing import Any
@@ -258,6 +258,7 @@ class PluginInfo:
     node_names: tuple[str, ...] = ()
     permissions: tuple[str, ...] = ()
     dynamic_validated: bool = False
+    format: str = "python"
 
 
 @dataclass(frozen=True)
@@ -346,13 +347,21 @@ class _StaticData:
 
 @dataclass(frozen=True)
 class PinnedPlugin:
-    """一次性读取并固定下来的插件原始字节与哈希（`manifest=None` 表示尚未解析）。"""
+    """一次性读取并固定下来的插件原始字节与哈希（`manifest=None` 表示尚未解析）。
+
+    `format` 标识插件格式（`"python"` / `"declarative"`）；`files` 是参与哈希的
+    全部声明文件原始字节（相对路径 -> bytes），声明式插件用它承载 manifest 与
+    被引用的模板文件；`entry_file` 是 manifest/入口的相对路径。
+    """
 
     root: Path
     entry_bytes: bytes
     manifest_bytes: bytes | None
     sha256: str
     manifest: _ManifestData | None = None
+    format: str = "python"
+    files: Mapping[str, bytes] = field(default_factory=dict)
+    entry_file: str = ENTRY_FILE
 
 
 _PinnedRaw = PinnedPlugin
@@ -574,8 +583,8 @@ def compute_plugin_sha256(files: Mapping[str, bytes]) -> str:
 # --- pinned 读取 -------------------------------------------------------------
 
 
-def read_pinned_raw(path: str | Path) -> PinnedPlugin:
-    """读取插件原始字节（前后各做一次路径检查）并计算哈希，不解析 manifest。"""
+def _read_python_pinned_raw(path: str | Path) -> PinnedPlugin:
+    """读取 Python 插件原始字节（前后各做一次路径检查）并计算哈希，不解析 manifest。"""
     root, _entry_path = _resolve_root_paths(path)
     # 预检：根内固定文件名、符号链接、realpath 收敛。
     try:
@@ -617,7 +626,30 @@ def read_pinned_raw(path: str | Path) -> PinnedPlugin:
         manifest_bytes=manifest_bytes,
         sha256=sha256,
         manifest=None,
+        format="python",
+        files=MappingProxyType(files),
+        entry_file=ENTRY_FILE,
     )
+
+
+def read_pinned_raw(path: str | Path) -> PinnedPlugin:
+    """按格式检测分派读取插件原始字节与哈希（Python / 声明式，均不执行插件代码）。"""
+    from .loader import detect_loader
+
+    loader = detect_loader(path)
+    return loader.read_pinned(path)
+
+
+def check_expected_sha256(actual_sha256: str, expected_sha256: str | None) -> None:
+    """校验 pinned 哈希与 allowlist 权威哈希一致；不一致即 `INTEGRITY` 失败关闭。"""
+    if expected_sha256 is not None and actual_sha256 != expected_sha256:
+        raise PluginIntegrityError(
+            "插件内容哈希与 allowlist 记录不一致（需显式 refresh 重新固化）",
+            details={
+                "expected_sha256": expected_sha256,
+                "actual_sha256": actual_sha256,
+            },
+        )
 
 
 def parse_pinned_manifest(pinned: PinnedPlugin) -> PinnedPlugin:
@@ -628,8 +660,11 @@ def parse_pinned_manifest(pinned: PinnedPlugin) -> PinnedPlugin:
 
 
 def read_pinned_plugin(path: str | Path) -> PinnedPlugin:
-    """读取插件原始字节并解析 manifest（哈希先于 manifest 校验可单独取得）。"""
-    return parse_pinned_manifest(read_pinned_raw(path))
+    """读取插件原始字节并解析静态声明（Python 解析 manifest；声明式已含结构解析）。"""
+    from .loader import detect_loader
+
+    loader = detect_loader(path)
+    return loader.read_pinned_parsed(path)
 
 
 def _parse_manifest(manifest_bytes: bytes | None) -> _ManifestData:
@@ -1102,7 +1137,11 @@ def static_plugin_info(pinned: _PinnedPlugin) -> PluginInfo:
 
 
 def inspect_pinned(pinned: PinnedPlugin) -> PluginInfo:
-    """仅基于给定 pinned bytes 做静态 manifest / AST 解析（不重读路径、不执行代码）。"""
+    """仅基于给定 pinned bytes 做静态解析（不重读路径、不执行代码）。"""
+    if pinned.format != "python":
+        from .loader import loader_for_format
+
+        return loader_for_format(pinned.format).inspect(pinned)
     return static_plugin_info(analyze_plugin(parse_pinned_manifest(pinned)))
 
 

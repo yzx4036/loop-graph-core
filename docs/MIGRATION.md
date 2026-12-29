@@ -848,3 +848,24 @@ ADR 落地）。v1只开一个扩展点`node_factory`：插件在`plugin.py`里�
 **影响范围**：仅本框架仓（examples/tests/docs）；不改 `src/loop_graph_core` 公共 API、不改存储格式、不改 CLI 全局约束。
 
 **兼容性**：纯新增示例与测试，**不破坏兼容**。
+
+## M35（0.10.0.dev0，#78 / #77 / #76 / 迭代 38）
+
+### M35 · 通用插件系统基础 + node_factory 迁移 + 声明式节点插件
+
+**改了什么**：
+- **#78 通用插件系统基础**：新增 `loop_graph_core/plugins/loader.py`：`PluginLoader` 协议（`format_id` / `can_load` / `read_pinned` / `inspect` / `load`）、`LoadedPlugin`、内置 `PythonPluginLoader` / `DeclarativePluginLoader`、`default_loaders()`、`loader_for_format()`、`detect_plugin_format()` / `detect_loader()`。`PinnedPlugin` 增量扩展 `format` / `files` / `entry_file`（旧字段与默认行为不变）；`PluginInfo` 增量 `format` 字段（默认 `"python"`）；`PluginManager.__init__` 增可选关键字参数 `loaders`（默认内置两者）。allowlist 条目增量可选 `format` 字段，旧 `{"version":1,"enabled":{name:{"path","sha256"}}}` 完全兼容。
+- **#77 node_factory 迁移**：`manifest.py` 的 Python 读取/静态分析/动态执行逻辑由 `PythonPluginLoader` 承载；`PluginManager` 的 `inspect_path` / `validate_path` / `enable` / `reload` / `sync_from_disk` 通过 loader 分派格式，不再硬编码 Python 文件；`read_pinned_raw` / `read_pinned_plugin` / `inspect_pinned` 按 pinned 格式分派。公共 API 签名、默认行为、CLI 命令/JSON/0-1 退出码/9 个错误码、allowlist/sha256/热插拔/旧图保留语义全部保持。
+- **#76 声明式节点插件**：新增 `loop_graph_core/plugins/declarative.py`。插件目录含 `plugin.yaml` 或 `plugin.json`（必须有且只有一个）+ 可选模板文件；顶层字段 `name/version/api_version/extension_points/nodes/permissions`；节点 kind 白名单 `template` / `prompt` / `map` / `if`；`template`/`prompt` 支持内联 `template` 或同包 `template_file`（Markdown 等），`prompt` 可写 `output` 与 `messages_output` 供下游使用；`map` 按安全状态路径复制字段；`if` 只支持白名单操作符 `== != in exists and or not` 并可写 `then`/`else` 选择值或布尔值。模板占位符只允许安全状态路径 `{{key}}` / `{{a.b}}`（拒绝 `{% %}`、函数/属性/算术表达式）。禁止任意代码执行/动态 import/eval；未知字段/kind/未声明文件引用 -> `VALIDATION`，路径逃逸/符号链接 -> `PATH_ESCAPE`，内容漂移 -> `INTEGRITY`。内容哈希覆盖 manifest 与全部被引用的模板文件原始字节（按相对路径排序+长度前缀，复用 ADR 21 §5.3 算法）。
+- **CLI**：`list` 发现候选同时识别 `plugin.yaml` / `plugin.json`（文件或目录）；`test` 的隔离 staging 写入 pinned 的全部声明文件；`inspect`/`validate`/`enable`/`status`/`reload`/`disable`/`watch` 对声明式插件与 Python 插件一视同仁；无新增命令/退出码/错误码。
+- **文档与门禁**：更新 `docs/plugins.md`、`docs/handbook/02-develop-plugin.md`、`docs/plugins-migration.md`；`examples/full_demo/DEMO_COVERAGE.json` 登记新增公开模块 `plugins/loader.py`、`plugins/declarative.py`。新增 `tests/test_plugins_declarative.py`（loader registry / 声明式全 kind / 全生命周期 / CLI / 热插拔旧图保留 / 恶意表达式与未知 kind 拒绝）。
+
+**为什么**：插件路线要求在不破坏现有 Python `node_factory` 插件与 ADR 20 契约的前提下，把插件加载能力抽象为通用扩展点，并新增不执行代码、可安全审阅的声明式节点插件，降低非 Python 场景的插件编写门槛。
+
+**怎么改**：
+- 下游既有 Python 插件与 `Plugin`/`plugin_node`/`PluginManager`/CLI 调用**无需任何修改**；旧 allowlist 文件无需迁移。
+- 新增声明式插件时写 `plugin.yaml`/`plugin.json`，用既有 CLI 同样 `inspect/validate/enable/test/reload/disable/watch`；模板文件变更同样需要 `reload --refresh` 固化哈希。
+- 下游不要依赖 `loop_graph_core.plugins.*` 私有内部；自定义 loader 通过 `PluginLoader` 协议与 `PluginManager(..., loaders=[...])` 注入。
+- 声明式插件明确不执行代码、不做沙箱之外的承诺；权限模型仍仅作元数据回显。
+
+**受影响 API 层**：新增（`plugins.loader`、`plugins.declarative` 与增量字段/导出）；现有 Python 插件公共 API、CLI 契约、存储格式、错误码语义无破坏性变更。

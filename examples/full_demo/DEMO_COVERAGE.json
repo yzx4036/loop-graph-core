@@ -152,7 +152,9 @@
       "area": "plugins",
       "modules": [
         "src/loop_graph_core/plugins/__init__.py",
+        "src/loop_graph_core/plugins/declarative.py",
         "src/loop_graph_core/plugins/errors.py",
+        "src/loop_graph_core/plugins/loader.py",
         "src/loop_graph_core/plugins/manager.py",
         "src/loop_graph_core/plugins/manifest.py"
       ],
@@ -168,7 +170,9 @@
       "area": "plugins-task-orchestration",
       "modules": [
         "src/loop_graph_core/plugins/__init__.py",
+        "src/loop_graph_core/plugins/declarative.py",
         "src/loop_graph_core/plugins/errors.py",
+        "src/loop_graph_core/plugins/loader.py",
         "src/loop_graph_core/plugins/manager.py",
         "src/loop_graph_core/plugins/manifest.py"
       ],

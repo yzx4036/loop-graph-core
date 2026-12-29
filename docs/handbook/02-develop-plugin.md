@@ -5,9 +5,9 @@
 
 ## 先记住 3 条规矩
 
-1. 插件目前就是**一个 Python 文件**（入口名 `plugin.py`，或任意 `.py` 文件）。
+1. 插件有两种格式：**Python Node 插件**（入口 `plugin.py`）与**声明式 Node 插件**（`plugin.yaml` / `plugin.json`，可带模板文件），二者同级走同一套生命周期。
 2. 插件默认**不启用**，要显式 `enable`（写进 allowlist）。
-3. 插件是受信代码，会执行 Python，**没有沙箱**。不要加载不信任的插件。
+3. Python 插件是受信代码，会执行 Python，**没有沙箱**；声明式插件不执行代码（只做安全模板渲染与白名单条件）。
 
 ## 第 1 步：写一个插件文件
 
@@ -116,6 +116,45 @@ python -m loop_graph_core.plugins disable hello-plugin --home /tmp/lgc --json
 ```
 
 停用后新建的图找不到这个节点，旧已编译图不受影响。
+
+## 另一种写法：声明式插件（不写 Python）
+
+如果只需要拼模板、生成 prompt、映射字段或简单条件分支，可以只写 YAML/JSON：
+
+```yaml
+# greeting_plugin/plugin.yaml
+name: greeting-plugin
+version: 0.1.0
+api_version: "1"
+extension_points: [node_factory]
+nodes:
+  - name: render_greeting
+    kind: template
+    template: "Hello, {{user.name}}!"
+    output: greeting
+  - name: build_prompt
+    kind: prompt
+    template_file: prompt.md      # 同目录模板文件，参与 sha256
+    output: prompt
+  - name: copy_fields
+    kind: map
+    mapping:
+      copied_name: user.name
+  - name: route
+    kind: if
+    condition:
+      op: "=="
+      path: user.tier
+      value: gold
+    output: tier_route
+    then: vip
+    else: normal
+```
+
+- 节点 `kind` 只允许 `template` / `prompt` / `map` / `if`；未知字段/kind 直接 `VALIDATION`。
+- 模板占位符只允许 `{{key}}` / `{{a.b}}` 这种状态路径，不能写代码或表达式。
+- 后续命令完全一样：`inspect` / `validate` / `enable --path ./greeting_plugin` / `test` / `reload` / `disable`。
+- 改 `plugin.yaml` 或 `prompt.md` 后同样要先 `reload --refresh`（哈希漂移会报 `INTEGRITY`）。
 
 ## 常见错误怎么查
 

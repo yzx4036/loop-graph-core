@@ -23,7 +23,7 @@ import os
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +50,12 @@ from .errors import (
     PluginSupersededError,
     PluginValidationError,
 )
+from .loader import (
+    LoadedPlugin,
+    PluginLoader,
+    detect_loader,
+)
+from .loader import _registered as _registered_loaders
 from .manifest import (
     PluginGeneration,
     PluginInfo,
@@ -60,13 +66,6 @@ from .manifest import (
     _is_link,
     _PinnedRaw,
     _utc_now,
-    analyze_plugin,
-    dynamic_plugin_info,
-    execute_plugin,
-    read_pinned_plugin,
-    read_pinned_raw,
-    sanitize_module_name,
-    static_plugin_info,
 )
 
 #: allowlist 文件名与结构版本。
@@ -100,6 +99,7 @@ def _safe_message(exc: BaseException) -> str:
 class _AllowEntry:
     path: str
     sha256: str
+    format: str | None = None
 
 
 @dataclass
@@ -140,14 +140,7 @@ class _Record:
         )
 
 
-@dataclass(frozen=True)
-class _Loaded:
-    generation: PluginGeneration
-    info: PluginInfo
-    root: Path
-    sha256: str
-    version: str
-    node_names: tuple[str, ...]
+_Loaded = LoadedPlugin
 
 
 _RECORD_MUTABLE_FIELDS: tuple[str, ...] = (
@@ -184,18 +177,39 @@ class _SyncOutcome:
 class PluginManager:
     """进程内插件管理器：生命周期、allowlist 同步、热插拔与构图快照。"""
 
-    def __init__(self, home: Path, *, app_dir: str = ".loop-graph-core") -> None:
+    def __init__(
+        self,
+        home: Path,
+        *,
+        app_dir: str = ".loop-graph-core",
+        loaders: Sequence[PluginLoader] | None = None,
+    ) -> None:
         self._home = Path(home)
         self._app_dir = app_dir
         try:
             self._base_home, self._app_root = _safe_app_dir_root(self._home, app_dir)
         except ThreadIdError as exc:
             raise PluginPathError(f"插件 app_dir 非法：{app_dir!r}（{exc}）") from exc
+        self._loaders = _registered_loaders(loaders)
+        self._loaders_by_format: dict[str, PluginLoader] = {}
+        for loader in self._loaders:
+            if loader.format_id in self._loaders_by_format:
+                raise PluginValidationError(f"插件 loader 格式标识重复：{loader.format_id!r}")
+            self._loaders_by_format[loader.format_id] = loader
         self._lock = threading.RLock()
         self._state_version = 0
         self._records: dict[str, _Record] = {}
         self._reload_locks: dict[str, threading.Lock] = {}
         self._closed = False
+
+    def _loader_for_path(self, path: str | Path) -> PluginLoader:
+        return detect_loader(path, loaders=self._loaders)
+
+    def _loader_for_raw(self, raw: _PinnedRaw) -> PluginLoader:
+        loader = self._loaders_by_format.get(raw.format)
+        if loader is None:
+            raise PluginValidationError(f"未知插件格式：{raw.format!r}")
+        return loader
 
     # --- 公共读取 API --------------------------------------------------------
 
@@ -223,16 +237,17 @@ class PluginManager:
         )
 
     def inspect_path(self, path: str | Path) -> PluginInfo:
-        """静态读 AST / manifest（不执行插件代码），返回 `PluginInfo`。"""
+        """静态读 AST / manifest / 声明式结构（不执行插件代码），返回 `PluginInfo`。"""
         with span("plugin.inspect"):
-            raw = read_pinned_plugin(path)
-            pinned = analyze_plugin(raw)
-            return static_plugin_info(pinned)
+            loader = self._loader_for_path(path)
+            raw = loader.read_pinned(path)
+            return loader.inspect(raw)
 
     def validate_path(self, path: str | Path) -> PluginInfo:
-        """静态检查后从 pinned bytes 动态执行并校验，返回 `dynamic_validated=True`。"""
+        """静态检查后从 pinned bytes 动态校验（声明式仅构建工厂，不执行代码），返回 `dynamic_validated=True`。"""
         with span("plugin.validate"):
-            raw = read_pinned_plugin(path)
+            loader = self._loader_for_path(path)
+            raw = loader.read_pinned(path)
             loaded = self._load_from_raw(raw, expected_sha=None, expected_name=None)
             safe_count(
                 "plugin.lifecycle",
@@ -368,11 +383,14 @@ class PluginManager:
                 raise PluginValidationError(f"allowlist 条目必须是对象：{name!r}")
             path = item.get("path")
             sha = item.get("sha256")
+            fmt = item.get("format")
             if not isinstance(path, str) or not path:
                 raise PluginValidationError(f"allowlist 条目 path 必须是非空字符串：{name!r}")
             if not isinstance(sha, str) or not _is_sha256(sha):
                 raise PluginValidationError(f"allowlist 条目 sha256 必须是 64 位小写十六进制：{name!r}")
-            entries[name] = _AllowEntry(path=path, sha256=sha)
+            if fmt is not None and (not isinstance(fmt, str) or not fmt):
+                raise PluginValidationError(f"allowlist 条目 format 必须是非空字符串：{name!r}")
+            entries[name] = _AllowEntry(path=path, sha256=sha, format=fmt)
         return entries
 
     def _write_allowlist(self, entries: Mapping[str, _AllowEntry]) -> None:
@@ -386,12 +404,16 @@ class PluginManager:
             raise PluginPathError(f"allowlist 目录校验失败：{root}")
         if _is_link(target):
             raise PluginPathError(f"allowlist 不得是符号链接：{target}")
+        enabled_entries: dict[str, dict[str, str]] = {}
+        for name in sorted(entries):
+            entry = entries[name]
+            item: dict[str, str] = {"path": entry.path, "sha256": entry.sha256}
+            if entry.format is not None:
+                item["format"] = entry.format
+            enabled_entries[name] = item
         payload = {
             "version": ALLOWLIST_VERSION,
-            "enabled": {
-                name: {"path": entries[name].path, "sha256": entries[name].sha256}
-                for name in sorted(entries)
-            },
+            "enabled": enabled_entries,
         }
         text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         tmp_path: str | None = None
@@ -465,50 +487,12 @@ class PluginManager:
         expected_sha: str | None,
         expected_name: str | None,
     ) -> _Loaded:
-        if expected_sha is not None and raw.sha256 != expected_sha:
-            raise PluginIntegrityError(
-                "插件内容哈希与 allowlist 记录不一致（需显式 refresh 重新固化）",
-                details={
-                    "expected_sha256": expected_sha,
-                    "actual_sha256": raw.sha256,
-                },
-            )
+        loader = self._loader_for_raw(raw)
         started = time.perf_counter()
-        pinned = analyze_plugin(raw)
-        if (
-            expected_name is not None
-            and pinned.static.name_known
-            and pinned.static.name is not None
-            and pinned.static.name != expected_name
-        ):
-            raise PluginValidationError(
-                f"插件声明 name={pinned.static.name!r} 与期望名字 {expected_name!r} 不一致"
-            )
-        module_manifest = pinned.raw.manifest
-        if module_manifest is None:  # pragma: no cover - analyze_plugin 已解析并固化 manifest
-            raise PluginValidationError("插件 manifest 未解析")
-        module_base = (
-            expected_name or pinned.static.name or module_manifest.name or "plugin"
-        )
-        module_name = (
-            f"loop_graph_plugin_{sanitize_module_name(module_base)}_{_next_generation_number()}"
-        )
-        generation, plugin = execute_plugin(
-            pinned, module_name=module_name, expected_name=expected_name
-        )
-        info = dynamic_plugin_info(
-            plugin.name, generation, module_manifest, permissions=plugin.permissions
-        )
+        loaded = loader.load(raw, expected_name=expected_name, expected_sha=expected_sha)
         elapsed = time.perf_counter() - started
         safe_observe("plugin.load_seconds", elapsed, stage="import")
-        return _Loaded(
-            generation=generation,
-            info=info,
-            root=raw.root,
-            sha256=raw.sha256,
-            version=generation.version,
-            node_names=tuple(sorted(generation.factories)),
-        )
+        return loaded
 
     # --- 生命周期操作 --------------------------------------------------------
 
@@ -521,7 +505,8 @@ class PluginManager:
             try:
                 # 哈希优先：先读 pinned raw bytes 并在 allowlist 锁内比对已有 pinned 哈希，
                 # 漂移时立刻 INTEGRITY，不解析/执行 manifest 或插件代码。
-                raw = read_pinned_raw(path)
+                loader = self._loader_for_path(path)
+                raw = loader.read_pinned(path)
                 with self.allowlist_lock():
                     allow = self._read_allowlist()
                     existing = allow.get(name)
@@ -554,7 +539,9 @@ class PluginManager:
                     self._observe_failure("enable", name, integrity_error.code, None)
                     raise integrity_error
                 entries = dict(allow)
-                entries[name] = _AllowEntry(path=str(loaded.root), sha256=loaded.sha256)
+                entries[name] = _AllowEntry(
+                    path=str(loaded.root), sha256=loaded.sha256, format=loaded.format
+                )
                 self._write_allowlist(entries)
                 record = self._records.get(name) or _Record(name=name)
                 now = _utc_now()
@@ -669,7 +656,7 @@ class PluginManager:
                 try:
                     # 哈希优先：先读 raw bytes，在 `_load_from_raw` 内核对 expected_sha，
                     # 漂移即 INTEGRITY；manifest 解析只发生在哈希匹配之后。
-                    raw = read_pinned_raw(target_path)
+                    raw = self._loader_for_path(target_path).read_pinned(target_path)
                     loaded = self._load_from_raw(
                         raw, expected_sha=pinned_sha, expected_name=name
                     )
@@ -759,7 +746,11 @@ class PluginManager:
                         raise superseded
                     # 原子提交：先完成必要的 allowlist 写入（内存状态保持旧值直到写盘成功）。
                     allow_rewrite: tuple[Path | None, bytes | None] | None = None
-                    desired_entry = _AllowEntry(path=str(loaded.root), sha256=pinned_sha)
+                    desired_entry = _AllowEntry(
+                        path=str(loaded.root),
+                        sha256=pinned_sha,
+                        format=current_entry.format,
+                    )
                     if current_entry != desired_entry:
                         allow_target, old_allow_bytes = self._capture_allowlist_bytes()
                         entries_now = dict(allow_now)
@@ -1077,7 +1068,7 @@ class PluginManager:
                 read_error: PluginError | None = None
                 raw: _PinnedRaw | None = None
                 try:
-                    raw = read_pinned_raw(entry.path)
+                    raw = self._loader_for_path(entry.path).read_pinned(entry.path)
                 except PluginError as exc:
                     read_error = exc
                 except BaseException as exc:

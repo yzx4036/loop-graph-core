@@ -3,6 +3,8 @@
 - 声明与装饰器：`Plugin`、`plugin_node`；
 - 不可变数据模型：`PluginGeneration`、`PluginInfo`、`PluginStatus`、
   `SyncFailure`、`SyncResult`、`WatchEvent`、`NodeRegistrySnapshot`；
+- 通用加载抽象：`PluginLoader`、`LoadedPlugin`、`PythonPluginLoader`、
+  `DeclarativePluginLoader`、`default_loaders`、`detect_loader`；
 - 生命周期与热插拔：`PluginManager`；
 - 异常层级：`PluginError` 及 8 个按错误码分类的子类。
 """
@@ -24,6 +26,18 @@ from .errors import (
     PluginValidationError,
     resolve_error_code,
 )
+from .loader import (
+    PLUGIN_FORMAT_DECLARATIVE,
+    PLUGIN_FORMAT_PYTHON,
+    DeclarativePluginLoader,
+    LoadedPlugin,
+    PluginLoader,
+    PythonPluginLoader,
+    default_loaders,
+    detect_loader,
+    detect_plugin_format,
+    loader_for_format,
+)
 from .manager import PluginManager
 from .manifest import (
     Plugin,
@@ -39,6 +53,10 @@ from .manifest import (
 __all__ = [
     "ERROR_CODES",
     "ERROR_CODE_PRIORITY",
+    "PLUGIN_FORMAT_DECLARATIVE",
+    "PLUGIN_FORMAT_PYTHON",
+    "DeclarativePluginLoader",
+    "LoadedPlugin",
     "NodeRegistrySnapshot",
     "Plugin",
     "PluginApiVersionError",
@@ -47,6 +65,7 @@ __all__ = [
     "PluginGeneration",
     "PluginInfo",
     "PluginIntegrityError",
+    "PluginLoader",
     "PluginManager",
     "PluginNotFoundError",
     "PluginPathError",
@@ -54,9 +73,14 @@ __all__ = [
     "PluginStatus",
     "PluginSupersededError",
     "PluginValidationError",
+    "PythonPluginLoader",
     "SyncFailure",
     "SyncResult",
     "WatchEvent",
+    "default_loaders",
+    "detect_loader",
+    "detect_plugin_format",
+    "loader_for_format",
     "plugin_node",
     "resolve_error_code",
 ]

@@ -11,7 +11,7 @@
 | `session` | run/resume/inspect 会话编排、失败收口、recover 约束 | `run_thread` / `resume_thread` / `inspect_thread` |
 | `gate` | 门控节点、entry/gate 持久化、approve/reject/recover 分流 | `entry_node` / `gate_node` / `gate_payload` |
 | `llm` | LLM 配置、provider 构建、结构化完成、流式与错误分层 | `load_config` / `build_llm` / `complete_structured` |
-| `plugins` | 插件声明、manifest/哈希校验、allowlist、热插拔、CLI | `Plugin` / `plugin_node` / `PluginManager` |
+| `plugins` | 插件声明、通用 loader、声明式插件、哈希校验、allowlist、热插拔、CLI | `Plugin` / `plugin_node` / `PluginManager` / `PluginLoader` |
 | `toolkit` | 外部命令、仓库安全读、补丁解析/应用/回滚 | `run_cmd` / `safe_repo_path` / `apply_patch` |
 | `debug` | 传输无关的 DAP/CDP 客户端 | `DAPClient` / `CDPClient` |
 | `context` | 安全文本检索、片段读取、文档分段索引 | `search_files` / `read_snippet` / `DocIndex` |
@@ -138,9 +138,11 @@ result = complete_structured(llm, "review", {"draft": "..."}, validate=lambda x:
 
 ## plugins
 
-职责：受信插件的声明、校验、allowlist 管理、热插拔与安全边界（不执行未授权代码、不替换活跃图）。
+职责：受信插件的声明、通用 loader 抽象、声明式插件、校验、allowlist 管理、热插拔与安全边界（不执行未授权代码、不替换活跃图）。
 
-关键 API：`Plugin`、`plugin_node`、`PluginManager`、`PluginInfo` / `PluginStatus`、异常类型（`PluginError` 等）。
+关键 API：`Plugin`、`plugin_node`、`PluginManager`、`PluginLoader` / `default_loaders` / `LoadedPlugin`、`PluginInfo` / `PluginStatus`、异常类型（`PluginError` 等）。
+
+声明式插件格式见 [docs/plugins.md](plugins.md) §3.1（`plugin.yaml` / `plugin.json` + 可选模板文件，节点 kind：`template` / `prompt` / `map` / `if`）。
 
 最小示例：
 

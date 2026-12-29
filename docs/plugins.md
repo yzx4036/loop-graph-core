@@ -60,8 +60,74 @@ extension_points = ["node_factory"]
 - `name` / `version` / `api_version` / `entry` / `extension_points` / `permissions` 为已知字段。
 - `sha256` 禁止写在 manifest 中（权威哈希只在 allowlist）。
 - `entry` 只能是 `"plugin.py"`。
-- `extension_points` 只支持 `"node_factory"`。
+- `extension_points` 只支持 `"node_factory"`（通用插件系统同样只内置该扩展点）。
 - 未知字段会被忽略并告警（不建议依赖）。
+
+## 3.1 声明式节点插件（plugin.yaml / plugin.json）
+
+从 v0.10.0（#76）起，节点插件也可以是**纯声明式**的：不写 Python、不执行任意代码，与 Python 节点插件同级走 allowlist / hash / validate / enable / reload / watch / 热插拔全生命周期。
+
+目录结构（`plugin.yaml` 与 `plugin.json` 必须有且只有一个；可选模板文件如 `prompt.md`）：
+
+```text
+greeting_plugin/
+  plugin.yaml
+  prompt.md        # 可选：被 template_file 引用的模板
+```
+
+`plugin.yaml`：
+
+```yaml
+name: greeting-plugin
+version: 0.1.0
+api_version: "1"
+extension_points: [node_factory]
+nodes:
+  - name: render_greeting
+    kind: template
+    template: "Hello, {{user.name}}!"
+    output: greeting
+  - name: build_prompt
+    kind: prompt
+    template_file: prompt.md
+    output: prompt
+    role: user
+    messages_output: messages
+  - name: copy_fields
+    kind: map
+    mapping:
+      copied_name: user.name
+  - name: route
+    kind: if
+    condition:
+      op: and
+      args:
+        - {op: "==", path: user.tier, value: gold}
+        - {op: exists, path: user.name}
+    output: tier_route
+    then: vip
+    else: normal
+```
+
+字段约束：
+
+- 顶层允许字段：`name`、`version`、`api_version`（精确字符串 `"1"`）、`extension_points`、`nodes`、`permissions`。未知字段、`sha256` 字段、未知 kind / 节点字段一律 `VALIDATION` 拒绝。
+- 节点 `kind` 白名单：`template`、`prompt`、`map`、`if`。
+  - `template`：用 state 渲染字符串模板（安全占位符 `{{key}}` / `{{a.b}}`），写入 `output`（默认 `text`）。
+  - `prompt`：生成 prompt 文本写入 `output`（默认 `prompt`）；可选 `role`（默认 `user`）与 `messages_output`（额外写 `[{"role", "content"}]` 列表）。不直接调外部 LLM。
+  - `map`：`mapping` 是 `输出字段: 状态路径` 映射，缺省路径写 `null`。
+  - `if`：`condition` 只允许白名单操作符 `==` / `!=` / `in` / `exists` / `and` / `or` / `not`；提供 `then` / `else` 时写入选中值，否则写入布尔结果到 `output`（默认 `result`）。
+- `template` / `prompt` 必须且只能提供 `template`（内联字符串）或 `template_file`（同包相对路径）之一。`template_file` 必须是插件根内普通文件（不得 `..`、绝对路径或符号链接）。
+- 模板只允许 `{{key}}` / `{{a.b}}` 安全状态路径占位符；`{% ... %}`、`{# ... #}`、函数调用、属性表达式、算术表达式等全部 `VALIDATION` 拒绝。
+- **内容哈希**覆盖 manifest 与全部被引用模板文件的原始字节（按相对路径排序 + 长度前缀），漂移即 `INTEGRITY`，需 `--refresh` 重新固化 allowlist。
+
+## 3.2 通用加载抽象（PluginLoader）
+
+- `PluginLoader` 协议：`format_id` / `can_load(path)` / `read_pinned(path)` / `inspect(pinned)` / `load(pinned, *, expected_name=None, expected_sha=None)`。
+- 内置 `PythonPluginLoader`（`format_id="python"`）承载既有 `node_factory` 插件逻辑；`DeclarativePluginLoader`（`format_id="declarative"`）承载声明式插件。
+- `default_loaders()` 返回 `[PythonPluginLoader(), DeclarativePluginLoader()]`；`detect_loader(path)` / `detect_plugin_format(path)` 按目录内固定文件名（`plugin.py` / `plugin.yaml` / `plugin.json`）自动选择格式。目录内同时出现多种格式入口时 `VALIDATION` 拒绝。
+- `PluginManager(home, loaders=[...])` 可注入自定义 loader 注册表（默认即内置两者）。
+- allowlist 条目可选 `format` 字段（增量扩展）；旧格式 `{"version":1,"enabled":{name:{"path","sha256"}}}` 继续完全兼容。
 
 ## 4. allowlist / hash / 生命周期命令
 
@@ -69,9 +135,9 @@ extension_points = ["node_factory"]
 
 核心模型：
 
-- allowlist 记录的是 `{name: {path, sha256}}`；`sha256` 是 pinned 内容的权威校验值。
-- `inspect`：静态检查（AST/manifest），不执行插件代码。
-- `validate`：对 pinned bytes 做动态校验（执行入口并校验 `PLUGIN`），不写 allowlist。
+- allowlist 记录的是 `{name: {path, sha256}}`（可选增量字段 `format`）；`sha256` 是 pinned 内容的权威校验值。
+- `inspect`：静态检查（AST/manifest/声明式结构），不执行插件代码。
+- `validate`：对 pinned bytes 做动态校验（Python 执行入口并校验 `PLUGIN`；声明式仅完整校验并构建节点工厂），不写 allowlist。
 - `enable`：校验通过后写入 allowlist 并提交活跃 generation。
 - `reload`：按 allowlist/pinned 内容重新校验并原子切换 generation（失败不破坏当前 active）。
 - `reload --refresh`（CLI）/`enable(..., refresh=True)`：内容有意变更后更新 allowlist hash。
@@ -176,8 +242,9 @@ python -m full_demo plugin demo
 
 ## 9. 注意事项（务必遵守）
 
-- 不要把不受信代码当插件加载；插件执行即拥有进程内代码执行能力。
-- 不要把 `sha256` 写进 `plugin.toml`；以 allowlist 为准。
+- 不要把不受信代码当插件加载；Python 插件执行即拥有进程内代码执行能力（声明式插件不执行代码，但仍受信内容边界约束）。
+- 声明式插件不执行代码、不做动态 import、不做表达式 eval；不要依赖模板里写表达式或脚本。
+- 不要把 `sha256` 写进 `plugin.toml` / `plugin.yaml` / `plugin.json`；以 allowlist 为准。
 - 不要假设 `enable/reload` 会影响已编译活跃图；活跃图只会保持旧行为。
-- 不要在插件里依赖目录内相对导入（v1 不支持）。
+- 不要在 Python 插件里依赖目录内相对导入（v1 不支持）。
 - 处理冲突时优先看 `error.code`，不要只靠 message 文本匹配。
