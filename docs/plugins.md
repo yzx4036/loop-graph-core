@@ -120,14 +120,22 @@ nodes:
 - `template` / `prompt` 必须且只能提供 `template`（内联字符串）或 `template_file`（同包相对路径）之一。`template_file` 必须是插件根内普通文件（不得 `..`、绝对路径或符号链接）。
 - 模板只允许 `{{key}}` / `{{a.b}}` 安全状态路径占位符；`{% ... %}`、`{# ... #}`、函数调用、属性表达式、算术表达式等全部 `VALIDATION` 拒绝。
 - **内容哈希**覆盖 manifest 与全部被引用模板文件的原始字节（按相对路径排序 + 长度前缀），漂移即 `INTEGRITY`，需 `--refresh` 重新固化 allowlist。
+- **资源上限**（超限统一 `VALIDATION` 失败关闭，常量定义在 `loop_graph_core.plugins.declarative`）：
+  - manifest 单文件 256 KiB；单模板 1 MiB；整包（manifest + 引用模板）8 MiB；
+  - 引用模板文件最多 64 个；节点最多 256 个；
+  - manifest / condition 嵌套深度最多 32；YAML 行数最多 4096。
+- JSON manifest 拒绝重复 key（顶层与嵌套对象）；YAML manifest 同样拒绝重复 key。
+- 模板/ manifest 读取使用 no-follow 打开 + 同 fd 身份校验 + 后检，读取期间被替换为符号链接或漂移即 `PATH_ESCAPE` / `INTEGRITY`。
 
 ## 3.2 通用加载抽象（PluginLoader）
 
 - `PluginLoader` 协议：`format_id` / `can_load(path)` / `read_pinned(path)` / `inspect(pinned)` / `load(pinned, *, expected_name=None, expected_sha=None)`。
 - 内置 `PythonPluginLoader`（`format_id="python"`）承载既有 `node_factory` 插件逻辑；`DeclarativePluginLoader`（`format_id="declarative"`）承载声明式插件。
-- `default_loaders()` 返回 `[PythonPluginLoader(), DeclarativePluginLoader()]`；`detect_loader(path)` / `detect_plugin_format(path)` 按目录内固定文件名（`plugin.py` / `plugin.yaml` / `plugin.json`）自动选择格式。目录内同时出现多种格式入口时 `VALIDATION` 拒绝。
+- `default_loaders()` 返回 `[PythonPluginLoader(), DeclarativePluginLoader()]`；`detect_loader(path)` / `detect_plugin_format(path)` 按目录内固定文件名（`plugin.py` / `plugin.yaml` / `plugin.json`）自动选择格式。
+- **唯一入口规则**（目录与直接入口文件一致）：同一目录最多只能存在一个入口标记（`plugin.py` / `plugin.yaml` / `plugin.json`），多个即时 `VALIDATION`；直接传入文件路径时该文件必须是目录内唯一标记。
+- 无内置标记的目录 / 非标准入口文件不默认 Python，而是依次询问已注册 loader 的 `can_load(path)`：恰好一个匹配才选中，多个匹配 `VALIDATION`；无匹配且无任何 loader 认领的无标记目录保持 `NOT_FOUND`。
 - `PluginManager(home, loaders=[...])` 可注入自定义 loader 注册表（默认即内置两者）。
-- allowlist 条目可选 `format` 字段（增量扩展）；旧格式 `{"version":1,"enabled":{name:{"path","sha256"}}}` 继续完全兼容。
+- allowlist 条目可选 `format` 字段（增量扩展）；旧格式 `{"version":1,"enabled":{name:{"path","sha256"}}}` 继续完全兼容：缺失 `format` 时按路径自动检测；显式 `format` 必须命中已注册 loader 且与实际插件格式一致，未知或不匹配 `VALIDATION` 失败。
 
 ## 4. allowlist / hash / 生命周期命令
 

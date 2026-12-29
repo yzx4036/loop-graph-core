@@ -54,6 +54,15 @@ SUPPORTED_EXTENSION_POINTS: tuple[str, ...] = ("node_factory",)
 ENTRY_FILE = "plugin.py"
 #: v1 唯一可选 manifest 文件名。
 MANIFEST_FILE = "plugin.toml"
+#: 声明式 manifest 文件名（目录内必须有且只有一个声明式 manifest）。
+DECLARATIVE_MANIFEST_YAML = "plugin.yaml"
+DECLARATIVE_MANIFEST_JSON = "plugin.json"
+DECLARATIVE_MANIFEST_FILES: tuple[str, ...] = (
+    DECLARATIVE_MANIFEST_YAML,
+    DECLARATIVE_MANIFEST_JSON,
+)
+#: 一个插件目录内允许的入口标记集合（目录内最多出现一个）。
+ENTRY_MARKERS: tuple[str, ...] = (ENTRY_FILE, *DECLARATIVE_MANIFEST_FILES)
 
 #: manifest 允许字段（`sha256` 明确禁止，单独拒绝）。
 _MANIFEST_KEYS = frozenset(
@@ -419,6 +428,25 @@ def _assert_no_symlink_chain(path: Path) -> None:
             raise PluginPathError(f"插件路径不得含符号链接组件：{current}")
 
 
+def _dir_entry_markers(root: Path) -> list[str]:
+    """返回目录内存在的入口标记（`plugin.py` / `plugin.yaml` / `plugin.json`）。"""
+    return [
+        name
+        for name in ENTRY_MARKERS
+        if (root / name).exists() or _is_link(root / name)
+    ]
+
+
+def _unique_entry_marker(root: Path) -> str | None:
+    """目录唯一入口标记；多标记冲突 `VALIDATION` 失败关闭；无标记返回 None。"""
+    markers = _dir_entry_markers(root)
+    if len(markers) > 1:
+        raise PluginValidationError(
+            f"插件目录同时包含多种格式入口：{markers}（只允许一种格式）"
+        )
+    return markers[0] if markers else None
+
+
 def _validate_relative_entry(value: str) -> str:
     """校验插件根内相对路径（仅用于 manifest `entry` 与固定文件名）。"""
     if not isinstance(value, str) or not value:
@@ -464,7 +492,12 @@ def _resolve_root_paths(path: str | Path) -> tuple[Path, Path]:
         raise PluginNotFoundError(f"插件路径不存在：{raw}")
     if raw.is_dir():
         root = raw
+        marker = _unique_entry_marker(root)
         entry_path = root / ENTRY_FILE
+        if marker != ENTRY_FILE:
+            if _is_link(entry_path):
+                raise PluginPathError(f"插件入口不得是符号链接：{entry_path}")
+            raise PluginNotFoundError(f"插件入口不存在：{entry_path}")
         if _is_link(entry_path):
             raise PluginPathError(f"插件入口不得是符号链接：{entry_path}")
         if not entry_path.exists():
@@ -475,6 +508,11 @@ def _resolve_root_paths(path: str | Path) -> tuple[Path, Path]:
         if raw.name != ENTRY_FILE:
             raise PluginPathError(f"v1 只允许单入口 {ENTRY_FILE}，实际：{raw.name!r}")
         root = raw.parent
+        marker = _unique_entry_marker(root)
+        if marker != ENTRY_FILE:
+            raise PluginValidationError(
+                f"插件入口文件 {raw.name!r} 不是目录内唯一入口标记：{marker!r}"
+            )
         entry_path = raw
     else:
         raise PluginPathError(f"插件路径必须是目录或 {ENTRY_FILE} 文件：{raw}")
@@ -1253,7 +1291,11 @@ def dynamic_plugin_info(
 
 
 __all__ = [
+    "DECLARATIVE_MANIFEST_FILES",
+    "DECLARATIVE_MANIFEST_JSON",
+    "DECLARATIVE_MANIFEST_YAML",
     "ENTRY_FILE",
+    "ENTRY_MARKERS",
     "MANIFEST_FILE",
     "SUPPORTED_API_VERSION",
     "SUPPORTED_EXTENSION_POINTS",

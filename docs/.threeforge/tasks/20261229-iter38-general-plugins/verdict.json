@@ -1,0 +1,59 @@
+{
+  "verdict": "no-go",
+  "must_fix": [
+    {
+      "id": "F-01",
+      "severity": "P1",
+      "file": "src/loop_graph_core/plugins/loader.py:163-167",
+      "issue": "Direct entry-file paths skip same-directory format conflict detection and can write an allowlist path that fails on later directory-based sync/reload.",
+      "expected": "Directory and direct-file inputs for one package enforce the same unique-entry rule before loading.",
+      "verify": "Test mixed plugin.yaml/plugin.json and plugin.py/plugin.yaml packages through direct-file inspect, enable, then sync/reload; all direct and directory forms must reject consistently.",
+      "falsify": "A regression test demonstrates that direct-file inputs already inspect sibling markers and that a successful enable cannot later fail solely because sync resolves the saved root differently."
+    },
+    {
+      "id": "F-02",
+      "severity": "P1",
+      "file": "src/loop_graph_core/plugins/loader.py:150-163,385-391",
+      "issue": "An unmarked directory is classified as Python before custom loaders are asked, so custom loaders cannot coexist reliably with the built-in registry.",
+      "expected": "Directories without a recognized built-in marker are offered to every registered can_load implementation; ambiguous matches fail closed.",
+      "verify": "Register default_loaders() plus a custom loader for a custom-only directory and verify enable, sync_from_disk, and reload all use the custom loader.",
+      "falsify": "A regression test shows a custom loader in a registry containing PythonPluginLoader is selected for an unmarked custom directory through the full lifecycle."
+    },
+    {
+      "id": "F-03",
+      "severity": "P1",
+      "file": "src/loop_graph_core/plugins/declarative.py:1188-1198,1207-1218",
+      "issue": "Path-based read_bytes calls can follow a transient symlink swapped in after preflight and restored before postflight, pinning bytes from outside the package.",
+      "expected": "The exact bytes read come from a no-follow opened file whose identity is checked through the same handle; transient symlink swaps cannot read outside the package.",
+      "verify": "Use a deterministic read hook/barrier to swap a referenced template to an outside symlink after preflight; the read must fail with PATH_ESCAPE or INTEGRITY and must never pin/output the outside contents.",
+      "falsify": "A platform-level test proves the current read operation opens with no-follow/reparse-point protection and verifies the opened handle identity, so a path swap cannot redirect the read."
+    },
+    {
+      "id": "F-04",
+      "severity": "P2",
+      "file": "src/loop_graph_core/plugins/declarative.py:502-515,1184-1218",
+      "issue": "Manifest/template bytes and recursive parse structures have no resource limits, allowing inspect/list/validate to exhaust memory or raise unclassified recursion failures.",
+      "expected": "Manifest, template, package-total, node-count, and nesting limits reject oversized/deep inputs as stable VALIDATION errors before unbounded allocation.",
+      "verify": "Add oversized manifest/template and deeply nested YAML/JSON/condition cases; each returns VALIDATION promptly without excessive memory use.",
+      "falsify": "Documented and enforced external resource limits already bound these reads and parser structures, and the boundary tests demonstrate stable VALIDATION responses."
+    },
+    {
+      "id": "F-05",
+      "severity": "P2",
+      "file": "src/loop_graph_core/plugins/manager.py:384-393,1068-1072",
+      "issue": "The optional allowlist format field is accepted and persisted but ignored during sync loader dispatch and format consistency checks.",
+      "expected": "Legacy entries without format keep path auto-detection; explicit format entries select a registered loader and reject unknown or mismatched actual formats.",
+      "verify": "Test missing, correct, unknown, and mismatched format values against sync/reload; only the legacy missing-field and matching registered-format cases should load.",
+      "falsify": "The contract explicitly defines format as non-authoritative display metadata and tests/docs confirm path-only dispatch, in which case the field should be renamed/documented to avoid implying authority."
+    }
+  ],
+  "optional": [
+    {
+      "id": "O-01",
+      "severity": "P3",
+      "file": "src/loop_graph_core/plugins/declarative.py:509-515",
+      "issue": "JSON duplicate object keys are silently collapsed by json.loads, unlike duplicate YAML mapping keys which are rejected.",
+      "suggestion": "Choose and document strict duplicate-key behavior; if strict, decode with an object_pairs_hook that rejects duplicates."
+    }
+  ]
+}

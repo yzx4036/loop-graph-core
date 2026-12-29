@@ -53,6 +53,7 @@ from .errors import (
 from .loader import (
     LoadedPlugin,
     PluginLoader,
+    _probe_builtin_format,
     detect_loader,
 )
 from .loader import _registered as _registered_loaders
@@ -109,6 +110,7 @@ class _Record:
     path: str | None = None
     sha256: str | None = None
     version: str | None = None
+    format: str | None = None
     active_generation: PluginGeneration | None = None
     active_sha256: str | None = None
     loaded_at: str | None = None
@@ -148,6 +150,7 @@ _RECORD_MUTABLE_FIELDS: tuple[str, ...] = (
     "path",
     "sha256",
     "version",
+    "format",
     "active_generation",
     "active_sha256",
     "loaded_at",
@@ -210,6 +213,44 @@ class PluginManager:
         if loader is None:
             raise PluginValidationError(f"未知插件格式：{raw.format!r}")
         return loader
+
+    def _loader_for_allow_entry(
+        self, entry: _AllowEntry, *, path: str | Path | None = None
+    ) -> PluginLoader:
+        """按 allowlist 条目分派 loader：有显式 format 用注册表对应 loader，缺失时按路径检测。"""
+        del path
+        if entry.format is None:
+            return self._loader_for_path(entry.path)
+        loader = self._loaders_by_format.get(entry.format)
+        if loader is None:
+            raise PluginValidationError(f"未知插件格式：{entry.format!r}")
+        return loader
+
+    def _read_pinned_for_entry(
+        self, entry: _AllowEntry, *, path: str | Path | None = None
+    ) -> _PinnedRaw:
+        """按 allowlist 条目读取 pinned bytes；显式 format 必须与路径/实际内容一致。"""
+        target: str | Path = entry.path if path is None else path
+        if entry.format is None:
+            return self._loader_for_path(target).read_pinned(target)
+        loader = self._loader_for_allow_entry(entry, path=target)
+        fmt, fmt_error, allow_custom, _unmarked_dir = _probe_builtin_format(target)
+        if fmt is not None:
+            if fmt != entry.format:
+                raise PluginValidationError(
+                    f"allowlist 条目 format={entry.format!r} 与路径实际格式 "
+                    f"{fmt!r} 不一致：{target}"
+                )
+        elif fmt_error is not None and not allow_custom:
+            # 多入口冲突 / 路径逃逸 / 不存在等硬错误不得被显式 format 的分派掩盖。
+            raise fmt_error
+        raw = loader.read_pinned(target)
+        if raw.format != entry.format:
+            raise PluginValidationError(
+                f"allowlist 条目 format={entry.format!r} 与读取到的插件格式 "
+                f"{raw.format!r} 不一致：{target}"
+            )
+        return raw
 
     # --- 公共读取 API --------------------------------------------------------
 
@@ -510,6 +551,16 @@ class PluginManager:
                 with self.allowlist_lock():
                     allow = self._read_allowlist()
                     existing = allow.get(name)
+                    if existing is not None and existing.format is not None:
+                        if existing.format not in self._loaders_by_format:
+                            raise PluginValidationError(
+                                f"allowlist 条目 format 未注册：{existing.format!r}"
+                            )
+                        if existing.format != raw.format:
+                            raise PluginValidationError(
+                                f"allowlist 条目 format={existing.format!r} 与实际插件格式 "
+                                f"{raw.format!r} 不一致：{name!r}"
+                            )
                     if existing is not None and existing.sha256 != raw.sha256 and not refresh:
                         raise PluginIntegrityError(
                             f"插件 {name!r} 内容哈希与 allowlist 不一致；需显式 refresh 重新固化",
@@ -528,6 +579,20 @@ class PluginManager:
             with self.allowlist_lock(), self._lock:
                 allow = self._read_allowlist()
                 existing = allow.get(name)
+                if existing is not None and existing.format is not None:
+                    if existing.format not in self._loaders_by_format:
+                        format_error = PluginValidationError(
+                            f"allowlist 条目 format 未注册：{existing.format!r}"
+                        )
+                        self._observe_failure("enable", name, format_error.code, None)
+                        raise format_error
+                    if existing.format != loaded.format:
+                        format_error = PluginValidationError(
+                            f"allowlist 条目 format={existing.format!r} 与实际插件格式 "
+                            f"{loaded.format!r} 不一致：{name!r}"
+                        )
+                        self._observe_failure("enable", name, format_error.code, None)
+                        raise format_error
                 if existing is not None and existing.sha256 != loaded.sha256 and not refresh:
                     integrity_error = PluginIntegrityError(
                         f"插件 {name!r} 内容哈希与 allowlist 不一致；需显式 refresh 重新固化",
@@ -549,6 +614,7 @@ class PluginManager:
                 record.path = str(loaded.root)
                 record.sha256 = loaded.sha256
                 record.version = loaded.version
+                record.format = loaded.format
                 record.active_generation = loaded.generation
                 record.active_sha256 = loaded.sha256
                 record.loaded_at = loaded.generation.loaded_at
@@ -646,6 +712,15 @@ class PluginManager:
                     if raw_target is None:
                         raise PluginNotFoundError(f"插件 {name!r} 缺少可加载路径")
                     target_path: str | Path = raw_target
+                    entry_for_read = (
+                        entry
+                        if entry is not None
+                        else _AllowEntry(
+                            path=str(target_path),
+                            sha256=pinned_sha,
+                            format=record.format,
+                        )
+                    )
                     record.state = "reloading"
                     record.updated_at = _utc_now()
                     record.failed_entry = None
@@ -656,7 +731,7 @@ class PluginManager:
                 try:
                     # 哈希优先：先读 raw bytes，在 `_load_from_raw` 内核对 expected_sha，
                     # 漂移即 INTEGRITY；manifest 解析只发生在哈希匹配之后。
-                    raw = self._loader_for_path(target_path).read_pinned(target_path)
+                    raw = self._read_pinned_for_entry(entry_for_read, path=target_path)
                     loaded = self._load_from_raw(
                         raw, expected_sha=pinned_sha, expected_name=name
                     )
@@ -769,6 +844,7 @@ class PluginManager:
                         current.path = str(loaded.root)
                         current.sha256 = pinned_sha
                         current.version = loaded.version
+                        current.format = desired_entry.format
                         current.active_generation = loaded.generation
                         current.active_sha256 = loaded.sha256
                         current.loaded_at = loaded.generation.loaded_at
@@ -857,6 +933,8 @@ class PluginManager:
             record.state = "rolled_back"
             record.sha256 = pinned_sha
             record.path = str(target_path)
+            if expected_entry is not None:
+                record.format = expected_entry.format
             record.last_error_code = error.code
             record.last_error_message = _safe_message(error)
             record.failed_entry = (str(target_path), pinned_sha)
@@ -1034,11 +1112,13 @@ class PluginManager:
                             and record.active_sha256 == entry.sha256
                             and record.sha256 == entry.sha256
                             and record.path == entry.path
+                            and record.format == entry.format
                         )
                         if (
                             record is not None
                             and record.state == "rolled_back"
                             and record.failed_entry == (entry.path, entry.sha256)
+                            and record.format == entry.format
                         ):
                             skipped.append(name)
                             continue
@@ -1068,7 +1148,7 @@ class PluginManager:
                 read_error: PluginError | None = None
                 raw: _PinnedRaw | None = None
                 try:
-                    raw = self._loader_for_path(entry.path).read_pinned(entry.path)
+                    raw = self._read_pinned_for_entry(entry)
                 except PluginError as exc:
                     read_error = exc
                 except BaseException as exc:
@@ -1194,6 +1274,7 @@ class PluginManager:
                         record.path = str(loaded.root)
                         record.sha256 = entry.sha256
                         record.version = loaded.version
+                        record.format = entry.format
                         record.active_generation = loaded.generation
                         record.active_sha256 = loaded.sha256
                         record.loaded_at = loaded.generation.loaded_at
@@ -1280,6 +1361,7 @@ class PluginManager:
             record.state = "rolled_back"
             record.sha256 = entry.sha256
             record.path = entry.path
+            record.format = entry.format
             record.last_error_code = error.code
             record.last_error_message = _safe_message(error)
             record.failed_entry = (entry.path, entry.sha256)

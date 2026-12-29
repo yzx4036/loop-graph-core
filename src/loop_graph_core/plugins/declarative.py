@@ -12,9 +12,11 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,25 +34,30 @@ from .errors import (
     resolve_error_code,
 )
 from .manifest import (
+    DECLARATIVE_MANIFEST_FILES,
+    DECLARATIVE_MANIFEST_JSON,
+    DECLARATIVE_MANIFEST_YAML,
     SUPPORTED_API_VERSION,
     SUPPORTED_EXTENSION_POINTS,
     PinnedPlugin,
     _assert_no_symlink_chain,
     _is_link,
+    _unique_entry_marker,
     _validate_relative_entry,
     compute_plugin_sha256,
 )
 
-#: 声明式 manifest 文件名（目录内必须有且只有一个）。
-DECLARATIVE_MANIFEST_YAML = "plugin.yaml"
-DECLARATIVE_MANIFEST_JSON = "plugin.json"
-DECLARATIVE_MANIFEST_FILES: tuple[str, ...] = (
-    DECLARATIVE_MANIFEST_YAML,
-    DECLARATIVE_MANIFEST_JSON,
-)
-
 #: 允许的节点 kind 白名单。
 DECLARATIVE_NODE_KINDS: tuple[str, ...] = ("template", "prompt", "map", "if")
+
+#: 声明式资源上限（模块级常量，便于测试引用；超限统一 `VALIDATION`）。
+DECLARATIVE_MAX_MANIFEST_BYTES = 256 * 1024  # 256 KiB
+DECLARATIVE_MAX_TEMPLATE_BYTES = 1024 * 1024  # 1 MiB
+DECLARATIVE_MAX_PACKAGE_BYTES = 8 * 1024 * 1024  # 8 MiB
+DECLARATIVE_MAX_REFERENCED_FILES = 64
+DECLARATIVE_MAX_NODES = 256
+DECLARATIVE_MAX_NESTING_DEPTH = 32
+DECLARATIVE_MAX_YAML_LINES = 4096
 
 _MANIFEST_KEYS = frozenset(
     {"name", "version", "api_version", "extension_points", "nodes", "permissions"}
@@ -100,8 +107,15 @@ class _YamlSubsetParser:
     def __init__(self, text: str, *, source: str) -> None:
         normalized = text.replace("\r\n", "\n").replace("\r", "\n")
         self.lines = normalized.split("\n")
+        # 物理行数：末尾换行产生的尾随空元素不计入，但多尾随空行仍按物理空行计数。
+        physical_lines = len(self.lines) - (1 if normalized.endswith("\n") else 0)
+        if physical_lines > DECLARATIVE_MAX_YAML_LINES:
+            raise PluginValidationError(
+                f"{source} YAML 行数超过上限：{physical_lines} > {DECLARATIVE_MAX_YAML_LINES}"
+            )
         self.source = source
         self.pos = 0
+        self._depth = 0
 
     def _fail(self, message: str, *, line: int | None = None) -> PluginValidationError:
         where = f"（行 {line}）" if line is not None else ""
@@ -140,10 +154,19 @@ class _YamlSubsetParser:
         cur = self._indent(self.pos)
         if cur != indent:
             raise self._fail("缩进不一致", line=self.pos + 1)
-        content = self.lines[self.pos][cur:]
-        if content == "-" or content.startswith("- "):
-            return self._parse_list(indent)
-        return self._parse_map(indent)
+        self._depth += 1
+        if self._depth > DECLARATIVE_MAX_NESTING_DEPTH:
+            self._depth -= 1
+            raise self._fail(
+                f"嵌套深度超过上限 {DECLARATIVE_MAX_NESTING_DEPTH}", line=self.pos + 1
+            )
+        try:
+            content = self.lines[self.pos][cur:]
+            if content == "-" or content.startswith("- "):
+                return self._parse_list(indent)
+            return self._parse_map(indent)
+        finally:
+            self._depth -= 1
 
     def _parse_map(self, indent: int) -> dict[str, Any]:
         result: dict[str, Any] = {}
@@ -369,7 +392,11 @@ class _YamlSubsetParser:
             return ""
         return base + "\n"
 
-    def _parse_inline_list(self, text: str, *, line_no: int) -> list[Any]:
+    def _parse_inline_list(self, text: str, *, line_no: int, depth: int = 0) -> list[Any]:
+        if depth > DECLARATIVE_MAX_NESTING_DEPTH:
+            raise self._fail(
+                f"嵌套深度超过上限 {DECLARATIVE_MAX_NESTING_DEPTH}", line=line_no
+            )
         if not text.endswith("]"):
             raise self._fail(f"行内列表未闭合：{text!r}", line=line_no)
         inner = text[1:-1].strip()
@@ -421,7 +448,7 @@ class _YamlSubsetParser:
             if not item:
                 raise self._fail("行内列表含空项", line=line_no)
             if item.startswith("["):
-                parsed.append(self._parse_inline_list(item, line_no=line_no))
+                parsed.append(self._parse_inline_list(item, line_no=line_no, depth=depth + 1))
             else:
                 parsed.append(self._parse_scalar(item, line_no=line_no))
         return parsed
@@ -499,7 +526,44 @@ class DeclarativeSpec:
 # --- manifest 解析与校验 ------------------------------------------------------
 
 
+def _json_object_pairs_hook(manifest_file: str) -> Any:
+    def hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise PluginValidationError(f"{manifest_file} JSON 键重复：{key!r}")
+            result[key] = value
+        return result
+
+    return hook
+
+
+def _check_structure_depth(
+    data: Any, *, source: str, max_depth: int = DECLARATIVE_MAX_NESTING_DEPTH
+) -> None:
+    """迭代检查容器嵌套深度（避免递归调用在超深结构上触发 RecursionError）。"""
+    stack: list[tuple[Any, int]] = [(data, 1)]
+    while stack:
+        value, depth = stack.pop()
+        if isinstance(value, Mapping):
+            if depth > max_depth:
+                raise PluginValidationError(
+                    f"{source} 结构嵌套深度超过上限：{max_depth}"
+                )
+            stack.extend((child, depth + 1) for child in value.values())
+        elif isinstance(value, (list, tuple)):
+            if depth > max_depth:
+                raise PluginValidationError(
+                    f"{source} 结构嵌套深度超过上限：{max_depth}"
+                )
+            stack.extend((child, depth + 1) for child in value)
+
+
 def _decode_manifest_text(manifest_bytes: bytes, manifest_file: str) -> Mapping[str, Any]:
+    if len(manifest_bytes) > DECLARATIVE_MAX_MANIFEST_BYTES:
+        raise PluginValidationError(
+            f"{manifest_file} 超过大小上限：{len(manifest_bytes)} > {DECLARATIVE_MAX_MANIFEST_BYTES}"
+        )
     try:
         text = manifest_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -508,11 +572,16 @@ def _decode_manifest_text(manifest_bytes: bytes, manifest_file: str) -> Mapping[
     data: Any
     if manifest_file.endswith(".json"):
         try:
-            data = json.loads(text)
+            data = json.loads(text, object_pairs_hook=_json_object_pairs_hook(manifest_file))
+        except PluginValidationError:
+            raise
         except json.JSONDecodeError as exc:
             raise PluginValidationError(f"{manifest_file} 解析失败：{exc.msg}") from exc
+        except (RecursionError, ValueError) as exc:
+            raise PluginValidationError(f"{manifest_file} 解析失败：{exc}") from exc
     else:
         data = _parse_yaml_subset(text, source=manifest_file)
+    _check_structure_depth(data, source=manifest_file)
     if not isinstance(data, Mapping):
         raise PluginValidationError(f"{manifest_file} 顶层必须是对象（mapping）")
     return data
@@ -525,6 +594,10 @@ def _collect_referenced_files(data: Any) -> tuple[str, ...]:
     nodes = data.get("nodes")
     if not isinstance(nodes, list):
         return ()
+    if len(nodes) > DECLARATIVE_MAX_NODES:
+        raise PluginValidationError(
+            f"nodes 数量超过上限：{len(nodes)} > {DECLARATIVE_MAX_NODES}"
+        )
     refs: list[str] = []
     for node in nodes:
         if not isinstance(node, Mapping):
@@ -543,6 +616,10 @@ def _collect_referenced_files(data: Any) -> tuple[str, ...]:
             )
         if template_file not in refs:
             refs.append(template_file)
+            if len(refs) > DECLARATIVE_MAX_REFERENCED_FILES:
+                raise PluginValidationError(
+                    f"引用的模板文件数量超过上限：{DECLARATIVE_MAX_REFERENCED_FILES}"
+                )
     return tuple(refs)
 
 
@@ -630,6 +707,13 @@ def parse_declarative_manifest(manifest_bytes: bytes, manifest_file: str) -> Dec
     referenced: list[str] = []
     if not isinstance(raw_nodes, list):
         issues.append(("VALIDATION", f"{manifest_file} 的 nodes 必须是列表：{raw_nodes!r}"))
+    elif len(raw_nodes) > DECLARATIVE_MAX_NODES:
+        issues.append(
+            (
+                "VALIDATION",
+                f"{manifest_file} 的 nodes 数量超过上限：{len(raw_nodes)} > {DECLARATIVE_MAX_NODES}",
+            )
+        )
     else:
         seen_names: set[str] = set()
         for index, raw_node in enumerate(raw_nodes):
@@ -790,7 +874,13 @@ def _parse_if_node(raw: Mapping[str, Any], name: str) -> DeclarativeNodeSpec:
     )
 
 
-def _validate_condition(raw: Any, *, source: str) -> Mapping[str, Any]:
+def _validate_condition(
+    raw: Any, *, source: str, depth: int = 1
+) -> Mapping[str, Any]:
+    if depth > DECLARATIVE_MAX_NESTING_DEPTH:
+        raise PluginValidationError(
+            f"{source} 的 condition 嵌套深度超过上限：{DECLARATIVE_MAX_NESTING_DEPTH}"
+        )
     if not isinstance(raw, Mapping):
         raise PluginValidationError(f"{source} 的 condition 必须是对象")
     op = raw.get("op")
@@ -833,7 +923,9 @@ def _validate_condition(raw: Any, *, source: str) -> Mapping[str, Any]:
             raise PluginValidationError(f"{source} 的 condition({op}).args 必须是非空列表")
         return {
             "op": op,
-            "args": tuple(_validate_condition(item, source=source) for item in args),
+            "args": tuple(
+                _validate_condition(item, source=source, depth=depth + 1) for item in args
+            ),
         }
     if op == "not":
         if keys != {"op", "arg"}:
@@ -842,7 +934,7 @@ def _validate_condition(raw: Any, *, source: str) -> Mapping[str, Any]:
             )
         return {
             "op": op,
-            "arg": _validate_condition(raw["arg"], source=source),
+            "arg": _validate_condition(raw["arg"], source=source, depth=depth + 1),
         }
     raise PluginValidationError(f"{source} 的 condition 操作符不支持：{op!r}")
 
@@ -1093,26 +1185,27 @@ def _resolve_declarative_root(path: str | Path) -> tuple[Path, str]:
 
     if raw.is_dir():
         root = raw
-        present = [
-            name
-            for name in DECLARATIVE_MANIFEST_FILES
-            if (root / name).exists() or _is_link(root / name)
-        ]
-        if not present:
+        marker = _unique_entry_marker(root)
+        if marker is None:
             raise PluginNotFoundError(
                 f"声明式插件入口不存在：{root}（需要且只能有 plugin.yaml / plugin.json 之一）"
             )
-        if len(present) > 1:
-            raise PluginValidationError(
-                f"声明式插件目录含多个 manifest：{present}（只允许一个）"
+        if marker not in DECLARATIVE_MANIFEST_FILES:
+            raise PluginNotFoundError(
+                f"声明式插件入口不存在：{root}（目录唯一入口为 {marker!r}，不是声明式 manifest）"
             )
-        manifest_rel = present[0]
+        manifest_rel = marker
     elif raw.is_file():
         if raw.name not in DECLARATIVE_MANIFEST_FILES:
             raise PluginPathError(
                 f"声明式插件入口必须是 plugin.yaml / plugin.json，实际：{raw.name!r}"
             )
         root = raw.parent
+        marker = _unique_entry_marker(root)
+        if marker != raw.name:
+            raise PluginValidationError(
+                f"声明式插件入口 {raw.name!r} 不是目录内唯一入口标记：{marker!r}"
+            )
         manifest_rel = raw.name
     else:
         raise PluginPathError(f"插件路径必须是目录或声明式 manifest 文件：{raw}")
@@ -1131,6 +1224,12 @@ def _resolve_declarative_root(path: str | Path) -> tuple[Path, str]:
     if not manifest_path.is_file():
         raise PluginNotFoundError(f"声明式 manifest 不存在：{manifest_path}")
     try:
+        manifest_lstat = os.lstat(manifest_path)
+    except OSError as exc:
+        raise PluginIntegrityError(f"声明式 manifest 不可访问：{manifest_path}（{exc}）") from exc
+    if _is_reparse_stat(manifest_lstat):
+        raise PluginPathError(f"声明式 manifest 不得是重解析点：{manifest_path}")
+    try:
         manifest_real = manifest_path.resolve(strict=True)
     except (OSError, RuntimeError) as exc:
         raise PluginIntegrityError(f"声明式 manifest 无法解析：{exc}") from exc
@@ -1141,11 +1240,134 @@ def _resolve_declarative_root(path: str | Path) -> tuple[Path, str]:
     return root_resolved, manifest_rel
 
 
+_FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _is_reparse_stat(st: os.stat_result) -> bool:
+    """Windows 重解析点（reparse point）检查；其他平台无该属性时为 False。"""
+    attributes = getattr(st, "st_file_attributes", 0)
+    return bool(attributes & _FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _stat_identity(st: os.stat_result) -> tuple[Any, ...]:
+    """稳定文件身份 `(st_dev, st_ino)`；`st_ino == 0` 不可唯一标识文件时 fail closed。"""
+    if not getattr(st, "st_ino", 0):
+        raise PluginIntegrityError("文件身份不可用（st_ino=0），拒绝读取（失败关闭）")
+    return (st.st_dev, st.st_ino)
+
+
+def _read_file_verified(
+    root: Path,
+    rel: str,
+    *,
+    missing_message: str,
+    max_bytes: int,
+) -> tuple[bytes, tuple[Any, ...]]:
+    """在同一已打开 fd 上安全读取插件文件：no-follow + fstat 身份校验 + 后检。
+
+    - 读取前 lstat 必须是普通文件、非符号链接/重解析点、大小不超过 `max_bytes`；
+    - `os.open` 尽量附带 `O_NOFOLLOW`（POSIX），Windows 无该标志时依赖稳定的 fd
+      `(st_dev, st_ino)` 身份校验；`st_ino == 0` 时 fail closed（`INTEGRITY`）；
+    - 读取后重新 lstat + resolve(strict=True) 确认路径未漂移且仍在 `root` 内；
+    - 返回 `(bytes, signature)`，signature 为基于 fd 身份与 realpath 的元组。
+    """
+    _validate_relative_entry(rel)
+    current = root
+    for segment in rel.split("/"):
+        current = current / segment
+        if _is_link(current):
+            raise PluginPathError(f"插件文件不得是符号链接：{current}")
+    path = root / rel
+    try:
+        pre = os.lstat(path)
+    except FileNotFoundError as exc:
+        raise PluginValidationError(missing_message) from exc
+    except OSError as exc:
+        raise PluginIntegrityError(f"插件文件读取期间不可访问：{rel!r}（{exc}）") from exc
+    if stat.S_ISLNK(pre.st_mode) or _is_link(path) or _is_reparse_stat(pre):
+        raise PluginPathError(f"插件文件不得是符号链接或重解析点：{path}")
+    if not stat.S_ISREG(pre.st_mode):
+        raise PluginValidationError(f"插件文件必须是普通文件：{rel!r}")
+    if pre.st_size > max_bytes:
+        raise PluginValidationError(
+            f"插件文件 {rel!r} 超过大小上限：{pre.st_size} > {max_bytes}"
+        )
+    pre_identity = _stat_identity(pre)
+
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd: int = os.open(str(path), flags | nofollow)
+    except FileNotFoundError as exc:
+        raise PluginIntegrityError(f"读取插件文件时路径漂移：{path}") from exc
+    except OSError as exc:
+        if nofollow and exc.errno in (errno.ELOOP, errno.EMLINK):
+            raise PluginPathError(f"插件文件不得是符号链接：{path}") from exc
+        raise PluginIntegrityError(f"读取插件文件失败：{path}（{exc}）") from exc
+    try:
+        try:
+            fst = os.fstat(fd)
+        except OSError as exc:
+            raise PluginIntegrityError(f"读取插件文件身份失败：{rel!r}（{exc}）") from exc
+        if not stat.S_ISREG(fst.st_mode):
+            raise PluginPathError(f"插件文件必须是普通文件：{rel!r}")
+        if _is_reparse_stat(fst):
+            raise PluginIntegrityError(f"读取插件文件时句柄指向重解析点：{rel!r}")
+        fst_identity = _stat_identity(fst)
+        if pre_identity != fst_identity:
+            raise PluginIntegrityError(f"读取插件文件时文件身份发生漂移：{rel!r}")
+        if fst.st_size > max_bytes:
+            raise PluginValidationError(
+                f"插件文件 {rel!r} 超过大小上限：{fst.st_size} > {max_bytes}"
+            )
+        with os.fdopen(fd, "rb", closefd=True) as handle:
+            fd = -1
+            data = handle.read(max_bytes + 1)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if len(data) > max_bytes:
+        raise PluginValidationError(f"插件文件 {rel!r} 超过大小上限：{max_bytes}")
+
+    try:
+        post = os.lstat(path)
+    except FileNotFoundError as exc:
+        raise PluginIntegrityError(f"读取插件文件时路径漂移：{path}") from exc
+    except OSError as exc:
+        raise PluginIntegrityError(f"读取插件文件后不可访问：{rel!r}（{exc}）") from exc
+    if stat.S_ISLNK(post.st_mode) or _is_link(path):
+        raise PluginIntegrityError(f"读取插件文件期间路径被替换为符号链接：{rel!r}")
+    if _is_reparse_stat(post):
+        raise PluginIntegrityError(f"读取插件文件期间路径被替换为重解析点：{rel!r}")
+    if (
+        _stat_identity(post) != fst_identity
+        or post.st_size != fst.st_size
+        or post.st_mtime_ns != fst.st_mtime_ns
+    ):
+        raise PluginIntegrityError(f"读取插件文件期间路径被替换：{rel!r}")
+    try:
+        real = path.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise PluginIntegrityError(f"插件文件无法解析：{rel!r}（{exc}）") from exc
+    if not real.is_relative_to(root):
+        raise PluginPathError(f"插件文件逃出插件根：{path} -> {real}")
+    signature = (
+        fst.st_dev,
+        fst.st_ino,
+        fst.st_size,
+        fst.st_mtime_ns,
+        fst.st_mode,
+        str(real),
+    )
+    return data, signature
+
+
 def _root_signature(root: Path) -> tuple[Any, ...]:
     try:
         st = os.lstat(root)
     except OSError as exc:
         raise PluginIntegrityError(f"插件根路径读取期间不可访问：{exc}") from exc
+    _stat_identity(st)
     return (st.st_dev, st.st_ino)
 
 
@@ -1165,6 +1387,9 @@ def _file_signature(root: Path, rel: str, *, missing_message: str) -> tuple[Any,
         st = os.lstat(path)
     except OSError as exc:
         raise PluginIntegrityError(f"插件文件读取期间不可访问：{rel!r}（{exc}）") from exc
+    if _is_reparse_stat(st):
+        raise PluginPathError(f"插件文件不得是重解析点：{path}")
+    _stat_identity(st)
     try:
         real = path.resolve(strict=True)
     except (OSError, RuntimeError) as exc:
@@ -1184,42 +1409,40 @@ def _file_signature(root: Path, rel: str, *, missing_message: str) -> tuple[Any,
 def read_pinned_declarative(path: str | Path) -> PinnedPlugin:
     """读取声明式插件全部声明文件原始字节并计算哈希（不执行任何代码）。"""
     root, manifest_rel = _resolve_declarative_root(path)
-    try:
-        pre_root_sig = _root_signature(root)
-        pre_manifest_sig = _file_signature(
-            root, manifest_rel, missing_message=f"声明式 manifest 不存在：{manifest_rel}"
-        )
-    except (PluginPathError, PluginIntegrityError) as exc:
-        if isinstance(exc, PluginIntegrityError):
-            raise PluginPathError(str(exc)) from exc
-        raise
-    manifest_path = root / manifest_rel
-    try:
-        manifest_bytes = manifest_path.read_bytes()
-    except FileNotFoundError as exc:
-        raise PluginIntegrityError(f"读取声明式 manifest 时路径漂移：{manifest_path}") from exc
-    except OSError as exc:
-        raise PluginIntegrityError(f"读取声明式 manifest 失败：{manifest_path}（{exc}）") from exc
+    pre_root_sig = _root_signature(root)
+    manifest_bytes, pre_manifest_sig = _read_file_verified(
+        root,
+        manifest_rel,
+        missing_message=f"声明式 manifest 不存在：{manifest_rel}",
+        max_bytes=DECLARATIVE_MAX_MANIFEST_BYTES,
+    )
 
     data = _decode_manifest_text(manifest_bytes, manifest_rel)
     refs = _collect_referenced_files(data)
 
     ref_sigs: dict[str, tuple[Any, ...]] = {}
     files: dict[str, bytes] = {manifest_rel: manifest_bytes}
+    total_bytes = len(manifest_bytes)
+    if total_bytes > DECLARATIVE_MAX_PACKAGE_BYTES:
+        raise PluginValidationError(
+            f"声明式插件总大小超过上限：{total_bytes} > {DECLARATIVE_MAX_PACKAGE_BYTES}"
+        )
     for rel in refs:
-        try:
-            ref_sigs[rel] = _file_signature(
-                root, rel, missing_message=f"引用的模板文件不存在：{rel!r}"
+        remaining = DECLARATIVE_MAX_PACKAGE_BYTES - total_bytes
+        if remaining <= 0:
+            raise PluginValidationError(
+                f"声明式插件总大小超过上限：{DECLARATIVE_MAX_PACKAGE_BYTES}"
             )
-        except PluginIntegrityError as exc:
-            raise PluginPathError(str(exc)) from exc
-        ref_path = root / rel
-        try:
-            files[rel] = ref_path.read_bytes()
-        except FileNotFoundError as exc:
-            raise PluginIntegrityError(f"读取模板文件时路径漂移：{ref_path}") from exc
-        except OSError as exc:
-            raise PluginIntegrityError(f"读取模板文件失败：{ref_path}（{exc}）") from exc
+        limit = min(DECLARATIVE_MAX_TEMPLATE_BYTES, remaining)
+        content, sig = _read_file_verified(
+            root,
+            rel,
+            missing_message=f"引用的模板文件不存在：{rel!r}",
+            max_bytes=limit,
+        )
+        total_bytes += len(content)
+        files[rel] = content
+        ref_sigs[rel] = sig
 
     # 后检：重新解析根路径与每个声明文件的元数据/realpath，任何漂移 -> INTEGRITY 失败关闭。
     try:
@@ -1264,6 +1487,13 @@ __all__ = [
     "DECLARATIVE_MANIFEST_FILES",
     "DECLARATIVE_MANIFEST_JSON",
     "DECLARATIVE_MANIFEST_YAML",
+    "DECLARATIVE_MAX_MANIFEST_BYTES",
+    "DECLARATIVE_MAX_NESTING_DEPTH",
+    "DECLARATIVE_MAX_NODES",
+    "DECLARATIVE_MAX_PACKAGE_BYTES",
+    "DECLARATIVE_MAX_REFERENCED_FILES",
+    "DECLARATIVE_MAX_TEMPLATE_BYTES",
+    "DECLARATIVE_MAX_YAML_LINES",
     "DECLARATIVE_NODE_KINDS",
     "DeclarativeNodeSpec",
     "DeclarativeSpec",

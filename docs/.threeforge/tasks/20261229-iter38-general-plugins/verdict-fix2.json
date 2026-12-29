@@ -1,0 +1,46 @@
+{
+  "verdict": "no-go",
+  "resolved": ["F-01", "F-02", "F-03", "F-04", "F-05", "N-01", "O-01", "O-02"],
+  "remaining_must_fix": [
+    {
+      "id": "N-02",
+      "severity": "P2",
+      "file:line": "src/loop_graph_core/plugins/declarative.py:109; tests/test_plugins_declarative.py:1750-1755",
+      "issue": "YAML 行数使用 split(\"\\n\") 计数，末尾换行会多算一个空元素；恰好 4096 条物理行且带末尾换行的 manifest 被错误拒绝。",
+      "expected": "按物理行数执行 4096 行上限；允许 4096 条实际 YAML 行以换行符结尾，拒绝 4097 条实际行。",
+      "verify": "增加带末尾换行的 4096 行 YAML 用例并确认通过；增加带末尾换行的 4097 行用例并确认返回 VALIDATION。",
+      "falsify": "测试证明带末尾换行的 4096 条物理行输入通过，且 4097 条物理行输入返回 VALIDATION。"
+    }
+  ],
+  "new_findings": [
+    {
+      "id": "N-02",
+      "severity": "P2",
+      "file:line": "src/loop_graph_core/plugins/declarative.py:109; tests/test_plugins_declarative.py:1750-1755",
+      "issue": "YAML 行数使用 split(\"\\n\") 计数，末尾换行会多算一个空元素；恰好 4096 条物理行且带末尾换行的 manifest 被错误拒绝。",
+      "expected": "按物理行数执行 4096 行上限；允许 4096 条实际 YAML 行以换行符结尾，拒绝 4097 条实际行。",
+      "verify": "增加带末尾换行的 4096 行 YAML 用例并确认通过；增加带末尾换行的 4097 行用例并确认返回 VALIDATION。",
+      "falsify": "测试证明带末尾换行的 4096 条物理行输入通过，且 4097 条物理行输入返回 VALIDATION。"
+    },
+    {
+      "id": "N-03",
+      "severity": "P3",
+      "file:line": "src/loop_graph_core/plugins/loader.py:499; docs/plugins.md:136",
+      "issue": "只注册 custom loader 且没有 loader 认领无标记目录时，detect_loader 抛 VALIDATION；文档描述该情形保持 NOT_FOUND。",
+      "expected": "让未认领的无标记目录返回 NOT_FOUND，或将文档承诺限定为默认注册表场景。",
+      "verify": "用只含 custom loader 的注册表探测一个无标记目录，检查错误码与文档约定一致。",
+      "falsify": "将文档明确限定为默认注册表，或测试证明该注册表场景实际返回 NOT_FOUND。"
+    }
+  ],
+  "optional": [
+    {
+      "id": "N-03",
+      "severity": "P3",
+      "file:line": "src/loop_graph_core/plugins/loader.py:499; docs/plugins.md:136",
+      "issue": "只注册 custom loader 且没有 loader 认领无标记目录时，detect_loader 抛 VALIDATION；文档描述该情形保持 NOT_FOUND。",
+      "expected": "让未认领的无标记目录返回 NOT_FOUND，或将文档承诺限定为默认注册表场景。",
+      "verify": "用只含 custom loader 的注册表探测一个无标记目录，检查错误码与文档约定一致。",
+      "falsify": "将文档明确限定为默认注册表，或测试证明该注册表场景实际返回 NOT_FOUND。"
+    }
+  ]
+}

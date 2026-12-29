@@ -24,7 +24,6 @@ from typing import Protocol, runtime_checkable
 
 from ..graph.dag import NodeFactory
 from .declarative import (
-    DECLARATIVE_MANIFEST_FILES,
     DeclarativeSpec,
     build_declarative_factories,
     parse_declarative_manifest,
@@ -38,6 +37,7 @@ from .errors import (
     PluginValidationError,
 )
 from .manifest import (
+    DECLARATIVE_MANIFEST_FILES,
     ENTRY_FILE,
     PinnedPlugin,
     PluginGeneration,
@@ -45,6 +45,7 @@ from .manifest import (
     _assert_no_symlink_chain,
     _is_link,
     _read_python_pinned_raw,
+    _unique_entry_marker,
     _utc_now,
     analyze_plugin,
     check_expected_sha256,
@@ -119,56 +120,138 @@ def _select_inspect_pinned(
     return loader.read_pinned(target)
 
 
-def detect_plugin_format(path: str | Path) -> str:
-    """按路径静态标记检测插件格式：`plugin.py` -> python；`plugin.yaml/json` -> declarative。
+def _probe_builtin_format(
+    path: str | Path,
+) -> tuple[str | None, PluginError | None, bool, bool]:
+    """探测内置格式：返回 `(format, error, allow_custom, unmarked_dir)`。
 
-    不读取文件内容、不执行插件代码；目录内同时存在多种格式入口时 `VALIDATION` 失败关闭。
+    - 目录或入口文件都执行同一套「同目录唯一入口标记」规则：
+      标记 = `plugin.py` / `plugin.yaml` / `plugin.json`，多于 1 个即 `VALIDATION`；
+      直接传入文件路径时，该文件必须是目录内唯一标记。
+    - 无任何内置标记的目录 / 非标准文件名文件交给注册表 `can_load` 探测（allow_custom）。
     """
     if not isinstance(path, (str, os.PathLike)):
-        raise PluginPathError(f"插件路径类型非法：{type(path).__name__}")
+        return None, PluginPathError(f"插件路径类型非法：{type(path).__name__}"), False, False
     try:
         raw_text = os.fspath(path)
     except TypeError as exc:
-        raise PluginPathError(f"插件路径非法：{path!r}（{exc}）") from exc
+        return (
+            None,
+            PluginPathError(f"插件路径非法：{path!r}（{exc}）"),
+            False,
+            False,
+        )
     if isinstance(raw_text, bytes) or "\x00" in raw_text:
-        raise PluginPathError("插件路径不得为 bytes 或含 NUL")
+        return None, PluginPathError("插件路径不得为 bytes 或含 NUL"), False, False
     if not raw_text.strip():
-        raise PluginPathError("插件路径不得为空")
+        return None, PluginPathError("插件路径不得为空"), False, False
     try:
         raw = Path(path)
     except (TypeError, ValueError, OSError) as exc:
-        raise PluginPathError(f"插件路径非法：{path!r}（{exc}）") from exc
-    _assert_no_symlink_chain(raw)
-    if _is_link(raw):
-        raise PluginPathError(f"插件根不得是符号链接：{raw}")
-    try:
-        exists = raw.exists()
-    except (OSError, ValueError) as exc:
-        raise PluginPathError(f"插件路径非法：{path!r}（{exc}）") from exc
-    if not exists:
-        raise PluginNotFoundError(f"插件路径不存在：{raw}")
-    if raw.is_dir():
-        markers = [
-            name
-            for name in (ENTRY_FILE, *DECLARATIVE_MANIFEST_FILES)
-            if (raw / name).exists() or _is_link(raw / name)
-        ]
-        if len(markers) > 1:
-            raise PluginValidationError(
-                f"插件目录同时包含多种格式入口：{markers}（只允许一种格式）"
-            )
-        if markers and markers[0] in DECLARATIVE_MANIFEST_FILES:
-            return PLUGIN_FORMAT_DECLARATIVE
-        return PLUGIN_FORMAT_PYTHON
-    if raw.is_file():
-        if raw.name == ENTRY_FILE:
-            return PLUGIN_FORMAT_PYTHON
-        if raw.name in DECLARATIVE_MANIFEST_FILES:
-            return PLUGIN_FORMAT_DECLARATIVE
-        raise PluginPathError(
-            f"插件入口只允许 {ENTRY_FILE} / {' / '.join(DECLARATIVE_MANIFEST_FILES)}，实际：{raw.name!r}"
+        return (
+            None,
+            PluginPathError(f"插件路径非法：{path!r}（{exc}）"),
+            False,
+            False,
         )
-    raise PluginPathError(f"插件路径必须是目录或插件入口文件：{raw}")
+    try:
+        _assert_no_symlink_chain(raw)
+        if _is_link(raw):
+            raise PluginPathError(f"插件根不得是符号链接：{raw}")
+        exists = raw.exists()
+    except PluginPathError as exc:
+        return None, exc, False, False
+    except (OSError, ValueError) as exc:
+        return (
+            None,
+            PluginPathError(f"插件路径非法：{path!r}（{exc}）"),
+            False,
+            False,
+        )
+    if not exists:
+        return None, PluginNotFoundError(f"插件路径不存在：{raw}"), False, False
+    if raw.is_dir():
+        try:
+            marker = _unique_entry_marker(raw)
+        except PluginError as exc:
+            return None, exc, False, False
+        if marker is None:
+            return (
+                None,
+                PluginValidationError(
+                    "插件目录没有可识别的插件入口标记"
+                    f"（需要 {ENTRY_FILE} / {' / '.join(DECLARATIVE_MANIFEST_FILES)} 之一）：{raw}"
+                ),
+                True,
+                True,
+            )
+        if marker in DECLARATIVE_MANIFEST_FILES:
+            return PLUGIN_FORMAT_DECLARATIVE, None, True, False
+        return PLUGIN_FORMAT_PYTHON, None, True, False
+    if raw.is_file():
+        if raw.name not in (ENTRY_FILE, *DECLARATIVE_MANIFEST_FILES):
+            # 非标准入口文件：必须先检查父目录内置入口标记，禁止绕过唯一入口规则。
+            try:
+                parent_marker = _unique_entry_marker(raw.parent)
+            except PluginError as exc:
+                return None, exc, False, False
+            if parent_marker is not None:
+                return (
+                    None,
+                    PluginValidationError(
+                        f"插件目录已包含内置格式入口 {parent_marker!r}，"
+                        f"不允许以非标准入口文件 {raw.name!r} 作为自定义插件入口：{raw.parent}"
+                    ),
+                    False,
+                    False,
+                )
+            return (
+                None,
+                PluginPathError(
+                    f"插件入口只允许 {ENTRY_FILE} / {' / '.join(DECLARATIVE_MANIFEST_FILES)}，"
+                    f"实际：{raw.name!r}"
+                ),
+                True,
+                False,
+            )
+        try:
+            marker = _unique_entry_marker(raw.parent)
+        except PluginError as exc:
+            return None, exc, False, False
+        if marker != raw.name:
+            return (
+                None,
+                PluginValidationError(
+                    f"插件入口文件 {raw.name!r} 不是目录内唯一入口标记：{marker!r}"
+                ),
+                False,
+                False,
+            )
+        if raw.name == ENTRY_FILE:
+            return PLUGIN_FORMAT_PYTHON, None, True, False
+        return PLUGIN_FORMAT_DECLARATIVE, None, True, False
+    return (
+        None,
+        PluginPathError(f"插件路径必须是目录或插件入口文件：{raw}"),
+        False,
+        False,
+    )
+
+
+def detect_plugin_format(path: str | Path) -> str:
+    """按路径静态标记检测插件格式：`plugin.py` -> python；`plugin.yaml/json` -> declarative。
+
+    不读取文件内容、不执行插件代码；目录内同时存在多种格式入口、或直接入口文件
+    不是目录内唯一入口标记时 `VALIDATION` 失败关闭；无内置标记的已存在目录保持
+    兼容语义返回 `python`（自定义 loader 的探测由 `detect_loader` 完成）。
+    """
+    fmt, error, _allow_custom, unmarked_dir = _probe_builtin_format(path)
+    if fmt is not None:
+        return fmt
+    if unmarked_dir:
+        return PLUGIN_FORMAT_PYTHON
+    assert error is not None
+    raise error
 
 
 # --- 内置 loader --------------------------------------------------------------
@@ -377,18 +460,43 @@ def loader_for_format(
 def detect_loader(
     path: str | Path, *, loaders: Sequence[PluginLoader] | None = None
 ) -> PluginLoader:
-    """按路径检测格式并选择对应 loader（builtin 标记优先，其次 loader.can_load）。"""
+    """按路径检测格式并选择对应 loader（内置标记优先，无标记目录交给自定义 loader 探测）。"""
     registered = _registered(loaders)
-    fmt: str | None = None
-    fmt_error: PluginError | None = None
-    try:
-        fmt = detect_plugin_format(path)
-    except PluginError as exc:
-        fmt_error = exc
+    fmt, fmt_error, allow_custom, unmarked_dir = _probe_builtin_format(path)
     if fmt is not None:
         for loader in registered:
             if loader.format_id == fmt:
                 return loader
+    if fmt_error is not None and not allow_custom:
+        # 硬错误（多入口冲突 / 路径逃逸 / 不存在等）不得被自定义 loader 掩盖。
+        raise fmt_error
+    if unmarked_dir:
+        # 内置 Python/Declarative loader 不参与无标记目录的自定义探测（避免旧兼容语义造成歧义）。
+        custom_loaders = [
+            loader
+            for loader in registered
+            if not isinstance(loader, (PythonPluginLoader, DeclarativePluginLoader))
+        ]
+        custom_matches: list[PluginLoader] = []
+        for loader in custom_loaders:
+            try:
+                matched = loader.can_load(path)
+            except PluginError:
+                matched = False
+            if matched:
+                custom_matches.append(loader)
+        if len(custom_matches) == 1:
+            return custom_matches[0]
+        if len(custom_matches) > 1:
+            raise PluginValidationError(
+                f"多个插件 loader 同时匹配该路径：{[loader.format_id for loader in custom_matches]}"
+            )
+        # 无自定义 loader 认领：若注册表含内置 Python loader 则保持旧回退语义
+        #（后续 read_pinned 按旧路径语义返回 NOT_FOUND）；否则直接 NOT_FOUND。
+        for loader in registered:
+            if isinstance(loader, PythonPluginLoader) or loader.format_id == PLUGIN_FORMAT_PYTHON:
+                return loader
+        raise PluginNotFoundError(f"插件入口不存在：{Path(path) / ENTRY_FILE}")
     matches: list[PluginLoader] = []
     for loader in registered:
         try:
