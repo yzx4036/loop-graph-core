@@ -1,0 +1,9 @@
+{
+  "status": "completed",
+  "started_at": "2026-12-29",
+  "branch": "main",
+  "issues": [79],
+  "note": "iter39 #79：新增 `python -m full_demo plugin generic-demo` 端到端验收 demo（loader 注册表 / Python+声明式同级构图 / allowlist 旧格式与显式 format / 声明式 pinned 哈希与安全门禁 / 自定义 PluginLoader 共存）+ 总剧本测试 + D16 登记 + 文档同步；旧 `plugin demo` 契约不变。",
+  "current_batch": "B1-coding",
+  "batch_results": []
+}

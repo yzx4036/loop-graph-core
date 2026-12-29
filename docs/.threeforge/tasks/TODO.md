@@ -19,4 +19,4 @@
 
 | 任务 | 迭代 | 票 | 交付 |
 |---|---|---|---|
-| （本目录启用前的工作见 `docs/design/05-milestones.md` 执行状态） | | | |
+| 通用插件系统验收 demo（`plugin generic-demo`） | 迭代 39 | #79 | 已交付（Codex 复审 go，1403 passed / 34 skipped） |

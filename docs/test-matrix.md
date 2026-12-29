@@ -20,9 +20,9 @@ $env:PYTHONPATH='src'; python -m pytest -q
 | graph/spec/state/minigraph/langgraph/dag/parallel | 构图、校验、合并/reducer、DAG、BSP 并行、双引擎 parity、回归 | `tests/test_state.py` `tests/test_dag.py` `tests/test_graph_parallel.py` `tests/test_graph_langgraph.py` `tests/test_*parity*` |
 | store/session/gate/artifacts | 原子写/锁、快照/回滚、恢复、tenant 隔离、schema 信封兼容、门禁 | `tests/test_store*.py` `tests/test_session.py` `tests/test_tenant_isolation.py` `tests/test_persistence_schema.py` |
 | llm/provider/subscription | none/mock/openai/anthropic、错误分类、流式、provider 登录、订阅/网关 | `tests/test_llm_transport.py` `tests/test_provider_login.py` `tests/test_subscription.py` `tests/test_managed_gateway.py` |
-| plugins（核心+CLI+热插拔） | 声明/校验、allowlist/hash/pinned bytes、reload/disable 代际、跨进程锁、CLI JSON/错误码 | `tests/test_plugins_core.py` `tests/test_plugins_cli.py` |
+| plugins（核心+CLI+热插拔+通用 loader/声明式） | 声明/校验、allowlist/hash/pinned bytes、reload/disable 代际、跨进程锁、CLI JSON/错误码、loader 注册表与格式检测、声明式四 kind、allowlist 旧格式/显式 format、自定义 loader | `tests/test_plugins_core.py` `tests/test_plugins_cli.py` `tests/test_plugins_declarative.py`；总剧本 `tests/test_full_demo.py::test_plugin_generic_demo_end_to_end`（`python -m full_demo plugin generic-demo`，D16 area `plugins-general`） |
 | toolkit/debug/context/monitor/config/decision/observability | 补丁/进程/仓库、DAP/CDP、检索、采样、配置、决策、观测 | `tests/test_toolkit_*.py` `tests/test_dap.py` `tests/test_cdp.py` `tests/test_context.py` `tests/test_monitor.py` `tests/test_config.py` `tests/test_decision.py` |
-| full_demo / examples / scripts | 端到端 CLI 剧本、插件/PPT demo、兼容基线、demo 同步 | `tests/test_full_demo.py` `tests/test_demo_sync.py` `scripts/check-compatibility.py` `scripts/check-demo-sync.py` |
+| full_demo / examples / scripts | 端到端 CLI 剧本、插件/PPT demo、通用插件 demo、兼容基线、demo 同步 | `tests/test_full_demo.py` `tests/test_demo_sync.py` `scripts/check-compatibility.py` `scripts/check-demo-sync.py` |
 
 ## 重点回归/故障注入证据
 

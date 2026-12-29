@@ -1,0 +1,14 @@
+{
+  "verdict": "go",
+  "resolved": [
+    "R1：端到端测试精确锁定 architecture.md §4 的 9 个顶层键，并精确断言 home 值。",
+    "R2：demo 对非空 legacy_skipped 直接抛 RuntimeError，错误消息包含实际读数；CLI 返回非零退出码，不输出 status=ok。",
+    "Optional：新增无 --home 子进程回归，验证临时 home 在命令完成后已清理。",
+    "旧 plugin demo、register() 字面量无条件注册、src/ 零改动、既有 DEMO_COVERAGE area 均通过抽查；元测试例外仍正当。"
+  ],
+  "remaining_must_fix": [],
+  "new_findings": [],
+  "optional": [
+    "当前工作区另有 .gitignore 修改与 docs/.threeforge/ 未跟踪材料；它们不在本次指定的五文件复审范围内。"
+  ]
+}

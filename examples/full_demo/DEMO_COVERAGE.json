@@ -196,6 +196,23 @@
       ]
     },
     {
+      "area": "plugins-general",
+      "modules": [
+        "src/loop_graph_core/plugins/__init__.py",
+        "src/loop_graph_core/plugins/declarative.py",
+        "src/loop_graph_core/plugins/errors.py",
+        "src/loop_graph_core/plugins/loader.py",
+        "src/loop_graph_core/plugins/manager.py",
+        "src/loop_graph_core/plugins/manifest.py"
+      ],
+      "demo": "python -m full_demo plugin generic-demo",
+      "test": "tests/test_full_demo.py",
+      "test_selector": "tests/test_full_demo.py::test_plugin_generic_demo_end_to_end",
+      "demo_files": [
+        "examples/full_demo/commands/plugin.py"
+      ]
+    },
+    {
       "area": "cli-errors",
       "modules": [
         "src/loop_graph_core/__init__.py",

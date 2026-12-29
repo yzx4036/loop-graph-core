@@ -1157,6 +1157,140 @@ def test_plugin_demo_explicit_home_is_reusable(tmp_path):
     assert json.loads(second.stdout)["after_reload_output"] == "hi:v2"
 
 
+def test_plugin_generic_demo_end_to_end(tmp_path):
+    """plugin generic-demo：loader 注册表 / 双格式同级构图 / allowlist / 安全门禁 / 自定义 loader 读数。"""
+    proc = run_demo(tmp_path / "home", "plugin", "generic-demo")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "ok"
+    assert set(payload) == {
+        "status",
+        "home",
+        "loaders",
+        "python_plugin",
+        "declarative_plugin",
+        "allowlist",
+        "declarative_hot_swap",
+        "declarative_security",
+        "custom_loader",
+    }
+    assert payload["home"] == str(tmp_path / "home")
+    assert Path(payload["home"]).is_dir()
+
+    loaders = payload["loaders"]
+    assert loaders["default_format_ids"] == ["python", "declarative"]
+    assert loaders["detect_plugin_format"] == {
+        "python_dir": "python",
+        "declarative_dir": "declarative",
+        "unmarked_dir": "python",
+    }
+    assert loaders["loader_for_format"] == {"python": "python", "declarative": "declarative"}
+    assert loaders["unknown_format"] == {"error_type": "PluginValidationError", "code": "VALIDATION"}
+    assert loaders["detect_loader"] == {
+        "python_dir": "python",
+        "declarative_dir": "declarative",
+        "widget_dir": "widget",
+    }
+    assert loaders["multi_entry_conflict"] == {"error_type": "PluginValidationError", "code": "VALIDATION"}
+
+    assert payload["python_plugin"] == {
+        "name": "generic-py",
+        "format": "python",
+        "node_type": "generic_py_echo",
+        "state": "enabled",
+        "output": "py:hi",
+    }
+
+    decl = payload["declarative_plugin"]
+    assert decl == {
+        "name": "generic-decl",
+        "format": "declarative",
+        "entry": "plugin.yaml",
+        "kinds": ["template", "prompt", "map", "if"],
+        "node_types": ["decl_greeting", "decl_map", "decl_prompt", "decl_verdict"],
+        "outputs": {
+            "greeting": "hello hi",
+            "prompt": "prompt:hello hi",
+            "messages": [{"role": "user", "content": "prompt:hello hi"}],
+            "echo_text": "hello hi",
+            "verdict": "yes",
+        },
+    }
+
+    assert payload["allowlist"] == {
+        "legacy_no_format": {
+            "allowlist_entry_had_format": False,
+            "applied": ["generic-py"],
+            "skipped": [],
+            "failures": [],
+            "output": "py:hi",
+        },
+        "explicit_format_mismatch": {"error_type": "PluginValidationError", "code": "VALIDATION"},
+    }
+
+    assert payload["declarative_hot_swap"] == {
+        "integrity_gate": {"error_type": "PluginIntegrityError", "code": "INTEGRITY"},
+        "after_refresh_before_reload_output": "hello hi",
+        "after_reload_output": "hello hi v2",
+        "old_graph_preserved": {"after_reload": "hello hi"},
+    }
+
+    assert payload["declarative_security"] == {
+        "duplicate_key": {"error_type": "PluginValidationError", "code": "VALIDATION"},
+        "template_file_escape": {"error_type": "PluginPathError", "code": "PATH_ESCAPE"},
+        "resource_limit": {
+            "error_type": "PluginValidationError",
+            "code": "VALIDATION",
+            "limit": "DECLARATIVE_MAX_YAML_LINES",
+        },
+    }
+
+    assert payload["custom_loader"] == {
+        "format_id": "widget",
+        "detect_loader_selected": "widget",
+        "inspect": {
+            "name": "generic-widget",
+            "format": "widget",
+            "node_names": ["generic_widget_echo"],
+            "dynamic_validated": True,
+        },
+        "enable_state": "enabled",
+        "output": "widget:hi",
+        "integrity_gate": {"error_type": "PluginIntegrityError", "code": "INTEGRITY"},
+        "after_refresh_before_reload_output": "widget:hi",
+        "after_reload_output": "widget:hi v2",
+        "old_graph_preserved": {"after_reload": "widget:hi"},
+        "coexists_builtin_python": {"inspect_format": "python", "output": "py:hi"},
+        "ambiguity": {"error_type": "PluginValidationError", "code": "VALIDATION"},
+        "mixed_builtin_entry": "python",
+    }
+
+
+def test_plugin_generic_demo_explicit_home_is_reusable(tmp_path):
+    """显式 --home 重跑 generic-demo 仍成功；场景 allowlist 在 home 子目录内，不污染 <home>/.loop-graph-core。"""
+    home = tmp_path / "home"
+    first = run_demo(home, "plugin", "generic-demo")
+    second = run_demo(home, "plugin", "generic-demo")
+    assert first.returncode == 0, first.stderr
+    assert second.returncode == 0, second.stderr
+    a = json.loads(first.stdout)
+    b = json.loads(second.stdout)
+    assert a["status"] == b["status"] == "ok"
+    assert a["declarative_hot_swap"]["after_reload_output"] == "hello hi v2"
+    assert b["declarative_hot_swap"]["after_reload_output"] == "hello hi v2"
+    assert b["custom_loader"]["after_reload_output"] == "widget:hi v2"
+    assert not (home / ".loop-graph-core").exists()
+
+
+def test_plugin_generic_demo_temp_home_cleaned_without_explicit_home():
+    """无 --home 时自建临时 home，命令结束后已清理。"""
+    proc = run_cli("plugin", "generic-demo")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "ok"
+    assert not Path(payload["home"]).exists()
+
+
 def test_llm_none_from_env_is_recognized_in_process(monkeypatch):
     """真实环境变量 LOOP_LLM_PROVIDER=none 也走 DisabledChatLLM（不是 mock）。"""
     from full_demo.commands.llm import _cmd_none
@@ -2124,6 +2258,7 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
         ("artifacts", "demo"): ("test_artifacts_cli_collects_writes_manifest_and_exports",),
         ("tenant", "demo"): ("test_tenant_demo_shows_two_tenant_isolation",),
         ("plugin", "demo"): ("test_plugin_demo_hot_swap_and_disable",),
+        ("plugin", "generic-demo"): ("test_plugin_generic_demo_end_to_end",),
         ("ppt", "demo"): ("test_ppt_demo_plugin_task_orchestration",),
         ("store", "snapshot"): ("test_store_snapshot_diff_rollback_history",),
         ("store", "history"): ("test_store_snapshot_diff_rollback_history",),
@@ -2157,7 +2292,12 @@ def test_every_cli_leaf_has_test_and_demo_coverage():
     called_by_demo = {step.command for step in steps()}
     covered_by_tests = set(test_coverage)
     assert actual == covered_by_tests, f"测试覆盖清单与真实叶子不一致：actual={actual}, tests={covered_by_tests}"
-    intentionally_not_in_demo = {("subscription", "live"), ("subscription", "models")}
+    intentionally_not_in_demo = {
+        ("subscription", "live"),
+        ("subscription", "models"),
+        # generic-demo 为自包含验收演示（临时 home 内自跑），不纳入总剧本 demo 聚合。
+        ("plugin", "generic-demo"),
+    }
     assert actual - intentionally_not_in_demo == called_by_demo, (
         f"demo 覆盖集合与真实叶子不符：actual={actual}, demo={called_by_demo}"
     )

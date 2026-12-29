@@ -1,0 +1,12 @@
+{
+  "task_id": "20261229-iter39-acceptance-demo",
+  "project": "loop-graph-core",
+  "type": "software",
+  "branch": "main",
+  "actor": "opencode",
+  "max_attempts": 3,
+  "created": "2026-12-29",
+  "x-issues": [79],
+  "x-iteration": 39,
+  "x-title": "通用插件系统验收 demo（plugin generic-demo）"
+}

@@ -248,6 +248,14 @@ python -m full_demo plugin demo
 
 该演示会展示：v1 启用并执行 -> 改写为 v2 后拒绝漂移（`INTEGRITY`）-> refresh/reload 切到 v2 -> disable 后新图 resolve 报 `DISABLED`，同时旧编译图输出保持不变。
 
+### 通用插件系统验收演示（v0.10.0+）
+
+```powershell
+python -m full_demo plugin generic-demo
+```
+
+该演示在临时 home（或 `--home` 指定目录）的子目录内自包含运行，覆盖 v0.10.0 通用插件系统：loader 注册表与格式检测（`default_loaders` / `detect_plugin_format` / `loader_for_format` / `detect_loader`）、Python 与声明式插件（`template` / `prompt` / `map` / `if`）同级构图执行、allowlist 旧格式（无 `format`）与显式 `format` 一致性、声明式 pinned 哈希（模板漂移 `INTEGRITY` -> refresh/reload 后新图生效且旧编译图保留）、声明式安全门禁（重复 key / `template_file` 路径逃逸 / 资源上限）、自定义 `PluginLoader` 与内置 loader 共存及歧义 fail closed。与 `plugin demo`（v1 单文件 Python 插件热插拔）互补，输出均为单个 JSON 摘要。设计见 [ADR 22](design/22-plugin-loader-declarative-adr.md)。
+
 ## 9. 注意事项（务必遵守）
 
 - 不要把不受信代码当插件加载；Python 插件执行即拥有进程内代码执行能力（声明式插件不执行代码，但仍受信内容边界约束）。

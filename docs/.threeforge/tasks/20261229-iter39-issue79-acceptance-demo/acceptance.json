@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "iteration": "iter39",
+  "items": [
+    {
+      "id": "review-verdict",
+      "name": "对抗日志复核裁决 = go（无未闭合 must_fix）",
+      "kind": "review",
+      "verdict": "pass",
+      "reading": "第2轮 Codex 定向复审 verdict=go；R1/R2 闭环，无新 P1/P2，remaining_must_fix=[]",
+      "evidence": [
+        "review-fix-result.codex.md",
+        "verdict.json",
+        "review-result.codex.md"
+      ],
+      "owner": "main",
+      "note": "首轮 adjust 经 coder 修复后复审 go"
+    },
+    {
+      "id": "gate-pytest",
+      "name": "全量 pytest",
+      "kind": "gate",
+      "verdict": "pass",
+      "reading": "1403 passed, 34 skipped in 145.09s",
+      "cmd": "python -m pytest -q",
+      "owner": "main",
+      "evidence": [
+        "gate-report.md"
+      ]
+    },
+    {
+      "id": "gate-ruff",
+      "name": "ruff",
+      "kind": "gate",
+      "verdict": "pass",
+      "reading": "All checks passed!",
+      "cmd": "python -m ruff check .",
+      "owner": "main",
+      "evidence": [
+        "gate-report.md"
+      ]
+    },
+    {
+      "id": "gate-mypy",
+      "name": "mypy src",
+      "kind": "gate",
+      "verdict": "pass",
+      "reading": "Success: no issues found in 46 source files",
+      "cmd": "python -m mypy src",
+      "owner": "main",
+      "evidence": [
+        "gate-report.md"
+      ]
+    },
+    {
+      "id": "gate-compatibility",
+      "name": "ADR 20 双基线兼容",
+      "kind": "gate",
+      "verdict": "pass",
+      "reading": "compatibility ok: baseline-v0.7.0.json (33 modules); baseline-v0.8.0.json (37 modules)",
+      "cmd": "python scripts/check-compatibility.py",
+      "owner": "main",
+      "evidence": [
+        "gate-report.md"
+      ]
+    },
+    {
+      "id": "gate-demo-sync",
+      "name": "D16 demo 同步门禁",
+      "kind": "gate",
+      "verdict": "pass",
+      "reading": "PASS: demo sync ok (44 public modules, 18 areas; scope=loop-graph-core only)",
+      "cmd": "python scripts/check-demo-sync.py",
+      "owner": "main",
+      "evidence": [
+        "gate-report.md"
+      ]
+    },
+    {
+      "id": "demo-regression",
+      "name": "新旧 demo 实跑回归",
+      "kind": "gate",
+      "verdict": "pass",
+      "reading": "旧 demo: ok hi:v1 hi:v2 DISABLED；新 demo: ok 9 keys legacy_skipped=[] temp_home_exists=False",
+      "cmd": "python -m full_demo plugin demo; python -m full_demo plugin generic-demo",
+      "owner": "main",
+      "evidence": [
+        "gate-report.md"
+      ]
+    },
+    {
+      "id": "l1-task-check",
+      "name": "L1 任务目录 schema 门禁",
+      "kind": "gate",
+      "verdict": "pass",
+      "reading": "PASS: task.json schema 字段契约通过",
+      "cmd": "python threeforge_check_task.py --strict",
+      "owner": "main",
+      "evidence": [
+        "gate-report.md"
+      ]
+    },
+    {
+      "id": "diff-scope",
+      "name": "白名单与空白检查",
+      "kind": "diff",
+      "verdict": "pass",
+      "reading": "src/ 零改动；仅 5 个白名单文件 + 任务目录；git diff --check exit=0",
+      "cmd": "git status --short; git diff --check",
+      "owner": "main",
+      "evidence": [
+        "gate-report.md"
+      ]
+    }
+  ]
+}
