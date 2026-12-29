@@ -833,6 +833,9 @@ ADR 落地）。v1只开一个扩展点`node_factory`：插件在`plugin.py`里�
 
 ## M34（0.9.0.dev0）插件任务编排 PPT 示例（#75）
 
+> 插件路线补充：#78/#77/#76 规划为兼容增量（不破坏现有 node_factory）。下游 AI 会话执行迁移时按 [plugins-migration.md](plugins-migration.md) 的硬约束操作。
+
+
 ### M34 新增：`ppt demo`（插件定制任务编排）
 
 **改了什么**：在 `examples/full_demo` 新增 `ppt demo`（`commands/ppt.py`），演示用 `loop_graph_core.plugins` 的 `node_factory` 扩展点做“任务编排”定制：
