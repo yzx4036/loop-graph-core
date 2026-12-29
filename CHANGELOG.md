@@ -3,6 +3,20 @@
 版本策略：`0.x` 阶段 API 可调整；语义变更必须有 parity 测试与迁移说明
 （见 `docs/design/design-freeze.md` §5）。
 
+## 0.10.0 - 2026-12-29
+
+### Added
+
+- 通用插件系统（#78）：`loop_graph_core.plugins.loader` 新增 `PluginLoader` 协议、`LoadedPlugin`、`PythonPluginLoader` / `DeclarativePluginLoader`、`default_loaders()` / `detect_loader()` / `detect_plugin_format()` / `loader_for_format()`；`PluginManager(home, loaders=[...])` 可按 loader 注册表分派格式；固化同目录唯一入口标记规则（`plugin.py` / `plugin.yaml` / `plugin.json`）；allowlist 增可选 `format` 字段且旧格式完全兼容。
+- node_factory 迁移（#77）：Python 节点插件由 `PythonPluginLoader` 承载，成为通用插件系统的一等格式实现；公开 API / CLI / 错误码 / 热插拔 / 旧图语义保持兼容。
+- 声明式节点插件（#76）：`loop_graph_core.plugins.declarative`，`plugin.yaml` / `plugin.json` + 可选模板文件；节点 kind `template` / `prompt` / `map` / `if`，不执行代码；与 Python 插件同级走完整生命周期；`examples/full_demo` 与 `DEMO_COVERAGE.json` 同步（D16）。
+- 文档：新增 `docs/design/22-plugin-loader-declarative-adr.md`（通用插件加载与声明式插件 ADR）；`docs/plugins.md`、`docs/plugins-migration.md`、`docs/MIGRATION.md`（M35）同步。
+
+### Fixed
+
+- 插件加载与 allowlist 加固（Codex 对抗审查返工）：自定义直接入口文件遵守父目录唯一入口规则；无标记目录交给已注册自定义 loader，歧义 `VALIDATION` / 未认领 `NOT_FOUND`；`rolled_back` 身份纳入 `format`，修正 format 后重试成功；恢复 `detect_plugin_format` / `PythonPluginLoader.can_load` 对无标记目录的旧语义。
+- 声明式插件安全加固：资源上限（manifest 256 KiB / 模板 1 MiB / 整包 8 MiB / 64 模板文件 / 256 节点 / 嵌套深度 32 / YAML 4096 物理行）失败关闭；no-follow + 同 fd 身份校验 + Windows reparse point 检查；`st_ino == 0` 失败关闭；JSON/YAML 重复 key 拒绝。
+
 ## 0.9.0 - 2026-12-26
 
 ### Added
