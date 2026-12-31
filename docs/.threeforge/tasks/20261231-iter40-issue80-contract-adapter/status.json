@@ -1,0 +1,9 @@
+{
+  "status": "pending",
+  "started_at": null,
+  "branch": "main",
+  "issues": [80],
+  "note": "迭代 40（#39 里程碑，#80）：应用后端对接契约 + 机器可读 Schema + 参考适配层；已并入 OpenGame 预研 A 档可借鉴机制 A1–A4，只吸收设计口径不引入运行时。",
+  "current_batch": null,
+  "batch_results": []
+}

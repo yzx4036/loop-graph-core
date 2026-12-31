@@ -1,0 +1,13 @@
+{
+  "task_id": "20261231-iter40-issue80-contract-adapter",
+  "project": "loop-graph-core",
+  "type": "software",
+  "branch": "main",
+  "actor": "opencode",
+  "max_attempts": 3,
+  "created": "2026-12-31",
+  "x-issues": [80],
+  "x-iteration": 40,
+  "x-milestone": 39,
+  "x-title": "应用后端对接契约（机器可读 Schema）+ 参考适配层"
+}
